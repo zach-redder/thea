@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -47,6 +47,17 @@ fragment pr on PullRequest {
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
 }
 """
+
+_MERGED_QUERY = """
+query($query: String!) {
+  viewer { login }
+  merged: search(query: $query, type: ISSUE, first: 8) {
+    issueCount
+    nodes { ... on PullRequest { number title repository { nameWithOwner owner { login } } } }
+  }
+}
+"""
+MAX_TITLE_CHARS = 45  # eight of them still fit in one memory
 
 CI_WORDS = {"SUCCESS": "CI passing", "FAILURE": "CI failing", "ERROR": "CI erroring", "PENDING": "CI running"}
 REVIEW_WORDS = {"APPROVED": "approved", "CHANGES_REQUESTED": "changes requested", "REVIEW_REQUIRED": "awaiting review"}
@@ -143,6 +154,25 @@ class GitHub:
         to_review = [_pr(n) for n in data["data"]["reviews"]["nodes"] if n and n.get("number")]
         return Overview(viewer["login"], mine, to_review)
 
+    async def merged(self, begin: datetime, end: datetime) -> tuple[list[str], int]:
+        """Zach's pull requests merged in the window: descriptions, and how many there were in all."""
+        first, last = (f"{t.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}" for t in (begin, end - timedelta(seconds=1)))
+        query = f"is:pr is:merged author:@me merged:{first}..{last}"
+        answer = await self._send("POST", "/graphql", {"query": _MERGED_QUERY, "variables": {"query": query}})
+        data = answer.get("data") or {}
+        if answer.get("errors") or not data.get("merged"):  # a partial answer would look like a quiet day
+            raise ToolFailure("GitHub couldn't answer that query.")
+        login = str(data["viewer"]["login"]).lower()
+        found = []
+        for node in data["merged"]["nodes"]:
+            if not node:
+                continue
+            # Elsewhere, a maintainer can rewrite the title, so it isn't Zach's text.
+            own = str(node["repository"]["owner"]["login"]).lower() == login
+            title = f' "{str(node["title"])[:MAX_TITLE_CHARS]}"' if own else ""
+            found.append(f"{node['repository']['nameWithOwner']}#{node['number']}{title}")
+        return found, int(data["merged"]["issueCount"])
+
     async def comment(self, repo: str, number: int, body: str) -> str:
         if not _REPO.fullmatch(repo):  # it becomes part of a URL path: nothing but a real owner/name
             raise ToolFailure("The repository should look like owner/name.")
@@ -195,6 +225,28 @@ class GitHubSync:
             return
         overview = await self._github.overview()
         await self._awareness.publish("github", awareness_lines(overview), at=now, ttl_s=SYNC_TTL_S)
+
+
+class MergedPullRequests:
+    """What EventSync remembers from GitHub."""
+
+    source = "github"
+    group = GROUP
+    needs_connection = False
+
+    def __init__(self, github: GitHub) -> None:
+        self._github = github
+
+    @property
+    def configured(self) -> bool:
+        return self._github.configured
+
+    async def on_day(self, begin: datetime, end: datetime) -> str | None:
+        found, total = await self._github.merged(begin, end)
+        if not found:
+            return None
+        more = f", and {total - len(found)} more" if total > len(found) else ""
+        return f"Merged on GitHub: {', '.join(found)}{more}."
 
 
 COMMENT_SCHEMA: dict[str, Any] = {

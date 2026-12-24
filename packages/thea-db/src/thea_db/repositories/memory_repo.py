@@ -26,6 +26,8 @@ ACTIVE, SUPERSEDED, FORGOTTEN = "active", "superseded", "forgotten"
 STATUSES = (ACTIVE, SUPERSEDED, FORGOTTEN)
 # Full-text configuration; 'english' stems ("flies" ~ "fly"), which is what recall wants.
 _TS_CONFIG = "english"
+# `source` prefix of memories written from a connected account rather than a conversation.
+ACCOUNT_SOURCE = "integration:"
 
 
 @dataclass(frozen=True)
@@ -197,6 +199,12 @@ def find_same_text(session: Session, content: str) -> MemoryRow | None:
     return _row(r) if r else None
 
 
+def has_from(session: Session, source: str, occurred_at: datetime) -> bool:
+    """Whether this source already wrote a memory for this moment, forgotten ones included."""
+    query = select(_memories.c.id).where(_memories.c.source == source, _memories.c.occurred_at == occurred_at)
+    return session.execute(query.limit(1)).first() is not None
+
+
 def linked(session: Session, refs: Sequence[tuple[str, int]], *, limit: int) -> list[MemoryRow]:
     """Active memories attached to any of the (related_table, related_id) entities, newest first."""
     if not refs:
@@ -313,7 +321,10 @@ def set_embedding(session: Session, memory_id: int, embedding: Sequence[float]) 
 
 
 def near_duplicate_pairs(session: Session, *, threshold: float, limit: int) -> list[Pair]:
-    """Pairs of active memories at or above `threshold` cosine similarity, most similar first."""
+    """Pairs of active memories at or above `threshold` cosine similarity, most similar first.
+
+    Account events are left out: two days' events can read almost the same and still both have happened.
+    """
     a = _memories.alias("a")
     b = _memories.alias("b")
     similarity = (1 - a.c.embedding.cosine_distance(b.c.embedding)).label("similarity")
@@ -325,6 +336,7 @@ def near_duplicate_pairs(session: Session, *, threshold: float, limit: int) -> l
             b.c.status == ACTIVE,
             a.c.embedding.is_not(None),
             b.c.embedding.is_not(None),
+            *(func.coalesce(m.c.source, "").not_like(f"{ACCOUNT_SOURCE}%") for m in (a, b)),
             a.c.embedding.cosine_distance(b.c.embedding) <= 1 - threshold,
         )
         .order_by(similarity.desc(), a.c.id, b.c.id)

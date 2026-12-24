@@ -329,19 +329,23 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   *Also on SSE; `GET /approvals/pending` restores cards after a reload.*
 - [ ] `tools/mcp.py`: connect MCP servers from `thea.integrations` rows
   (Google Calendar, Notion first).
+  *Not needed so far: every account has a native connector.*
 - [ ] `integrations/base.py` `Integration` ABC (exists as skeleton) +
   `integrations/google_calendar.py` and `integrations/github.py` (read first;
   webhook receiver for GitHub).
   *GitHub and Google Calendar built and tested against mocks (sign-in from
-  Settings, read, create with approval). Left: real accounts, GitHub webhook.*
+  Settings, read, create with approval). Left: real accounts, and the GitHub
+  webhook, which needs an address GitHub can reach; until then it checks every
+  15 minutes.*
 - [x] Connectors, all tested against mocks: Gmail with package tracking, Drive,
   Contacts, YouTube, Outlook, Notion, Discord, Spotify, Twitch, Steam, Vercel,
   Supabase, Render, Home Assistant, Plaid. *Setup:
   [integrations.md](integrations.md#setting-up-accounts).*
-- [ ] `scheduler/proactive.py` + a sync job per integration; notable events →
+- [x] `scheduler/proactive.py` + a sync job per integration; notable events →
   memories.
   *Sync jobs every 15 min publish awareness lines (Redis) into the live block;
-  GitHub and calendar done. Events → memories still to do.*
+  GitHub and calendar done. Each finished day of merged pull requests and
+  Zach's own calendar events becomes a memory (`memory/events.py`).*
 - [ ] Tier 0 reflexes in the intent router (timers, simple commands).
   *Deferred to Phase 4: a timer needs push to reach him.*
 - [x] Audit log: every tool call into `thea.tool_calls`; shown on the Logs

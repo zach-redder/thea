@@ -19,8 +19,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.core.config import Settings
 from thea_agent.integrations.credentials import CredentialVault
-from thea_agent.integrations.github import GitHub, GitHubSync
-from thea_agent.integrations.google_calendar import CalendarSync, GoogleCalendar
+from thea_agent.integrations.github import GitHub, GitHubSync, MergedPullRequests
+from thea_agent.integrations.google_calendar import CalendarSync, GoogleCalendar, OwnEvents
 from thea_agent.integrations.keys import ConnectorKeys
 from thea_agent.integrations.oauth import AppKeys, OAuthAccounts
 from thea_agent.integrations.plaid import PRODUCTION, PlaidAccounts
@@ -28,6 +28,7 @@ from thea_agent.integrations.platforms import PlatformSync
 from thea_agent.integrations.web import SessionLinks
 from thea_agent.llm.claude_client import ClaudeClient, LLMUnavailable, ModelT, StreamEvent, make_anthropic
 from thea_agent.memory.consolidation import Consolidator
+from thea_agent.memory.events import EventSync
 from thea_agent.memory.extraction import Extractor, StructuredLLM
 from thea_agent.memory.narrative import NarrativeRefresher
 from thea_agent.memory.retrieval import Retriever
@@ -126,6 +127,8 @@ def assemble_services(
     )
     links = SessionLinks(LinkStore(redis), store)
     registry = build_registry(http, keys=keys, tokens=accounts, links=links, bank=bank)
+    writer = MemoryWriter(embedder)
+    github, calendar = GitHub(keys.github, http), GoogleCalendar(accounts, http)
     tools = ToolExecutor(registry, session_factory, control, clock=clock)
     return AppServices(
         engine=engine,
@@ -144,7 +147,7 @@ def assemble_services(
             session_factory=session_factory,
             store=store,
             extractor=Extractor(extraction_llm),
-            writer=MemoryWriter(embedder),
+            writer=writer,
             retriever=retriever,
         ),
         nightly=DailySynthesis(
@@ -158,8 +161,10 @@ def assemble_services(
         bank=bank,
         awareness=awareness,
         syncs=[
-            GitHubSync(GitHub(keys.github, http), awareness, session_factory),
-            CalendarSync(GoogleCalendar(accounts, http), awareness, session_factory),
+            GitHubSync(github, awareness, session_factory),
+            CalendarSync(calendar, awareness, session_factory),
+            EventSync(MergedPullRequests(github), writer, session_factory, awareness),
+            EventSync(OwnEvents(calendar), writer, session_factory, awareness),
             *(PlatformSync(p, awareness, session_factory) for p in make_platforms(http, keys)),
         ],
     )

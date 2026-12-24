@@ -31,6 +31,7 @@ MAX_DAYS = 31
 DEFAULT_LENGTH = timedelta(hours=1)
 LOOKAHEAD = timedelta(hours=24)
 SYNC_TTL_S = 45 * 60  # three missed 15-minute syncs and it goes quiet
+MAX_REMEMBERED, MAX_TITLE_CHARS = 8, 50  # a day of events in one memory
 MAX_BUSY_LINES = 7  # the store keeps 8 per source; the last says how many more
 
 
@@ -50,6 +51,7 @@ class Event:
     location: str | None
     declined: bool
     free: bool  # shown on the calendar but doesn't block the time
+    own: bool = False  # a one-off event only Zach could have written: not an invite, not made from an email
 
 
 def _zone(name: str | None) -> tzinfo:
@@ -62,6 +64,15 @@ def _when(raw: dict[str, Any]) -> datetime | date:
     return date.fromisoformat(str(raw["date"]))
 
 
+def _own(item: dict[str, Any]) -> bool:
+    return (
+        all((item.get(role) or {}).get("self") is True for role in ("creator", "organizer"))
+        and item.get("eventType", "default") == "default"
+        and not item.get("recurringEventId")
+        and not item.get("guestsCanModify")
+    )
+
+
 def _event(item: dict[str, Any]) -> Event:
     me: dict[str, Any] = next((a for a in item.get("attendees") or [] if a.get("self")), {})
     return Event(
@@ -71,6 +82,7 @@ def _event(item: dict[str, Any]) -> Event:
         location=item.get("location"),
         declined=me.get("responseStatus") == "declined",
         free=item.get("transparency") == "transparent",
+        own=_own(item),
     )
 
 
@@ -194,6 +206,29 @@ class CalendarSync:
             return
         events = await self._calendar.events(now, now + LOOKAHEAD)
         await self._awareness.publish(self.source, awareness_lines(events, now, timezone), at=now, ttl_s=SYNC_TTL_S)
+
+
+class OwnEvents:
+    """What EventSync remembers from the calendar: that day's events, by the titles Zach gave them."""
+
+    source = "calendar"
+    group = GROUP
+    needs_connection = True
+    configured = True
+
+    def __init__(self, calendar: GoogleCalendar) -> None:
+        self._calendar = calendar
+
+    async def on_day(self, begin: datetime, end: datetime) -> str | None:
+        def starts_here(e: Event) -> bool:
+            return e.start >= begin if isinstance(e.start, datetime) else e.start == begin.date()
+
+        events = await self._calendar.events(begin, end)
+        titles = [e.title[:MAX_TITLE_CHARS] for e in events if e.own and not e.declined and starts_here(e)]
+        if not titles:
+            return None
+        more = f"; and {len(titles) - MAX_REMEMBERED} more" if len(titles) > MAX_REMEMBERED else ""
+        return f"On the calendar: {'; '.join(titles[:MAX_REMEMBERED])}{more}."
 
 
 _DATE = r"\d{4}-\d{2}-\d{2}"

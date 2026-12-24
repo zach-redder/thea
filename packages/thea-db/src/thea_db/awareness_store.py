@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, cast
 
 from redis.asyncio import Redis
@@ -43,6 +43,14 @@ class AwarenessStore:
             pipe.delete(f"awareness:{source}")
             pipe.srem(_INDEX, source)
             await pipe.execute()
+
+    async def remembered_through(self, source: str) -> date | None:
+        """The last day whose events were turned into a memory (or had none)."""
+        raw = await self._redis.get(f"remembered:{source}")
+        return date.fromisoformat(str(raw)) if raw else None
+
+    async def mark_remembered(self, source: str, day: date) -> None:
+        await self._redis.set(f"remembered:{source}", day.isoformat())
 
     async def current(self) -> list[Awareness]:
         out = []
