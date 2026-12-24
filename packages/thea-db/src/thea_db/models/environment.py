@@ -33,7 +33,7 @@ class Items(Base):
     purchase_price = Column(Numeric)
     specs = Column(JSONB)
     notes = Column(Text)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
     updated_at = Column(DateTime(timezone=True))
 
 
@@ -106,7 +106,7 @@ class Locations(Base):
     visit_frequency = Column(Text)
     favorite = Column(Boolean)
     notes = Column(Text)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
     updated_at = Column(DateTime(timezone=True))
 
 

@@ -84,7 +84,7 @@ class Memories(Base):
 
     id = Column(Integer, primary_key=True)
     content = Column(Text, nullable=False)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
     occurred_at = Column(DateTime(timezone=True))
     source = Column(Text)
     related_table = Column(Text)

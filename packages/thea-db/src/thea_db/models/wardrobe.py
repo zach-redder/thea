@@ -28,7 +28,7 @@ class Clothing(Base):
     description = Column(Text)
     condition = Column(Text)
     owned = Column(Boolean)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
 
 
 class Shoes(Base):
@@ -52,7 +52,7 @@ class Shoes(Base):
     description = Column(Text)
     condition = Column(Text)
     owned = Column(Boolean)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
 
 
 class Jewelry(Base):
@@ -74,7 +74,7 @@ class Jewelry(Base):
     description = Column(Text)
     condition = Column(Text)
     owned = Column(Boolean)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
 
 
 class Accessories(Base):
@@ -96,7 +96,7 @@ class Accessories(Base):
     condition = Column(Text)
     owned = Column(Boolean)
     specs = Column(JSONB)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
 
 
 class Outfits(Base):
@@ -114,5 +114,5 @@ class Outfits(Base):
     rating = Column(Integer)
     worn_count = Column(Integer)
     last_worn = Column(Date)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
     updated_at = Column(DateTime(timezone=True))

@@ -57,7 +57,7 @@ Do this at the start of every session:
 
 - **Models** (verify current IDs with the `claude-api` skill before
   hard-coding; they're data in `thea.config`): `default_model` Sonnet-class,
-  `fast_model` Haiku-class, deep work Opus-class. Embeddings: Voyage, 1536-d.
+  `fast_model` Haiku-class, deep work Opus-class. Embeddings: Voyage voyage-4, 1024-d (ADR 0012).
 - **Reuse what exists:**
   `thea_agent.core.config.Settings` (secrets only), `core.security.require_token`,
   `channels.base.Channel`, `tools.registry.ToolRegistry`,
@@ -230,7 +230,7 @@ prefix test. Don't add retrieval yet; it's Phase 2.
 ### Tasks
 - [ ] Schema: `thea.memories` gets `status`, `superseded_by`,
   `last_recalled_at` (workbook).
-- [ ] `memory/writer.py`: Voyage embeddings (1536-d), insert, dedupe by
+- [ ] `memory/writer.py`: Voyage embeddings (1024-d, ADR 0012), insert, dedupe by
   similarity threshold.
 - [ ] `memory/extraction.py`: fast-model pass → structured operations
   (`remember`, `update_fact`, `link`, `forget`) validated with Pydantic.

@@ -60,11 +60,11 @@ See [`packages/thea-db/seed/README.md`](../packages/thea-db/seed/README.md).
 - **`thea.tools`** lists the callable tools. Each has a JSON `schema`, an
   `enabled` flag, an optional `integration_id`, and **`requires_confirm`**,
   which forces a human yes before the tool runs.
-- **`thea.memories`** stores episodic memories with a `vector(1536)` embedding,
+- **`thea.memories`** stores episodic memories with a `vector(1024)` embedding ([ADR 0012](decisions/0012-embeddings-voyage-4-1024.md)),
   `salience`, and an optional link (`related_table`, `related_id`) to the
   structured row a memory is about.
 
-Several `identity` and `environment` tables also carry `embedding vector(1536)`
+Several `identity` and `environment` tables also carry `embedding vector(1024)`
 columns, so semantic search works over goals, projects and so on, not just
 memories. Embeddings are produced by the agent (Voyage AI). The database only
 stores and searches them.
@@ -168,7 +168,7 @@ Notes for whoever adds these:
   triggers and steps"). `habit_logs` adds the missing history; don't create a
   parallel `habits` table.
 - A new `stats` schema also needs a `schema_registry` row.
-- Embedding columns stay `vector(1536)`.
+- Embedding columns are `vector(1024)` (ADR 0012).
 
 ## Known schema issues
 

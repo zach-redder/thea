@@ -128,7 +128,7 @@ See [reference/hermes-agent.md](reference/hermes-agent.md).
 | Python tooling | `uv` workspace, ruff, mypy (strict), pytest |
 | API | FastAPI + Pydantic v2, uvicorn |
 | LLM | Anthropic Claude via the official SDK (prompt caching, tool use, MCP) |
-| Embeddings | Voyage AI, 1536 dimensions |
+| Embeddings | Voyage AI voyage-4, 1024 dimensions ([ADR 0012](decisions/0012-embeddings-voyage-4-1024.md)) |
 | Database | PostgreSQL 16 + pgvector, SQLAlchemy 2.0, psycopg 3 |
 | Session state | Redis 7 |
 | Scheduling | APScheduler |

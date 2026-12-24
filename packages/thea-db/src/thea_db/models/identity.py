@@ -92,7 +92,7 @@ class Goals(Base):
     status = Column(Text)
     target_date = Column(Date)
     progress_notes = Column(Text)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
     updated_at = Column(DateTime(timezone=True))
 
 
@@ -110,7 +110,7 @@ class Relationships(Base):
     location = Column(Text)
     last_interacted = Column(Date)
     notes = Column(Text)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
     updated_at = Column(DateTime(timezone=True))
 
 
@@ -130,7 +130,7 @@ class Projects(Base):
     notes = Column(Text)
     start_date = Column(Date)
     end_date = Column(Date)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
     updated_at = Column(DateTime(timezone=True))
 
 
@@ -144,7 +144,7 @@ class Skills(Base):
     proficiency_level = Column(Integer)
     related_projects = Column(ARRAY(Integer))
     notes = Column(Text)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
     updated_at = Column(DateTime(timezone=True))
 
 
@@ -159,7 +159,7 @@ class Interests(Base):
     description = Column(Text)
     examples = Column(ARRAY(Text))
     notes = Column(Text)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
     updated_at = Column(DateTime(timezone=True))
 
 

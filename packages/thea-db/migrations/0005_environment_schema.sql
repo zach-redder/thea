@@ -20,7 +20,7 @@ CREATE TABLE environment.items (
     purchase_price NUMERIC,
     specs JSONB,
     notes TEXT,
-    embedding VECTOR(1536),
+    embedding VECTOR(1024),
     updated_at TIMESTAMPTZ,
     FOREIGN KEY (room_id) REFERENCES environment.rooms(id)
 );
@@ -87,7 +87,7 @@ CREATE TABLE environment.locations (
     visit_frequency TEXT,
     favorite BOOLEAN,
     notes TEXT,
-    embedding VECTOR(1536),
+    embedding VECTOR(1024),
     updated_at TIMESTAMPTZ
 );
 

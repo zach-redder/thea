@@ -66,7 +66,7 @@ CREATE TABLE thea.tools (
 CREATE TABLE thea.memories (
     id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     content TEXT NOT NULL,
-    embedding VECTOR(1536),
+    embedding VECTOR(1024),
     occurred_at TIMESTAMPTZ,
     source TEXT,
     related_table TEXT,
