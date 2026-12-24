@@ -43,8 +43,8 @@ Do this at the start of every session:
 | Phase | Name | State |
 |---|---|---|
 | 0 | Foundation | ✅ done |
-| 1 | She talks (text, persona, sessions) | ⬜ next |
-| 2 | She remembers | ⬜ |
+| 1 | She talks (text, persona, sessions) | ✅ done (1a acceptance waits on the workbook paste) |
+| 2 | She remembers | ⬜ next |
 | 3 | She can do things (tools, approvals, calendar, GitHub) | ⬜ |
 | 4 | She's on your phone and you can see your life (dashboard, stats, habits) | ⬜ |
 | 5 | She speaks and hears (ElevenLabs, STT, wake word) | ⬜ |
@@ -212,6 +212,13 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   from tools or context, and she says so in one sentence without explaining
   her plumbing. All five cases pass. Re-run it when the persona prompt, the
   context builder or the model changes, not on every commit.
+
+- *2026-12-23:* Latency. Our overhead per turn is ~5 ms; time to first token
+  is the model's (Sonnet 4.6 0.7-1.3 s, Haiku 4.5 ~0.3 s). Short casual turns
+  now route to the fast model on every channel, not just voice; follow-ups to
+  long answers stay on the default model. The golden persona eval still
+  passes. HTTP keep-alive (httpx drops idle connections after 5 s) was
+  measured and made no meaningful difference (~30 ms), so it's unchanged.
 
 ---
 

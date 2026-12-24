@@ -1,11 +1,19 @@
-"""Tier routing (docs/agent-runtime.md#model-routing): fast for short voice turns, default otherwise."""
+"""Tier routing (docs/agent-runtime.md#model-routing): short casual turns go fast on every channel."""
+
+from typing import TypedDict
 
 import pytest
 
 from thea_agent.channels.base import ChannelKind
 from thea_agent.runtime.intent_router import Tier, route
 
-MODELS = {"default_model": "model-big", "fast_model": "model-small"}
+
+class Models(TypedDict):
+    default_model: str
+    fast_model: str
+
+
+MODELS: Models = {"default_model": "model-big", "fast_model": "model-small"}
 
 
 @pytest.mark.parametrize("text", ["what time is it", "thanks", "is it raining?"])
@@ -25,8 +33,28 @@ def test_voice_turns_that_need_thought_go_default(text: str) -> None:
     assert route(text, ChannelKind.VOICE, **MODELS).tier is Tier.DEFAULT
 
 
-def test_typed_chat_defaults_to_the_default_tier() -> None:
-    assert route("thanks", ChannelKind.WEB, **MODELS).tier is Tier.DEFAULT
+@pytest.mark.parametrize("text", ["thanks", "hey", "ok cool, talk later", "is it going to rain tomorrow?"])
+@pytest.mark.parametrize("channel", [ChannelKind.WEB, ChannelKind.PHONE, ChannelKind.DESKTOP])
+def test_short_casual_typed_turns_go_fast(text: str, channel: ChannelKind) -> None:
+    # Haiku's first token arrives ~3x sooner than Sonnet's; small talk shouldn't wait on the big model.
+    assert route(text, channel, **MODELS).tier is Tier.FAST
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "should I push the launch a day? I'm wiped.",  # judgment
+        "can you write me a quick message to send to Maya about Friday",  # over the typed word limit
+    ],
+)
+def test_typed_turns_that_need_thought_or_length_go_default(text: str) -> None:
+    assert route(text, ChannelKind.WEB, **MODELS).tier is Tier.DEFAULT
+
+
+def test_short_follow_up_in_a_deep_thread_stays_default() -> None:
+    # "yes, do that" after a long, considered answer needs the model that gave it.
+    assert route("yes, do that", ChannelKind.WEB, **MODELS, deep_thread=True).tier is Tier.DEFAULT
+    assert route("yes, do that", ChannelKind.VOICE, **MODELS, deep_thread=True).tier is Tier.DEFAULT
 
 
 def test_missing_fast_model_falls_back_to_default() -> None:

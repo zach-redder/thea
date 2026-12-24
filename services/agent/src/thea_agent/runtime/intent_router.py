@@ -1,8 +1,11 @@
 """Picks the model tier for a turn (docs/agent-runtime.md#model-routing).
 
-Phase 1 has tiers 1 (fast) and 2 (default) only; tier 0 reflexes arrive with tools and tier 3
-with planning. Deterministic and free: no classifier call, so routing adds no latency. Voice
-leans fast, typed chat leans default.
+Tiers 1 (fast) and 2 (default) only for now; tier 0 reflexes arrive with tools and tier 3 with
+planning. Deterministic and free: no classifier call, so routing adds no latency.
+
+Short, casual turns go to the fast model on every channel: measured on the real prompt, its
+first token arrives in ~0.3 s against ~0.7-1.3 s for the default model. Anything that asks for
+judgment, runs long, or follows a long considered answer stays on the default model.
 """
 
 from __future__ import annotations
@@ -13,10 +16,12 @@ from enum import IntEnum
 
 from thea_agent.channels.base import ChannelKind
 
-FAST_MAX_WORDS = 12
+# Spoken requests run longer for the same intent ("hey thea what's the weather looking like").
+FAST_MAX_WORDS = {ChannelKind.VOICE: 12, ChannelKind.WEB: 8, ChannelKind.PHONE: 8, ChannelKind.DESKTOP: 8}
 # Words that signal the turn needs reasoning, not recall.
 _THINKING_WORDS = re.compile(
-    r"\b(why|how come|explain|plan|compare|should i|help me|figure out|think|decide|review|debug|analy[sz]e)\b",
+    r"\b(why|how come|explain|plan|compare|should i|should we|help me|figure out|think|decide|review|debug"
+    r"|analy[sz]e|write|draft|advice|worried|stressed)\b",
     re.IGNORECASE,
 )
 
@@ -32,10 +37,16 @@ class Route:
     model: str
 
 
-def route(text: str, channel: ChannelKind, *, default_model: str | None, fast_model: str | None) -> Route:
-    wants_fast = (
-        channel is ChannelKind.VOICE and len(text.split()) <= FAST_MAX_WORDS and not _THINKING_WORDS.search(text)
-    )
+def route(
+    text: str,
+    channel: ChannelKind,
+    *,
+    default_model: str | None,
+    fast_model: str | None,
+    deep_thread: bool = False,
+) -> Route:
+    """`deep_thread`: the previous reply was long and considered, so a terse follow-up isn't small talk."""
+    wants_fast = not deep_thread and len(text.split()) <= FAST_MAX_WORDS[channel] and not _THINKING_WORDS.search(text)
     if wants_fast and fast_model:
         return Route(Tier.FAST, fast_model)
     if default_model:

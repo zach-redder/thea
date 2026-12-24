@@ -40,6 +40,8 @@ CONTINUITY_WINDOW = timedelta(hours=2)
 MAX_TOKENS = {ChannelKind.VOICE: 400, ChannelKind.PHONE: 800, ChannelKind.WEB: 1500, ChannelKind.DESKTOP: 1500}
 # Wall-clock deadline for the model call, on top of the SDK's own timeout/retries.
 TURN_DEADLINE_S = 90.0
+# A previous reply this long was a considered answer: keep its follow-ups on the default model.
+DEEP_REPLY_WORDS = 60
 FALLBACK_REPLY = "I'm having trouble thinking right now. Give me a minute and try again."
 REFUSAL_REPLY = "I'm not going to help with that one."
 
@@ -116,7 +118,14 @@ class TurnRunner:
             yield TurnFailed(sid, FALLBACK_REPLY, "no model configured in thea.config")
             return
 
-        decision = route(text, channel, default_model=config.default_model, fast_model=config.fast_model)
+        last_reply = next((t.content for t in reversed(history) if t.role == "assistant"), "")
+        decision = route(
+            text,
+            channel,
+            default_model=config.default_model,
+            fast_model=config.fast_model,
+            deep_thread=len(last_reply.split()) >= DEEP_REPLY_WORDS,
+        )
         live = LiveContext(now=now, timezone=config.timezone, location=config.location, room=room)
         request = context_builder.build_request(prepared.layers, channel, live, history=history, user_message=text)
 

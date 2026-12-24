@@ -80,7 +80,8 @@ async def test_first_turn_streams_and_persists_both_sides(
 
     messages = conversation_repo.list_messages(db_session, done.session_id)
     assert [(m.role, m.content) for m in messages] == [("user", "hi"), ("assistant", "Hey, good to see you.")]
-    assert (messages[1].model, messages[1].cache_read_tokens, messages[1].latency_ms) == ("model-big", 1500, 420)
+    # "hi" is small talk, so the fast model answers; the row records whichever model did.
+    assert (messages[1].model, messages[1].cache_read_tokens, messages[1].latency_ms) == ("model-small", 1500, 420)
 
     turns = await store.get_turns(done.session_id)
     assert turns is not None and [t.role for t in turns] == ["user", "assistant"]
@@ -207,3 +208,18 @@ async def test_missing_config_fails_plainly(
     llm = fake_llm()
     assert isinstance((await run(runner(db_session_factory, store, llm, clock), "hi"))[-1], TurnFailed)
     assert llm.calls == []
+
+
+async def test_follow_up_to_a_long_answer_stays_on_the_default_model(
+    config_row: None,
+    db_session_factory: sessionmaker[Session],
+    store: SessionStore,
+    clock: Clock,
+    fake_llm: Callable[..., Any],
+) -> None:
+    llm = fake_llm([" ".join(["considered"] * 80), "On it."])
+    turns = runner(db_session_factory, store, llm, clock)
+    await run(turns, "talk me through whether to move the launch, I keep going back and forth")
+    await run(turns, "ok yes")
+
+    assert [kwargs["model"] for _, kwargs in llm.calls] == ["model-big", "model-big"]
