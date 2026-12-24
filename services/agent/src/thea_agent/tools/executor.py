@@ -176,7 +176,7 @@ class ToolExecutor:
                 return
 
         status, text = await self._execute(spec, call.input, ctx)
-        await asyncio.to_thread(self._finish, call_row, status, approved_by, text)
+        await asyncio.to_thread(self._finish, call_row, status, approved_by, text if spec.keep_output else None)
         yield ToolFinished(ctx.session_id, call.id, spec.name, status)
         yield ToolOutcome(call.id, fence(spec.name, text), is_error=status != "done")
 

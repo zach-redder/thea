@@ -83,3 +83,26 @@ def test_unconfigured_connectors_are_never_offered() -> None:
     names = {s.name for s in build_registry().all() if s.is_available()}
     assert "web_search" not in names and "get_directions" not in names and "discord_send" not in names
     assert "read_web_page" in names
+
+
+def test_the_home_needs_both_an_address_and_a_token() -> None:
+    assert ConnectorKeys(home_assistant="sekrit").connected() == frozenset()
+    keys = ConnectorKeys(home_assistant="sekrit", home_assistant_url="http://ha.local:8123")
+    assert keys.connected() == {"home_assistant"}
+    names = {s.name for s in build_registry(keys=keys).all() if s.is_available()}
+    assert {"home_devices", "home_control", "home_secure"} <= names
+
+
+def test_every_sign_in_has_tools_behind_it() -> None:
+    connected = {s.group for s in build_registry().all() if s.needs_connection}
+    assert connected == {
+        "calendar_manage",
+        "email_search_and_draft",
+        "drive_manage",
+        "contacts_lookup",
+        "youtube_channel",
+        "outlook_manage",
+        "spotify_control",
+        "twitch_live",
+        "get_financial_summary",
+    }

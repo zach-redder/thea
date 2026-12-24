@@ -18,6 +18,11 @@ class ConnectorKeys:
     discord: str | None = None
     steam: str | None = None
     steam_id: str | None = None
+    home_assistant: str | None = None
+    home_assistant_url: str | None = None
+    plaid_client_id: str | None = None  # Plaid's keys only let him sign in; that sign-in is what connects a bank
+    plaid_secret: str | None = None
+    plaid_url: str | None = None
 
     def connected(self) -> frozenset[str]:
         """thea.integrations names whose key is set. Nothing writes these rows, so .env is the truth."""
@@ -31,5 +36,6 @@ class ConnectorKeys:
             "notion": self.notion,
             "discord": self.discord,
             "steam": self.steam and self.steam_id,
+            "home_assistant": self.home_assistant and self.home_assistant_url,
         }
         return frozenset(name for name, key in found.items() if key)

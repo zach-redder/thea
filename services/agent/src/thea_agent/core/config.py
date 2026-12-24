@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     discord_bot_token: SecretStr | None = None
     steam_api_key: SecretStr | None = None
     steam_id: str | None = None
+    home_assistant_url: str | None = None
+    home_assistant_token: SecretStr | None = None
+    plaid_client_id: str | None = None
+    plaid_secret: SecretStr | None = None
+    plaid_url: str = "https://production.plaid.com"  # https://sandbox.plaid.com to try it with fake banks
     # Where the web app is reached; sign-ins come back here (HTTPS unless it's localhost).
     web_base_url: str = "http://localhost:3000"
 
@@ -79,6 +84,11 @@ class Settings(BaseSettings):
             discord=reveal(self.discord_bot_token),
             steam=reveal(self.steam_api_key),
             steam_id=self.steam_id or None,
+            home_assistant=reveal(self.home_assistant_token),
+            home_assistant_url=self.home_assistant_url or None,
+            plaid_client_id=self.plaid_client_id or None,
+            plaid_secret=reveal(self.plaid_secret),
+            plaid_url=self.plaid_url or None,
         )
 
     def oauth_apps(self) -> dict[str, AppKeys]:

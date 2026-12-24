@@ -277,7 +277,7 @@ export const theaApi = {
   /** Starts a sign-in; send the browser to the returned page. */
   connectAccount: (name: string) =>
     request<{ authorizeUrl: string }>('POST', '/api/v1/integrations/connect', { name }),
-  finishSignIn: (provider: string, state: string, code: string) =>
+  finishSignIn: (provider: string, state: string, code?: string) =>
     request<Integration>('POST', '/api/v1/integrations/finish', { provider, state, code }),
   disconnectAccount: (name: string) =>
     request<{ disconnected: boolean; revocation: Revocation }>(

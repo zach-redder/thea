@@ -256,7 +256,7 @@ class AccountRequest(BaseModel):
 class FinishSignInRequest(BaseModel):
     provider: str = Field(min_length=1, max_length=50, description="google, microsoft, spotify, twitch or plaid")
     state: str = Field(min_length=1, max_length=200)
-    code: str = Field(min_length=1, max_length=2000)
+    code: str | None = Field(default=None, min_length=1, max_length=2000, description="Plaid doesn't send one")
 
 
 class DisconnectResponse(BaseModel):

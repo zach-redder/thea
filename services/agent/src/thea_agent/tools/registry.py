@@ -55,6 +55,7 @@ class ToolSpec:
     activity: str = "Working on it"  # shown while it runs ("Checking the weather")
     summarize: Callable[[dict[str, Any]], str] = _default_summary  # the approval card's one line
     is_available: Callable[[], bool] = _always_available
+    keep_output: bool = True  # False: the audit log records the call but not what came back (bank data)
     needs_connection: bool = False  # offered only while its integration's account is signed in
 
     def requires_confirm(self, group: ToolGroup | None) -> bool:

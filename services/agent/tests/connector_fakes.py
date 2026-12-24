@@ -31,3 +31,13 @@ class FakeService:
 
 def by_name(tools: list[ToolSpec]) -> dict[str, ToolSpec]:
     return {t.name: t for t in tools}
+
+
+class Tokens:
+    """Every account signed in."""
+
+    async def access_token(self, integration: str) -> str:
+        return f"{integration}-token"
+
+    def client_id(self, integration: str) -> str:
+        return f"{integration}-app"

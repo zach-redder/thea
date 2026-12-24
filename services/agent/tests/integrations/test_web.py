@@ -9,7 +9,7 @@ import httpx
 import pytest
 from connector_fakes import CTX, FakeService, by_name
 
-from thea_agent.integrations.web import PageReader, WebSearch, html_to_text, web_tools
+from thea_agent.integrations.web import PageReader, WebSearch, decode_text, html_to_text, web_tools
 from thea_agent.tools.registry import ToolFailure
 
 PUBLIC = "93.184.216.34"
@@ -184,3 +184,13 @@ async def test_two_sites_on_one_address_never_share_a_connection() -> None:
         await http.get(f"http://127.0.0.1:{port}/", headers={"Host": host})
     server.close()
     assert connections == 2
+
+
+def test_only_real_web_charsets_are_used() -> None:
+    """The sender names the charset, and Python has codecs (punycode) that take minutes on a hostile page."""
+    assert decode_text("héllo".encode("windows-1252"), "Windows-1252") == "héllo"
+    assert decode_text("日本".encode("shift_jis"), "shift_jis") == "日本"
+    started = time.perf_counter()
+    for charset in ("punycode", "idna", "unicode_escape", "utf-7", "made-up", None):
+        assert decode_text(b"a\\x41-" * 50_000, charset).startswith("a\\x41-")
+    assert time.perf_counter() - started < 1

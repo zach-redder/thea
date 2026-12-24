@@ -4,16 +4,25 @@ from __future__ import annotations
 
 import httpx
 
+from thea_agent.integrations.contacts import contacts_tool
 from thea_agent.integrations.directions import directions_tool
 from thea_agent.integrations.discord import Discord, discord_tools
+from thea_agent.integrations.drive import drive_tools
 from thea_agent.integrations.github import GitHub, github_tools
-from thea_agent.integrations.google_calendar import GoogleCalendar, Tokens, calendar_tools
+from thea_agent.integrations.gmail import gmail_tools
+from thea_agent.integrations.google_calendar import AppTokens, GoogleCalendar, calendar_tools
+from thea_agent.integrations.home_assistant import HomeAssistant, home_tools
 from thea_agent.integrations.keys import ConnectorKeys
 from thea_agent.integrations.notion import Notion, notion_tools
 from thea_agent.integrations.oauth import SignInError
+from thea_agent.integrations.outlook import outlook_tools
+from thea_agent.integrations.plaid import Bank, NoBank, finance_tool
 from thea_agent.integrations.platforms import Platform, Render, Supabase, Vercel, platform_tools
+from thea_agent.integrations.spotify import spotify_tools
 from thea_agent.integrations.steam import Steam, steam_tool
+from thea_agent.integrations.twitch import twitch_tool
 from thea_agent.integrations.web import Links, PageReader, WebSearch, web_tools
+from thea_agent.integrations.youtube import youtube_tool
 from thea_agent.tools.native.weather import weather_tool
 from thea_agent.tools.registry import ToolRegistry
 
@@ -21,6 +30,9 @@ from thea_agent.tools.registry import ToolRegistry
 class _NotSignedIn:
     async def access_token(self, integration: str) -> str:
         raise SignInError("That account isn't connected.")
+
+    def client_id(self, integration: str) -> str:
+        return ""
 
 
 class _NoLinks:
@@ -38,8 +50,9 @@ def build_registry(
     http: httpx.AsyncClient | None = None,
     *,
     keys: ConnectorKeys | None = None,
-    tokens: Tokens | None = None,
+    tokens: AppTokens | None = None,
     links: Links | None = None,
+    bank: Bank | None = None,
 ) -> ToolRegistry:
     http = http or httpx.AsyncClient()
     keys = keys or ConnectorKeys()
@@ -55,5 +68,14 @@ def build_registry(
             *notion_tools(Notion(keys.notion, http)),
             *discord_tools(Discord(keys.discord, http)),
             steam_tool(Steam(keys.steam, keys.steam_id, http)),
+            *gmail_tools(tokens, http),
+            *drive_tools(tokens, http),
+            contacts_tool(tokens, http),
+            youtube_tool(tokens, http),
+            *outlook_tools(tokens, http),
+            *spotify_tools(tokens, http),
+            twitch_tool(tokens, http),
+            *home_tools(HomeAssistant(keys.home_assistant_url, keys.home_assistant, http)),
+            finance_tool(bank or NoBank()),
         ]
     )

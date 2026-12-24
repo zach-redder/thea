@@ -205,10 +205,11 @@ async function finishFromUrl(provider: string): Promise<Finish> {
   // The code is single-use, but it still doesn't belong in the address bar or history.
   window.history.replaceState(null, '', window.location.pathname)
   if (params.get('error')) return { state: 'failed', text: `The ${label} sign-in was cancelled.` }
-  if (!state || !code)
+  // Plaid sends no code: the agent fetches the result itself.
+  if (!state || (!code && provider !== 'plaid'))
     return { state: 'failed', text: 'There’s no sign-in to finish here. Start from Settings.' }
   try {
-    const { name } = await theaApi.finishSignIn(provider, state, code)
+    const { name } = await theaApi.finishSignIn(provider, state, code ?? undefined)
     return {
       state: 'done',
       text: `${accountLabel(name)} is connected. It’s available from your next conversation.`,

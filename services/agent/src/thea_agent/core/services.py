@@ -23,6 +23,7 @@ from thea_agent.integrations.github import GitHub, GitHubSync
 from thea_agent.integrations.google_calendar import CalendarSync, GoogleCalendar
 from thea_agent.integrations.keys import ConnectorKeys
 from thea_agent.integrations.oauth import AppKeys, OAuthAccounts
+from thea_agent.integrations.plaid import PRODUCTION, PlaidAccounts
 from thea_agent.integrations.platforms import PlatformSync
 from thea_agent.integrations.web import SessionLinks
 from thea_agent.llm.claude_client import ClaudeClient, LLMUnavailable, ModelT, StreamEvent, make_anthropic
@@ -59,6 +60,7 @@ class AppServices:
     vault: CredentialVault
     connected_by_key: frozenset[str]  # integrations whose key is in .env; nothing writes their rows
     accounts: OAuthAccounts
+    bank: PlaidAccounts
     awareness: AwarenessStore
     syncs: list[Sync]  # background awareness jobs, one per connected integration
 
@@ -111,9 +113,19 @@ def assemble_services(
         return datetime.now(UTC)
 
     vault = CredentialVault(credential_key, session_factory, clock=clock)
-    accounts = OAuthAccounts(oauth_apps or {}, web_base_url, vault, OAuthStateStore(redis), http, clock=clock)
+    states = OAuthStateStore(redis)
+    accounts = OAuthAccounts(oauth_apps or {}, web_base_url, vault, states, http, clock=clock)
+    bank = PlaidAccounts(
+        keys.plaid_client_id,
+        keys.plaid_secret,
+        web_base_url,
+        vault,
+        states,
+        http,
+        base_url=keys.plaid_url or PRODUCTION,
+    )
     links = SessionLinks(LinkStore(redis), store)
-    registry = build_registry(http, keys=keys, tokens=accounts, links=links)
+    registry = build_registry(http, keys=keys, tokens=accounts, links=links, bank=bank)
     tools = ToolExecutor(registry, session_factory, control, clock=clock)
     return AppServices(
         engine=engine,
@@ -143,6 +155,7 @@ def assemble_services(
         vault=vault,
         connected_by_key=keys.connected(),
         accounts=accounts,
+        bank=bank,
         awareness=awareness,
         syncs=[
             GitHubSync(GitHub(keys.github, http), awareness, session_factory),

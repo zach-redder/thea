@@ -351,3 +351,20 @@ async def test_awareness_shows_only_for_enabled_integrations(
     db_session.execute(update(Tools).where(Tools.name == "github_manage").values(enabled=False))
     [e async for e in r.run("Hi.", channel=ChannelKind.WEB)]
     assert "acme/app#12" not in llm.calls[1].system[1]["text"]  # off takes effect on the next turn
+
+
+async def test_private_output_reaches_her_but_not_the_audit_log(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    """Bank data is read live and never stored; the log still shows that it was read."""
+    spec = ToolSpec("look_up", "reading", "Read.", SCHEMA, Recorder("balance 123.45"), keep_output=False)
+    llm = ScriptedLLM([("look_up", {})], "Okay.")
+    r, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry([spec]))
+    done = [e async for e in r.run("Money?", channel=ChannelKind.WEB)][-1]
+    assert isinstance(done, TurnDone) and "123.45" in tool_results(llm.calls[1])[0]["content"]
+    [call] = tool_repo.calls_for_conversation(db_session, done.session_id)
+    assert call.status == "done" and "123.45" not in repr(call)
+
+
+def test_bank_tool_output_is_never_kept() -> None:
+    assert [s.name for s in build_registry().all() if not s.keep_output] == ["get_financial_summary"]

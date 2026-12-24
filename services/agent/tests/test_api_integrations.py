@@ -1,5 +1,6 @@
 """Connected accounts over HTTP: status list, connect/finish/disconnect. Google is mocked."""
 
+import json
 from collections.abc import Callable, Iterator
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import _NoKeyLLM, assemble_services
+from thea_agent.integrations.keys import ConnectorKeys
 from thea_agent.integrations.oauth import AppKeys
 from thea_agent.main import create_app
 from thea_db.models.thea import Integrations, Tools
@@ -26,7 +28,21 @@ FINISH = {"provider": "google", "code": "c"}
 AUTH = {"Authorization": "Bearer test-token"}
 
 
+bank_states: list[str] = []
+BANK = {
+    "/link/token/create": {"link_token": "l", "hosted_link_url": "https://secure.plaid.com/hl/1"},
+    "/link/token/get": {"link_sessions": [{"results": {"item_add_results": [{"public_token": "p"}]}}]},
+    "/item/public_token/exchange": {"access_token": "synthetic-bank"},
+    "/item/remove": {},
+}
+
+
 def google(request: httpx.Request) -> httpx.Response:
+    if request.url.host == "production.plaid.com":
+        if request.url.path == "/link/token/create":
+            back = json.loads(request.content)["hosted_link"]["completion_redirect_uri"]
+            bank_states[:] = parse_qs(urlsplit(back).query)["state"]
+        return httpx.Response(200, json=BANK[request.url.path])
     if request.url.path == "/token":
         return httpx.Response(
             200,
@@ -49,6 +65,7 @@ def make(
         .values(name="google_calendar", enabled=True, status="not_configured")
         .returning(Integrations.id)
     ).scalar_one()
+    db_session.execute(insert(Integrations).values(name="plaid", enabled=True, status="not_configured"))
     db_session.execute(insert(Integrations).values(name="spotify", enabled=False, status="not_configured"))
     db_session.execute(insert(Tools).values(name="calendar_manage", enabled=True, integration_id=iid))
     opened: list[TestClient] = []
@@ -62,6 +79,7 @@ def make(
             extraction_llm=_NoKeyLLM(),
             embedder=None,
             http=httpx.AsyncClient(transport=httpx.MockTransport(google)),
+            keys=ConnectorKeys(plaid_client_id="id", plaid_secret="secret"),
             credential_key=Fernet.generate_key().decode(),
             oauth_apps={"google": AppKeys(client_id, "client-secret")} if client_id else {},
         )
@@ -127,3 +145,20 @@ def test_every_step_needs_the_token(make: Callable[..., TestClient], action: str
 def test_only_enabled_accounts_with_a_sign_in_can_be_connected(make: Callable[..., TestClient], name: str) -> None:
     response = make().post("/api/v1/integrations/connect", json={"name": name}, headers=AUTH)
     assert response.status_code == 409  # github uses a key; spotify is switched off
+
+
+def test_a_bank_connects_through_the_same_routes(make: Callable[..., TestClient]) -> None:
+    client = make()
+    assert listed(client)["plaid"]["can_connect"] is True
+    url = client.post("/api/v1/integrations/connect", json={"name": "plaid"}, headers=AUTH).json()["authorize_url"]
+    assert url == "https://secure.plaid.com/hl/1"
+    [state] = bank_states
+    done = client.post("/api/v1/integrations/finish", json={"provider": "plaid", "state": state}, headers=AUTH)
+    assert done.json()["name"] == "plaid" and listed(client)["plaid"]["status"] == "connected"
+    gone = client.post("/api/v1/integrations/disconnect", json={"name": "plaid"}, headers=AUTH)
+    assert gone.json()["revocation"] == "revoked" and listed(client)["plaid"]["status"] == "not_configured"
+
+
+def test_other_sign_ins_need_their_code(make: Callable[..., TestClient]) -> None:
+    body = {"provider": "google", "state": "s"}
+    assert make().post("/api/v1/integrations/finish", json=body, headers=AUTH).status_code == 400

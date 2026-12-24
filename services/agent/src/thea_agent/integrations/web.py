@@ -30,6 +30,9 @@ SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
 GROUP = "web_search"
 RESULTS = 8
 MAX_REDIRECTS = 5
+_CHARSET = re.compile(
+    r"utf-8|us-ascii|iso-8859-([1-9]|1[013-6])|windows-125[0-8]|koi8-[ru]|shift-jis|euc-(jp|kr)|iso-2022-jp|gb2312|gbk|gb18030|big5"
+)
 MAX_BYTES = 500_000  # she sees at most 8,000 characters of it
 READABLE = ("text/html", "application/xhtml+xml", "text/plain", "text/markdown", "application/json")
 FRESHNESS = {"day": "pd", "week": "pw", "month": "pm", "year": "py"}
@@ -235,12 +238,18 @@ class PageReader:
         finally:
             await response.aclose()
             self.http.cookies.clear()  # no site gets to recognize the next visit
-        try:
-            text = bytes(body[:MAX_BYTES]).decode(response.charset_encoding or "utf-8", errors="replace")
-        except LookupError:
-            text = bytes(body[:MAX_BYTES]).decode("utf-8", errors="replace")
+        text = decode_text(bytes(body[:MAX_BYTES]), response.charset_encoding)
         # In a thread: a hostile page must not hold up everything else while it's parsed.
         return await asyncio.to_thread(html_to_text, text) if "html" in kind else ("", text)
+
+
+def decode_text(raw: bytes, charset: str | None) -> str:
+    """Text in the charset its sender names, if that's a real one; otherwise UTF-8.
+
+    Only these: Python also has codecs, such as punycode, that a hostile sender can make run for minutes.
+    """
+    name = (charset or "").strip().lower().replace("_", "-")
+    return raw.decode(name if _CHARSET.fullmatch(name) else "utf-8", errors="replace")
 
 
 SEARCH_SCHEMA: dict[str, Any] = {

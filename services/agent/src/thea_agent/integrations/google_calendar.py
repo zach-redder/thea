@@ -38,6 +38,10 @@ class Tokens(Protocol):
     async def access_token(self, integration: str) -> str: ...
 
 
+class AppTokens(Tokens, Protocol):
+    def client_id(self, integration: str) -> str: ...
+
+
 @dataclass(frozen=True)
 class Event:
     title: str
@@ -256,17 +260,22 @@ def _summary(args: dict[str, Any]) -> str:
     return f'Add "{args["title"]}" to the calendar, {_short_day(day)} {day.year}, {times}'
 
 
+def day_window(args: dict[str, Any], ctx: ToolContext) -> tuple[date, int, tzinfo, datetime, datetime]:
+    """(first day, how many, zone, begin, end) for READ_SCHEMA arguments."""
+    tz = _zone(ctx.timezone)
+    days = int(args.get("days") or 1)
+    try:
+        first = date.fromisoformat(args["start_date"]) if args.get("start_date") else ctx.now.astimezone(tz).date()
+    except ValueError as err:
+        raise ToolFailure("That isn't a real date.") from err
+    # Local midnights, each with its own offset, so a day is right across a clock change.
+    begin = datetime.combine(first, time(), tz)
+    return first, days, tz, begin, datetime.combine(first + timedelta(days=days), time(), tz)
+
+
 def calendar_tools(calendar: GoogleCalendar) -> list[ToolSpec]:
     async def read(args: dict[str, Any], ctx: ToolContext) -> str:
-        tz = _zone(ctx.timezone)
-        days = int(args.get("days") or 1)
-        try:
-            first = date.fromisoformat(args["start_date"]) if args.get("start_date") else ctx.now.astimezone(tz).date()
-        except ValueError as err:
-            raise ToolFailure("That isn't a real date.") from err
-        # Local midnights, each with its own offset, so a day is right across a clock change.
-        begin = datetime.combine(first, time(), tz)
-        until = datetime.combine(first + timedelta(days=days), time(), tz)
+        first, days, tz, begin, until = day_window(args, ctx)
         return render_events(await calendar.events(begin, until, args.get("query")), first, days, tz)
 
     async def create(args: dict[str, Any], ctx: ToolContext) -> str:
