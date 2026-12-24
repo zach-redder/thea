@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from thea_agent.llm.claude_client import Done, LLMUnavailable, StreamEvent, TextDelta, Usage
+from thea_agent.memory.writer import EmbeddingUnavailable
 from thea_agent.runtime.context_builder import ClaudeRequest
 
 
@@ -34,3 +35,45 @@ class FakeLLM:
 @pytest.fixture
 def fake_llm() -> Callable[..., FakeLLM]:
     return FakeLLM
+
+
+class FakeEmbedder:
+    """Deterministic bag-of-words vectors: shared words -> high cosine similarity. No network."""
+
+    _STOP = frozenset("a an the is are was to of in on at and or for my his her their it this that".split())
+
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+        self.documents: list[str] = []
+        self.queries: list[str] = []
+
+    def _vector(self, text: str) -> list[float]:
+        import hashlib
+        import math
+        import re
+
+        from thea_db.repositories.memory_repo import EMBEDDING_DIM
+
+        v = [0.0] * EMBEDDING_DIM
+        for word in re.findall(r"[a-z0-9]+", text.lower()):
+            if word not in self._STOP:
+                v[int(hashlib.sha256(word.encode()).hexdigest(), 16) % EMBEDDING_DIM] += 1.0
+        norm = math.sqrt(sum(x * x for x in v)) or 1.0
+        return [x / norm for x in v]
+
+    async def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        if self.fail:
+            raise EmbeddingUnavailable("fake outage")
+        self.documents.extend(texts)
+        return [self._vector(t) for t in texts]
+
+    async def embed_query(self, text: str) -> list[float]:
+        if self.fail:
+            raise EmbeddingUnavailable("fake outage")
+        self.queries.append(text)
+        return self._vector(text)
+
+
+@pytest.fixture
+def fake_embedder() -> Callable[..., FakeEmbedder]:
+    return FakeEmbedder

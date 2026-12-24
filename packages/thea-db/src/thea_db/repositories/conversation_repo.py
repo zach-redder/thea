@@ -170,6 +170,17 @@ def latest_active_conversation(session: Session, *, now: datetime, idle: timedel
     return None if r is None else _conversation(r)
 
 
+def idle_conversations(session: Session, *, now: datetime, idle: timedelta) -> list[int]:
+    """Open conversations with no activity for `idle`: ready to close and distill into memories."""
+    last = func.coalesce(_conversations.c.last_active_at, _conversations.c.started_at)
+    rows = session.execute(
+        select(_conversations.c.id)
+        .where(_conversations.c.ended_at.is_(None), last < now - idle)
+        .order_by(last, _conversations.c.id)
+    )
+    return [int(r.id) for r in rows]
+
+
 def end_conversation(session: Session, conversation_id: int, *, ended_at: datetime, summary: str | None = None) -> None:
     values: dict[str, Any] = {"ended_at": ended_at}
     if summary is not None:

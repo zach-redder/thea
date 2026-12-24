@@ -167,3 +167,17 @@ def test_list_conversations_most_recent_first_with_paging(db_session: Session) -
 
     rest, _ = conversation_repo.list_conversations(db_session, offset=2, limit=2)
     assert [c.id for c in rest] == [ids[0]]
+
+
+def test_idle_conversations_lists_open_ones_quiet_past_the_window(db_session: Session) -> None:
+    quiet = conversation_repo.create_conversation(db_session, channel="web", started_at=T0)
+    conversation_repo.append_message(db_session, quiet.id, role="user", content="hi", channel="web", created_at=T0)
+    recent = conversation_repo.create_conversation(db_session, channel="web", started_at=T0)
+    conversation_repo.append_message(
+        db_session, recent.id, role="user", content="hi", channel="web", created_at=T0 + timedelta(hours=3)
+    )
+    closed = conversation_repo.create_conversation(db_session, channel="web", started_at=T0)
+    conversation_repo.end_conversation(db_session, closed.id, ended_at=T0 + timedelta(minutes=5))
+
+    now = T0 + timedelta(hours=4)
+    assert conversation_repo.idle_conversations(db_session, now=now, idle=IDLE) == [quiet.id]

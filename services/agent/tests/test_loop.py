@@ -223,3 +223,58 @@ async def test_follow_up_to_a_long_answer_stays_on_the_default_model(
     await run(turns, "ok yes")
 
     assert [kwargs["model"] for _, kwargs in llm.calls] == ["model-big", "model-big"]
+
+
+async def test_recalled_memories_reach_the_prompt_and_are_marked(
+    config_row: None,
+    db_session_factory: sessionmaker[Session],
+    store: SessionStore,
+    clock: Clock,
+    fake_llm: Callable[..., Any],
+) -> None:
+    from thea_agent.memory.retrieval import Retriever
+    from thea_db.db import transaction
+    from thea_db.repositories import memory_repo
+
+    with transaction(db_session_factory) as session:
+        row = memory_repo.insert_memory(
+            session,
+            content="Maya flies in Friday evening.",
+            occurred_at=clock() - timedelta(days=1),
+            source="conversation:1",
+            salience=4,
+            created_at=clock() - timedelta(days=1),
+        )
+    llm = fake_llm(["Friday evening, she lands at six."])
+    turns = TurnRunner(
+        session_factory=db_session_factory,
+        store=store,
+        llm=llm,
+        clock=clock,
+        retriever=Retriever(db_session_factory, None),
+    )
+    await run(turns, "when does maya fly in again?")
+
+    request, _ = llm.calls[0]
+    assert "Maya flies in Friday evening." in request.system[1]["text"]
+    assert "Maya flies in" not in request.system[0]["text"]
+    with transaction(db_session_factory) as session:
+        recalled = memory_repo.get_memory(session, row.id)
+    assert recalled is not None and recalled.last_recalled_at is not None
+
+
+async def test_a_recall_failure_never_breaks_the_reply(
+    config_row: None,
+    db_session_factory: sessionmaker[Session],
+    store: SessionStore,
+    clock: Clock,
+    fake_llm: Callable[..., Any],
+) -> None:
+    class Broken:
+        async def recall(self, text: str, *, now: datetime) -> list[Any]:
+            raise RuntimeError("db hiccup")
+
+    llm = fake_llm(["Still here."])
+    turns = TurnRunner(session_factory=db_session_factory, store=store, llm=llm, clock=clock, retriever=Broken())
+    events = await run(turns, "what do you remember about my week?")
+    assert isinstance(events[-1], TurnDone)

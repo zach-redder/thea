@@ -15,6 +15,7 @@ Pure functions only; the database reads live in prompt_loader.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -64,6 +65,14 @@ class Turn:
 
 
 @dataclass(frozen=True)
+class MemoryNote:
+    """A recalled memory as the prompt shows it (docs/memory.md#how-its-built-phase-2)."""
+
+    occurred_at: datetime | None
+    content: str
+
+
+@dataclass(frozen=True)
 class ClaudeRequest:
     system: list[dict[str, Any]]
     messages: list[dict[str, str]]
@@ -82,7 +91,7 @@ def _local(now: datetime, timezone: str | None) -> datetime:
     return aware.astimezone(ZoneInfo(timezone)) if timezone else aware.astimezone(UTC)
 
 
-def live_context_text(live: LiveContext, channel: ChannelKind) -> str:
+def live_context_text(live: LiveContext, channel: ChannelKind, memories: Sequence[MemoryNote] = ()) -> str:
     local = _local(live.now, live.timezone)
     hour = local.hour % 12 or 12
     when = f"{local:%A} {local.day} {local:%B %Y}, {hour}:{local:%M} {'AM' if local.hour < 12 else 'PM'}"
@@ -91,7 +100,19 @@ def live_context_text(live: LiveContext, channel: ChannelKind) -> str:
         lines.append(f"Their usual location: {live.location}.")
     if live.room:
         lines.append(f"They're in the {live.room}.")
-    return f"# Where you are\n\n{CHANNEL_STYLES[channel]}\n\n# Right now\n\n" + "\n".join(lines)
+    recalled = ""
+    if memories:
+        # Oldest first reads like recall of a story; undated notes lead.
+        ordered = sorted(memories, key=lambda m: (m.occurred_at is not None, m.occurred_at or live.now))
+        notes = []
+        for m in ordered:
+            if m.occurred_at is None:
+                notes.append(f"- {m.content}")
+            else:
+                d = _local(m.occurred_at, live.timezone)
+                notes.append(f"- {d.day} {d:%b %Y}: {m.content}")
+        recalled = "# What you remember\n\n" + "\n".join(notes) + "\n\n"
+    return f"# Where you are\n\n{CHANNEL_STYLES[channel]}\n\n{recalled}# Right now\n\n" + "\n".join(lines)
 
 
 def normalize_turns(turns: list[Turn]) -> list[Turn]:
@@ -120,12 +141,13 @@ def build_request(
     *,
     history: list[Turn],
     user_message: str,
+    memories: Sequence[MemoryNote] = (),
 ) -> ClaudeRequest:
     turns = normalize_turns([*history, Turn("user", user_message)])
     return ClaudeRequest(
         system=[
             {"type": "text", "text": stable_prefix(layers), "cache_control": {"type": "ephemeral"}},
-            {"type": "text", "text": live_context_text(live, channel)},
+            {"type": "text", "text": live_context_text(live, channel, memories)},
         ],
         messages=[{"role": t.role, "content": t.content} for t in turns],
     )

@@ -8,6 +8,7 @@ from thea_agent.channels.base import ChannelKind
 from thea_agent.runtime.context_builder import (
     CHANNEL_STYLES,
     LiveContext,
+    MemoryNote,
     PromptLayers,
     Turn,
     build_request,
@@ -100,3 +101,23 @@ def test_normalize_merges_repeated_roles_and_drops_a_leading_assistant() -> None
     # A failed turn leaves an unanswered user message; the next one must not break alternation.
     turns = [Turn("assistant", "stray"), Turn("user", "a"), Turn("user", "a again"), Turn("assistant", "b")]
     assert normalize_turns(turns) == [Turn("user", "a\n\na again"), Turn("assistant", "b")]
+
+
+def test_memories_go_after_the_breakpoint_oldest_first_with_local_dates() -> None:
+    notes = [
+        MemoryNote(datetime(2026, 12, 22, 20, 0, tzinfo=UTC), "Moved the billing launch to Friday."),
+        MemoryNote(datetime(2026, 11, 3, 15, 0, tzinfo=UTC), "Maya is their sister."),
+        MemoryNote(None, "Prefers oat milk."),
+    ]
+    with_memories = build_request(LAYERS, ChannelKind.WEB, live(T1), history=[], user_message="hi", memories=notes)
+    without = build_request(LAYERS, ChannelKind.WEB, live(T1), history=[], user_message="hi")
+
+    assert with_memories.system[0] == without.system[0]  # cached prefix untouched
+    live_text = with_memories.system[1]["text"]
+    section = live_text[live_text.index("# What you remember") : live_text.index("# Right now")]
+    assert section.splitlines()[2:5] == [
+        "- Prefers oat milk.",
+        "- 3 Nov 2026: Maya is their sister.",
+        "- 22 Dec 2026: Moved the billing launch to Friday.",
+    ]
+    assert "# What you remember" not in without.system[1]["text"]

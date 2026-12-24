@@ -1,6 +1,6 @@
 """One conversational turn: resolve the session -> build context -> stream the model -> persist.
 
-Phase 1 is single-turn with no tools. Invariants:
+Single-turn with no tools yet; recalled memories ride below the cache breakpoint. Invariants:
 - the cached system prefix is byte-stable for a conversation (context_builder),
 - user/assistant roles strictly alternate (a failed turn's user message merges into the next),
 - Postgres is the record; Redis only caches recent turns and is rebuilt on a miss,
@@ -20,13 +20,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.base import ChannelKind
 from thea_agent.llm.claude_client import Done, LLMUnavailable, StreamEvent, TextDelta
+from thea_agent.memory.retrieval import Recalled
 from thea_agent.runtime import context_builder
-from thea_agent.runtime.context_builder import ClaudeRequest, LiveContext, PromptLayers, Turn
+from thea_agent.runtime.context_builder import ClaudeRequest, LiveContext, MemoryNote, PromptLayers, Turn
 from thea_agent.runtime.intent_router import route
 from thea_agent.runtime.persona_guard import find_banned
 from thea_agent.runtime.prompt_loader import load_layers
 from thea_db.db import transaction
-from thea_db.repositories import config_repo, conversation_repo
+from thea_db.repositories import config_repo, conversation_repo, memory_repo
 from thea_db.repositories.config_repo import ConfigSnapshot
 from thea_db.session_store import SessionStore
 from thea_db.session_store import Turn as StoredTurn
@@ -44,6 +45,10 @@ TURN_DEADLINE_S = 90.0
 DEEP_REPLY_WORDS = 60
 FALLBACK_REPLY = "I'm having trouble thinking right now. Give me a minute and try again."
 REFUSAL_REPLY = "I'm not going to help with that one."
+
+
+class Recaller(Protocol):
+    async def recall(self, text: str, *, now: datetime) -> list[Recalled]: ...
 
 
 class LLM(Protocol):
@@ -95,7 +100,9 @@ class TurnRunner:
         store: SessionStore,
         llm: LLM,
         clock: Callable[[], datetime] = _utc_now,
+        retriever: Recaller | None = None,
     ) -> None:
+        self._retriever = retriever
         self._factory = session_factory
         self._store = store
         self._llm = llm
@@ -109,7 +116,7 @@ class TurnRunner:
         sid = prepared.session_id
         yield TurnStarted(sid)
 
-        history = await self._history(sid)
+        history, recalled = await asyncio.gather(self._history(sid), self._recall(text, now))
         await self._store.append_turn(sid, StoredTurn("user", text))
         await self._store.set_current(sid, channel=channel.value)
 
@@ -127,7 +134,10 @@ class TurnRunner:
             deep_thread=len(last_reply.split()) >= DEEP_REPLY_WORDS,
         )
         live = LiveContext(now=now, timezone=config.timezone, location=config.location, room=room)
-        request = context_builder.build_request(prepared.layers, channel, live, history=history, user_message=text)
+        notes = [MemoryNote(r.memory.occurred_at, r.memory.content) for r in recalled]
+        request = context_builder.build_request(
+            prepared.layers, channel, live, history=history, user_message=text, memories=notes
+        )
 
         done: Done | None = None
         try:
@@ -150,7 +160,7 @@ class TurnRunner:
             return
 
         replied_at = self._clock()
-        await asyncio.to_thread(self._persist_reply, sid, channel, done, replied_at)
+        await asyncio.to_thread(self._persist_reply, sid, channel, done, replied_at, [r.memory.id for r in recalled])
         await self._store.append_turn(sid, StoredTurn("assistant", done.text))
         flagged = find_banned(done.text)
         if flagged:
@@ -185,6 +195,16 @@ class TurnRunner:
             )
             return _Prepared(convo.id, config_repo.get_config(session), load_layers(session))
 
+    async def _recall(self, text: str, now: datetime) -> list[Recalled]:
+        """Memories for this turn. Recall is an enhancement: any failure means none, never no reply."""
+        if self._retriever is None:
+            return []
+        try:
+            return await self._retriever.recall(text, now=now)
+        except Exception:
+            logger.exception("memory recall failed; replying without memories")
+            return []
+
     async def _history(self, session_id: int) -> list[Turn]:
         """Turns before the current user message, from Redis or rebuilt from Postgres."""
         cached = await self._store.get_turns(session_id)
@@ -199,8 +219,11 @@ class TurnRunner:
         with transaction(self._factory) as session:
             return list(conversation_repo.list_messages(session, session_id, limit=self._store.max_turns + 1))
 
-    def _persist_reply(self, session_id: int, channel: ChannelKind, done: Done, at: datetime) -> None:
+    def _persist_reply(
+        self, session_id: int, channel: ChannelKind, done: Done, at: datetime, recalled_ids: list[int]
+    ) -> None:
         with transaction(self._factory) as session:
+            memory_repo.mark_recalled(session, recalled_ids, at=at)
             conversation_repo.append_message(
                 session,
                 session_id,
