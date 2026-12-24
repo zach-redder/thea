@@ -142,9 +142,12 @@ class NarrativeRefresher:
                 current = config_repo.get_config(session)
                 if current is not None and current.privacy_mode:  # switched on while the model ran
                     return "privacy_mode"
-                still = memory_repo.by_ids(session, evidence)
+                # Same lock order as forget/delete (memories, then context), so neither can slip between.
+                still = memory_repo.by_ids(session, evidence, lock=True)
                 if len(still) != len(evidence) or any(m.status != memory_repo.ACTIVE for m in still):
                     return "evidence_changed"  # forgotten or corrected mid-run: rebuild another night
+                if profile_context_repo.get_living_context(session, lock=True) != ev.current:
+                    return "evidence_changed"  # cleared by a forget (or edited) while the model ran
                 profile_context_repo.set_living_context(session, values, now=now)
                 return None
 

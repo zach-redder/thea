@@ -6,7 +6,6 @@ same data: fixed section and column order, no timestamps, no bookkeeping columns
 
 from __future__ import annotations
 
-import re
 from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any, cast
@@ -24,7 +23,6 @@ _SECTIONS: tuple[tuple[str, Table], ...] = (
 )
 _SKIP_COLUMNS = frozenset({"id", "updated_at", "created_at"})
 _CONTEXT = cast(Table, Context.__table__)
-_FENCE = re.compile(r"</?\s*narrative\s*>", re.IGNORECASE)
 
 
 def _render(value: Any) -> str | None:
@@ -70,7 +68,8 @@ def _narrative_block(session: Session) -> str | None:
     for field in LIVING_FIELDS:
         rendered = _render(living[field])
         if rendered is not None:
-            rendered = " ".join(_FENCE.sub(" ", rendered).split())
+            # No angle brackets at all inside the fence, whatever tag they might spell.
+            rendered = " ".join(rendered.replace("<", " ").replace(">", " ").split())
             lines.append(f"{field.replace('_', ' ')}: {rendered}")
     if not lines:
         return None
@@ -86,8 +85,10 @@ LIVING_FIELDS = ("current_headspace", "current_focus", "current_challenges", "en
 _context = _CONTEXT
 
 
-def get_living_context(session: Session) -> dict[str, Any]:
-    row = session.execute(select(_context).order_by(_context.c.id).limit(1)).mappings().first()
+def get_living_context(session: Session, *, lock: bool = False) -> dict[str, Any]:
+    """`lock` holds the row (FOR UPDATE) so a forget can't clear it between this read and a write."""
+    query = select(_context).order_by(_context.c.id).limit(1)
+    row = session.execute(query.with_for_update() if lock else query).mappings().first()
     return {f: (row[f] if row is not None else None) for f in LIVING_FIELDS}
 
 

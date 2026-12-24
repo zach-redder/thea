@@ -12,7 +12,7 @@ from thea_agent.memory.narrative import MAX_FIELD_CHARS, MAX_LIST_ITEMS, Narrati
 from thea_agent.scheduler.jobs.daily_synthesis import DailySynthesis
 from thea_db.models.identity import Context
 from thea_db.models.thea import Config
-from thea_db.repositories import memory_repo
+from thea_db.repositories import memory_repo, profile_context_repo
 
 pytestmark = pytest.mark.integration
 
@@ -201,3 +201,20 @@ async def test_a_memory_forgotten_while_the_model_ran_blocks_the_write(
 
     report = await NarrativeRefresher(db_session_factory, ForgetsMidCall(NEW_CHAPTER)).run(now=NIGHT)
     assert not report.updated and report.skipped == "evidence_changed"
+
+
+async def test_a_narrative_cleared_while_the_model_ran_stays_cleared(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session]
+) -> None:
+    # A forget of an older memory (outside the evidence window) clears the narrative mid-run.
+    db_session.execute(insert(Context).values(current_headspace="Planning the move."))
+    remember(db_session, "New thing today.", hours_ago=2)
+
+    class ClearsMidCall(FakeStructured):
+        async def structured(self, request: Any, **kwargs: Any) -> Any:
+            profile_context_repo.clear_living_context(db_session)
+            return await super().structured(request, **kwargs)
+
+    report = await NarrativeRefresher(db_session_factory, ClearsMidCall(NEW_CHAPTER)).run(now=NIGHT)
+    assert report.skipped == "evidence_changed"
+    assert context(db_session).current_headspace is None

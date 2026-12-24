@@ -132,10 +132,12 @@ def get_memory(session: Session, memory_id: int) -> MemoryRow | None:
     return _row(r) if r else None
 
 
-def by_ids(session: Session, ids: Sequence[int]) -> list[MemoryRow]:
+def by_ids(session: Session, ids: Sequence[int], *, lock: bool = False) -> list[MemoryRow]:
+    """`lock` takes a shared row lock, so a concurrent forget/delete waits for this transaction."""
     if not ids:
         return []
-    rows = session.execute(_select().where(_memories.c.id.in_(list(ids))).order_by(_memories.c.id)).mappings()
+    query = _select().where(_memories.c.id.in_(list(ids))).order_by(_memories.c.id)
+    rows = session.execute(query.with_for_update(read=True) if lock else query).mappings()
     return [_row(r) for r in rows]
 
 

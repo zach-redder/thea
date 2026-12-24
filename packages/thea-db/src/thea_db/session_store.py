@@ -16,7 +16,7 @@ from redis.asyncio import Redis
 SESSION_TTL_S = 24 * 60 * 60
 DEFAULT_MAX_TURNS = 40
 _CURRENT_KEY = "session:current"
-# Longer than any idle window: a conversation touched in privacy mode must never be distilled.
+# Longer than any idle window, so the failure count survives until the retry cap closes the conversation.
 EXTRACTION_FAILURES_TTL_S = 7 * 24 * 60 * 60
 
 
@@ -32,10 +32,6 @@ def _turns_key(session_id: int) -> str:
 
 def _meta_key(session_id: int) -> str:
     return f"session:{session_id}:meta"
-
-
-def _private_key(session_id: int) -> str:
-    return f"session:{session_id}:private"
 
 
 class SessionStore:
