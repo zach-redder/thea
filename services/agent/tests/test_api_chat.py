@@ -1,9 +1,12 @@
 """Chat, streaming, sessions, WebSocket and readiness over HTTP, with real Postgres + Redis and a fake LLM."""
 
+import asyncio
 import json
+import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +16,7 @@ from redis.asyncio import Redis as AsyncRedis
 from sqlalchemy import Engine, insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from thea_agent.api.v1 import health
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import AppServices
 from thea_agent.main import create_app
@@ -151,3 +155,26 @@ def test_detailed_health_probes_postgres_and_redis(make_client: Callable[..., Te
     body = make_client(fake_llm()).get("/health/detailed").json()
     status = {d["name"]: d["ok"] for d in body["dependencies"]}
     assert status == {"postgres": True, "redis": True}
+
+
+async def test_detailed_health_runs_one_probe_for_concurrent_callers(monkeypatch: pytest.MonkeyPatch) -> None:
+    # /health/detailed is unauthenticated: a burst of callers during a DB stall must not stack up threads.
+    calls = 0
+
+    def slow_postgres(_services: AppServices) -> None:
+        nonlocal calls
+        calls += 1
+        time.sleep(0.2)
+
+    class Store:
+        async def ping(self) -> bool:
+            return True
+
+    services = cast(AppServices, SimpleNamespace(store=Store()))
+    monkeypatch.setattr(health, "_postgres_ok", slow_postgres)
+    prober = health.Prober()
+    results = await asyncio.gather(*(prober.check(services) for _ in range(20)))
+
+    assert calls == 1
+    assert all(r == results[0] for r in results)
+    assert {d.name: d.ok for d in results[0]} == {"postgres": True, "redis": True}

@@ -149,7 +149,7 @@ seed); `ANTHROPIC_API_KEY` and `THEA_API_TOKEN` in `.env`.
   Postgres/Redis status.
 
 **1f. Persona evaluation**
-- [ ] `tests/persona/` golden conversations with an LLM-judged rubric (opt-in,
+- [x] `tests/persona/` golden conversations with an LLM-judged rubric (opt-in,
   `-m live`): no boilerplate, brevity, uses a known fact, no lists in
   `voice` channel.
 
@@ -204,6 +204,14 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   re-run showed the phone turn reading all 1,432 prefix tokens from cache.
   Turn latency was 0.8-1.3 s. Web: pairing in Settings, streamed replies,
   history on load, Logs lists conversations.
+
+- *2026-12-23:* 1f done: `tests/persona/test_golden.py` (`-m live`, one reply
+  per case plus one judge call; synthetic profile). Its first run caught a real
+  failure: asked about tomorrow's weather, she made up a forecast with numbers.
+  `core.md` now says live facts (weather, news, prices, schedules) come only
+  from tools or context, and she says so in one sentence without explaining
+  her plumbing. All five cases pass. Re-run it when the persona prompt, the
+  context builder or the model changes, not on every commit.
 
 ---
 
