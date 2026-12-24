@@ -120,7 +120,7 @@ def assemble_services(
         control=control,
         http=http,
         vault=CredentialVault(credential_key, session_factory, clock=lambda: datetime.now(UTC)),
-        syncs=[GitHubSync(github, awareness)],
+        syncs=[GitHubSync(github, awareness, session_factory)],
     )
 
 

@@ -314,3 +314,32 @@ async def test_a_stop_before_a_call_means_it_never_runs(
     assert any(isinstance(e, ToolFinished) and e.status == "stopped" for e in events)
     done = events[-1]
     assert isinstance(done, TurnDone) and done.reply == STOPPED_REPLY
+
+
+async def test_awareness_shows_only_for_enabled_integrations(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    from thea_db.awareness_store import AwarenessStore
+
+    db_session.execute(insert(Tools).values(name="github_manage", enabled=True))
+    store = AwarenessStore(redis_async)
+    await store.publish("github", ["PR acme/app#12 (CI failing)"], at=NOW, ttl_s=60)
+    await store.publish("unlisted", ["should never show"], at=NOW, ttl_s=60)
+    llm = ScriptedLLM("Hi.", "Hi.")
+    control = ControlStore(redis_async)
+    tools = ToolExecutor(ToolRegistry([]), db_session_factory, control, clock=lambda: NOW)
+    r = TurnRunner(
+        session_factory=db_session_factory,
+        store=SessionStore(redis_async),
+        llm=llm,
+        clock=lambda: NOW,
+        tools=tools,
+        awareness=store,
+    )
+    [e async for e in r.run("Hi.", channel=ChannelKind.WEB)]
+    live = llm.calls[0].system[1]["text"]
+    assert "acme/app#12" in live and "should never show" not in live
+
+    db_session.execute(update(Tools).where(Tools.name == "github_manage").values(enabled=False))
+    [e async for e in r.run("Hi.", channel=ChannelKind.WEB)]
+    assert "acme/app#12" not in llm.calls[1].system[1]["text"]  # off takes effect on the next turn

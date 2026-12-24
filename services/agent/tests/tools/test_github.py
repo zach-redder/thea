@@ -64,7 +64,11 @@ async def test_overview_and_awareness() -> None:
     text = render_overview(overview)
     assert "acme/app#12" in text and "CI failing" in text and "Waiting on their review" in text
     lines = awareness_lines(overview)
-    assert lines[0].startswith("PR acme/app#12") and "approved" in lines[1] and lines[2].startswith("Review requested")
+    assert lines == [
+        "PR acme/app#12 (CI failing)",
+        "PR acme/app#13 (CI passing, approved)",
+        "Review requested: acme/app#40 (CI running, awaiting review) by kim",
+    ]  # no titles: those are outside text and only reach her fenced, through the tool
 
 
 def test_awareness_is_fenced_and_cannot_close_its_fence() -> None:
@@ -96,3 +100,28 @@ async def test_bad_repo_names_are_refused(repo: str) -> None:
 
 def test_tools_are_hidden_without_a_token() -> None:
     assert not any(t.is_available() for t in github_tools(GitHub(None, client([]))))
+
+
+@pytest.mark.integration
+async def test_sync_publishes_when_on_and_clears_when_off(
+    db_session: Any, db_session_factory: Any, redis_url: str, redis_client: Any
+) -> None:
+    from redis.asyncio import Redis as AsyncRedis
+    from sqlalchemy import insert, update
+
+    from thea_agent.integrations.github import GitHubSync
+    from thea_db.awareness_store import AwarenessStore
+    from thea_db.models.thea import Tools
+
+    db_session.execute(insert(Tools).values(name="github_manage", enabled=True))
+    redis = AsyncRedis.from_url(redis_url, decode_responses=True)
+    store, seen = AwarenessStore(redis), []
+    sync = GitHubSync(GitHub("t", client(seen)), store, db_session_factory)
+    await sync.run(CTX.now)
+    assert [a.source for a in await store.current()] == ["github"]
+
+    db_session.execute(update(Tools).where(Tools.name == "github_manage").values(enabled=False))
+    calls = len(seen)
+    await sync.run(CTX.now)
+    assert await store.current() == [] and len(seen) == calls  # cleared, and GitHub not even called
+    await redis.aclose()

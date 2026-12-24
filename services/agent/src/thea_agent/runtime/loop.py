@@ -51,6 +51,8 @@ TURN_DEADLINE_S = 90.0
 DEEP_REPLY_WORDS = 60
 # Tool rounds per turn before she stops and says so; a runaway loop costs money on every round.
 MAX_TOOL_ROUNDS = 6
+# Which thea.tools group gates each awareness source; a source not listed here is never shown.
+AWARENESS_GROUPS = {"github": "github_manage"}
 FALLBACK_REPLY = "I'm having trouble thinking right now. Give me a minute and try again."
 STOPPED_REPLY = "Okay, stopped."
 GAVE_UP_REPLY = "I couldn't get that finished; it was taking too many steps."
@@ -162,7 +164,7 @@ class TurnRunner:
             timezone=config.timezone,
             location=config.location,
             room=room,
-            awareness=await self._news(),
+            awareness=await self._news(prepared.groups),
         )
         notes = [MemoryNote(r.memory.occurred_at, r.memory.content) for r in recalled]
         offered = await self._offered_tools(sid, prepared.groups)
@@ -265,11 +267,18 @@ class TurnRunner:
         )
         yield TurnDone(sid, done.text, replied_at, done.model, flagged)
 
-    async def _news(self) -> tuple[str, ...]:
+    async def _news(self, groups: dict[str, ToolGroup]) -> tuple[str, ...]:
+        """Lines from syncs whose integration is switched on right now (off takes effect immediately)."""
         if self._awareness is None:
             return ()
         try:
-            return tuple(line for item in await self._awareness.current() for line in item.lines)
+            items = await self._awareness.current()
+            return tuple(
+                line
+                for item in items
+                if (g := groups.get(AWARENESS_GROUPS.get(item.source, ""))) is not None and g.enabled
+                for line in item.lines
+            )
         except Exception as err:  # awareness is a nicety; a Redis hiccup must not cost the reply
             logger.warning("couldn't read awareness (%s)", type(err).__name__)
             return ()

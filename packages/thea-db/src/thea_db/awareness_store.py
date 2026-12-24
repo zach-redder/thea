@@ -38,6 +38,12 @@ class AwarenessStore:
             pipe.sadd(_INDEX, source)
             await pipe.execute()
 
+    async def clear(self, source: str) -> None:
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.delete(f"awareness:{source}")
+            pipe.srem(_INDEX, source)
+            await pipe.execute()
+
     async def current(self) -> list[Awareness]:
         out = []
         for source in sorted(await cast(Any, self._redis.smembers(_INDEX))):

@@ -7,15 +7,19 @@ outside content (PR titles are written by anyone), so it reaches the model fence
 
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 import httpx
+from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.tools.registry import ToolContext, ToolFailure, ToolSpec
 from thea_db.awareness_store import AwarenessStore
+from thea_db.db import transaction
+from thea_db.repositories import tool_repo
 
 API = "https://api.github.com"
 TIMEOUT_S = 10.0
@@ -58,6 +62,13 @@ class PullRequest:
     ci: str | None
     review: str | None
     updated_at: datetime
+
+    def status(self) -> str:
+        """Structured fields only (GitHub restricts repo names and logins to safe characters); no title."""
+        bits = [b for b in (CI_WORDS.get(self.ci or ""), REVIEW_WORDS.get(self.review or "")) if b]
+        if self.draft:
+            bits.insert(0, "draft")
+        return f"{self.repo}#{self.number}" + (f" ({', '.join(bits)})" if bits else "")
 
     def line(self) -> str:
         bits = [b for b in (CI_WORDS.get(self.ci or ""), REVIEW_WORDS.get(self.review or "")) if b]
@@ -150,22 +161,37 @@ def render_overview(o: Overview) -> str:
 
 
 def awareness_lines(o: Overview) -> list[str]:
-    """Only what's worth knowing unasked: broken CI, requested changes, approvals, review requests."""
+    """Only what's worth knowing unasked: broken CI, requested changes, approvals, review requests.
+
+    These ride in the system prompt, so they carry no free text anyone else wrote (no PR titles);
+    she gets titles from the github_pull_requests tool, whose output is fenced as untrusted.
+    """
     lines = []
     for p in o.mine:
         if p.ci in ("FAILURE", "ERROR") or p.review in ("CHANGES_REQUESTED", "APPROVED"):
-            lines.append(f"PR {p.line()}")
-    lines += [f"Review requested: {p.line()} by {p.author or 'someone'}" for p in o.to_review[:3]]
+            lines.append(f"PR {p.status()}")
+    lines += [f"Review requested: {p.status()} by {p.author or 'someone'}" for p in o.to_review[:3]]
     return lines
 
 
 class GitHubSync:
-    def __init__(self, github: GitHub, awareness: AwarenessStore) -> None:
+    source = "github"
+    group = GROUP
+
+    def __init__(self, github: GitHub, awareness: AwarenessStore, session_factory: sessionmaker[Session]) -> None:
         self._github = github
         self._awareness = awareness
+        self._factory = session_factory
+
+    def _enabled(self) -> bool:
+        with transaction(self._factory) as session:
+            group = tool_repo.tool_groups(session).get(GROUP)
+        return group is not None and group.enabled
 
     async def run(self, now: datetime) -> None:
-        if not self._github.configured:
+        # Switched off (or no token): don't even call GitHub, and clear what she knew.
+        if not self._github.configured or not await asyncio.to_thread(self._enabled):
+            await self._awareness.clear(self.source)
             return
         overview = await self._github.overview()
         await self._awareness.publish("github", awareness_lines(overview), at=now, ttl_s=SYNC_TTL_S)
