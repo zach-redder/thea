@@ -1,7 +1,7 @@
 """Request/response models for the public API. JSON is snake_case and timestamps are UTC."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -69,7 +69,33 @@ class StreamError(BaseModel):
     detail: str
 
 
-StreamEvent = StreamSession | StreamDelta | StreamDone | StreamError
+class StreamTool(BaseModel):
+    """A tool started or finished. `label` is what to show while it runs ("Checking the weather")."""
+
+    type: Literal["tool"] = "tool"
+    session_id: int
+    call_id: str
+    name: str
+    status: Literal["running", "done", "error", "denied", "timeout", "stopped", "unavailable"]
+    label: str | None = None
+
+
+class PendingApprovalOut(BaseModel):
+    approval_id: str
+    session_id: int
+    tool: str
+    summary: str
+    arguments: dict[str, Any]
+    expires_at: datetime
+
+
+class StreamApproval(PendingApprovalOut):
+    """THEA wants to do something outward-facing and is waiting for a yes (POST /approvals/resolve)."""
+
+    type: Literal["approval"] = "approval"
+
+
+StreamEvent = StreamSession | StreamDelta | StreamDone | StreamError | StreamTool | StreamApproval
 
 
 class SessionSummary(BaseModel):
@@ -98,6 +124,16 @@ class SessionMessage(BaseModel):
     created_at: datetime
 
 
+class SessionToolCall(BaseModel):
+    id: int
+    tool: str
+    arguments: dict[str, Any]
+    status: str | None
+    approved_by: str | None
+    output: str | None
+    created_at: datetime | None
+
+
 class SessionDetail(BaseModel):
     id: int
     channel: str
@@ -106,6 +142,7 @@ class SessionDetail(BaseModel):
     ended_at: datetime | None
     summary: str | None
     messages: list[SessionMessage]
+    tool_calls: list[SessionToolCall] = Field(default_factory=list)
 
 
 class ListRequest(BaseModel):
@@ -115,8 +152,22 @@ class ListRequest(BaseModel):
 
 
 class ApprovalDecision(BaseModel):
-    approval_id: str
+    approval_id: str = Field(max_length=64)
     approved: bool
+
+
+class ApprovalResolved(BaseModel):
+    approval_id: str
+    decision: str  # what counts: yours, or the timeout/stop that got there first
+
+
+class PendingApprovals(BaseModel):
+    items: list[PendingApprovalOut]
+
+
+class StopResponse(BaseModel):
+    stopped: bool
+    approvals_cancelled: int
 
 
 class ShareRequest(BaseModel):

@@ -9,6 +9,7 @@ import {
   type SessionDetail,
   type SessionList,
   type SessionSummary,
+  type SessionToolCall,
 } from '@/lib/api-client'
 
 const PAGE_SIZE = 25
@@ -156,6 +157,7 @@ export function SessionLog() {
                 <span className="whitespace-pre-wrap">{m.content}</span>
               </li>
             ))}
+            <ToolCalls calls={open.toolCalls} />
           </ol>
         </section>
       )}
@@ -192,6 +194,7 @@ export function SessionLog() {
                     <span className="whitespace-pre-wrap">{m.content}</span>
                   </li>
                 ))}
+                <ToolCalls calls={open.toolCalls} />
               </ol>
             )}
           </li>
@@ -207,5 +210,56 @@ export function SessionLog() {
         </button>
       )}
     </div>
+  )
+}
+
+const OUTCOME: Record<string, string> = {
+  done: 'done',
+  error: 'failed',
+  denied: 'not done',
+  pending: 'pending',
+}
+
+const WHO: Record<string, string> = {
+  zach: 'you approved',
+  policy: 'no approval needed',
+  timeout: 'no answer',
+}
+
+/** What she did during a conversation, for the audit trail: tool, outcome, who allowed it, and what came back. */
+function ToolCalls({ calls }: { calls: SessionToolCall[] | undefined }) {
+  if (!calls?.length) return null
+  return (
+    <li className="mt-2 list-none">
+      <p className="mb-1 text-xs font-semibold text-muted">What she did</p>
+      <ul className="flex flex-col gap-1">
+        {calls.map((c) => {
+          const failed = c.status === 'error' || c.status === 'denied'
+          const who =
+            c.status === 'denied' && c.approvedBy === 'zach'
+              ? 'you declined'
+              : WHO[c.approvedBy ?? '']
+          return (
+            <li key={c.id}>
+              <details className="group rounded-lg border border-line px-3 py-2 text-sm">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
+                  <span className="font-mono text-[13px] text-glint">{c.tool}</span>
+                  <span className={`text-xs ${failed ? 'text-alert' : 'text-muted'}`}>
+                    {OUTCOME[c.status ?? ''] ?? c.status}
+                    {who ? `, ${who}` : ''}
+                  </span>
+                </summary>
+                <pre className="mt-2 overflow-x-auto whitespace-pre-wrap font-mono text-xs text-muted">
+                  {JSON.stringify(c.arguments.input ?? {}, null, 2)}
+                </pre>
+                {c.output && (
+                  <p className="mt-2 whitespace-pre-wrap text-xs text-text">{c.output}</p>
+                )}
+              </details>
+            </li>
+          )
+        })}
+      </ul>
+    </li>
   )
 }

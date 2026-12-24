@@ -1,0 +1,222 @@
+"""Runs one tool call for the turn loop: gate -> (approval) -> handler -> audit -> fenced result.
+
+- A tool that isn't registered, isn't offered in this session, or whose group is switched off,
+  fails plainly. The model can't call its way past the registry.
+- Writes wait for Zach (see ToolSpec.requires_confirm). No answer by the deadline, a stop, or a
+  "no" all mean it doesn't happen; this holds even when the call was provoked by injected text.
+- Every call is written to thea.tool_calls before it runs and finished after.
+- Output is wrapped as untrusted data before the model sees it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import uuid
+from collections.abc import AsyncIterator, Callable, Collection
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from thea_agent.llm.claude_client import ToolUse
+from thea_agent.tools.registry import ToolContext, ToolFailure, ToolRegistry, ToolSpec
+from thea_db.control_store import ControlStore, Decision, PendingApproval
+from thea_db.db import transaction
+from thea_db.repositories import tool_repo
+from thea_db.repositories.tool_repo import ToolGroup
+
+logger = logging.getLogger(__name__)
+
+APPROVAL_TIMEOUT_S = 120.0
+TOOL_TIMEOUT_S = 20.0
+POLL_S = 0.25
+MAX_RESULT_CHARS = 8000
+_FENCE = re.compile(r"<\s*/?\s*tool_output", re.IGNORECASE)
+
+DECLINED = {
+    "denied": "Zach said no, so it wasn't done. Don't retry it unless he asks.",
+    "timeout": "Zach didn't answer in time, so it wasn't done. Don't retry it unless he asks.",
+    "stopped": "Zach hit stop, so it wasn't done.",
+}
+
+
+@dataclass(frozen=True)
+class ToolStarted:
+    session_id: int
+    call_id: str
+    name: str
+    activity: str
+
+
+@dataclass(frozen=True)
+class ApprovalRequested:
+    session_id: int
+    approval: PendingApproval
+
+
+@dataclass(frozen=True)
+class ToolFinished:
+    session_id: int
+    call_id: str
+    name: str
+    status: str  # done | error | denied | timeout | stopped | unavailable
+
+
+@dataclass(frozen=True)
+class ToolOutcome:
+    tool_use_id: str
+    content: str
+    is_error: bool
+
+    def block(self) -> dict[str, Any]:
+        return {
+            "type": "tool_result",
+            "tool_use_id": self.tool_use_id,
+            "content": self.content,
+            "is_error": self.is_error,
+        }
+
+
+ToolEvent = ToolStarted | ApprovalRequested | ToolFinished | ToolOutcome
+
+
+def fence(tool: str, text: str) -> str:
+    """Outside content is data: wrap it, and neutralize anything that could close the wrapper early."""
+    body = _FENCE.sub("‹tool_output", text)
+    if len(body) > MAX_RESULT_CHARS:
+        body = body[: MAX_RESULT_CHARS - 1] + "…"
+    return f'<tool_output tool="{tool}">\n{body}\n</tool_output>'
+
+
+class ToolExecutor:
+    def __init__(
+        self,
+        registry: ToolRegistry,
+        session_factory: sessionmaker[Session],
+        control: ControlStore,
+        *,
+        clock: Callable[[], datetime],
+        approval_timeout_s: float = APPROVAL_TIMEOUT_S,
+        tool_timeout_s: float = TOOL_TIMEOUT_S,
+        poll_s: float = POLL_S,
+    ) -> None:
+        self._registry = registry
+        self._factory = session_factory
+        self._control = control
+        self._clock = clock
+        self._approval_timeout_s = approval_timeout_s
+        self._tool_timeout_s = tool_timeout_s
+        self._poll_s = poll_s
+
+    @property
+    def registry(self) -> ToolRegistry:
+        return self._registry
+
+    async def stopped(self, turn_started: datetime) -> bool:
+        return await self._control.stopped_since(turn_started)
+
+    async def run(
+        self,
+        call: ToolUse,
+        *,
+        ctx: ToolContext,
+        groups: dict[str, ToolGroup],
+        offered: Collection[str],
+        turn_started: datetime,
+    ) -> AsyncIterator[ToolEvent]:
+        spec = self._registry.get(call.name)
+        group = groups.get(spec.group) if spec else None
+        if spec is None or call.name not in offered or group is None or not group.enabled:
+            yield ToolFinished(ctx.session_id, call.id, call.name, "unavailable")
+            yield ToolOutcome(call.id, "That tool isn't available right now.", is_error=True)
+            return
+
+        yield ToolStarted(ctx.session_id, call.id, spec.name, spec.activity)
+        call_row = await asyncio.to_thread(self._log, ctx.session_id, group.id, spec.name, call.input)
+
+        approved_by = "policy"
+        if spec.requires_confirm(group):
+            approval = PendingApproval(
+                id=uuid.uuid4().hex,
+                session_id=ctx.session_id,
+                tool=spec.name,
+                summary=_summary(spec, call.input),
+                arguments=call.input,
+                expires_at=self._clock() + timedelta(seconds=self._approval_timeout_s),
+            )
+            await self._control.open_approval(approval)
+            yield ApprovalRequested(ctx.session_id, approval)
+            decision = await self._await_decision(approval.id, turn_started)
+            if decision != "approved":
+                await asyncio.to_thread(self._finish, call_row, "denied", _who(decision), None)
+                yield ToolFinished(ctx.session_id, call.id, spec.name, decision)
+                yield ToolOutcome(call.id, DECLINED[decision], is_error=True)
+                return
+            approved_by = "zach"
+
+        status, text = await self._execute(spec, call.input, ctx)
+        await asyncio.to_thread(self._finish, call_row, status, approved_by, text)
+        yield ToolFinished(ctx.session_id, call.id, spec.name, status)
+        yield ToolOutcome(call.id, fence(spec.name, text), is_error=status != "done")
+
+    async def _await_decision(self, approval_id: str, turn_started: datetime) -> Decision:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._approval_timeout_s
+        while True:
+            decided = await self._control.decision(approval_id)
+            if decided is not None:
+                return decided
+            if await self._control.stopped_since(turn_started):
+                await self._control.decide(approval_id, "stopped")
+            elif loop.time() >= deadline:
+                await self._control.decide(approval_id, "timeout")
+            else:
+                await asyncio.sleep(self._poll_s)
+                continue
+            # Someone else may have won the race (a click at the last moment): read what counts.
+            final = await self._control.decision(approval_id)
+            return final if final is not None else "timeout"
+
+    async def _execute(self, spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> tuple[str, str]:
+        try:
+            async with asyncio.timeout(self._tool_timeout_s):
+                return "done", await spec.handler(args, ctx)
+        except ToolFailure as err:
+            return "error", str(err)
+        except TimeoutError:
+            return "error", "That took too long, so I gave up on it."
+        except Exception as err:  # type only: provider errors can echo request data
+            logger.warning("tool %s failed (%s)", spec.name, type(err).__name__)
+            return "error", "That didn't work; something went wrong on the way."
+
+    def _log(self, session_id: int, tool_id: int, tool: str, args: dict[str, Any]) -> int:
+        with transaction(self._factory) as session:
+            return tool_repo.log_call(
+                session,
+                conversation_id=session_id,
+                tool_id=tool_id,
+                tool=tool,
+                arguments=args,
+                status="pending",
+                at=self._clock(),
+            )
+
+    def _finish(self, call_id: int, status: str, approved_by: str | None, output: str | None) -> None:
+        with transaction(self._factory) as session:
+            tool_repo.finish_call(
+                session, call_id, status=status, approved_by=approved_by, output=output, at=self._clock()
+            )
+
+
+def _who(decision: Decision) -> str:
+    return {"denied": "zach", "timeout": "timeout", "stopped": "zach", "approved": "zach"}[decision]
+
+
+def _summary(spec: ToolSpec, args: dict[str, Any]) -> str:
+    try:
+        return spec.summarize(args)
+    except Exception:  # a summary is a courtesy; a bad argument shape shouldn't block the approval
+        return spec.name

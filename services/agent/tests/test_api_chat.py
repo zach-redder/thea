@@ -177,3 +177,47 @@ async def test_detailed_health_runs_one_probe_for_concurrent_callers(monkeypatch
     assert calls == 1
     assert all(r == results[0] for r in results)
     assert {d.name: d.ok for d in results[0]} == {"postgres": True, "redis": True}
+
+
+def _open_approval(client: TestClient, redis_url: str, approval_id: str) -> None:
+    # Opened the way the executor does, through the same Redis.
+    from datetime import UTC, datetime, timedelta
+
+    from thea_db.control_store import ControlStore, PendingApproval
+
+    async def open_it() -> None:
+        r = AsyncRedis.from_url(redis_url, decode_responses=True)
+        await ControlStore(r).open_approval(
+            PendingApproval(
+                approval_id, 1, "send_note", "Send 'hi'", {"text": "hi"}, datetime.now(UTC) + timedelta(minutes=2)
+            )
+        )
+        await r.aclose()
+
+    asyncio.run(open_it())
+
+
+def test_approvals_are_listed_resolved_once_and_need_the_token(
+    make_client: Callable[..., TestClient], fake_llm: Any, redis_url: str
+) -> None:
+    client = make_client(fake_llm())
+    _open_approval(client, redis_url, "ap1")
+
+    assert client.get("/api/v1/approvals/pending").status_code == 401
+    pending = client.get("/api/v1/approvals/pending", headers=AUTH).json()["items"]
+    assert [(p["approval_id"], p["summary"]) for p in pending] == [("ap1", "Send 'hi'")]
+
+    ok = client.post("/api/v1/approvals/resolve", json={"approval_id": "ap1", "approved": False}, headers=AUTH)
+    assert ok.json() == {"approval_id": "ap1", "decision": "denied"}
+    again = client.post("/api/v1/approvals/resolve", json={"approval_id": "ap1", "approved": True}, headers=AUTH)
+    assert again.status_code == 409
+    missing = client.post("/api/v1/approvals/resolve", json={"approval_id": "nope", "approved": True}, headers=AUTH)
+    assert missing.status_code == 404
+
+
+def test_stop_cancels_pending_approvals(make_client: Callable[..., TestClient], fake_llm: Any, redis_url: str) -> None:
+    client = make_client(fake_llm())
+    _open_approval(client, redis_url, "ap2")
+    body = client.post("/api/v1/stop", headers=AUTH).json()
+    assert body == {"stopped": True, "approvals_cancelled": 1}
+    assert client.get("/api/v1/approvals/pending", headers=AUTH).json()["items"] == []

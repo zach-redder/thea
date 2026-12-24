@@ -8,8 +8,10 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Annotated
 
+import httpx
 from fastapi import Depends, HTTPException, Request, status
 from redis.asyncio import Redis
 from sqlalchemy import Engine
@@ -26,6 +28,9 @@ from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.loop import LLM, TurnRunner
 from thea_agent.scheduler.jobs.daily_synthesis import DailySynthesis
+from thea_agent.tools.catalog import build_registry
+from thea_agent.tools.executor import ToolExecutor
+from thea_db.control_store import ControlStore
 from thea_db.db import make_engine, make_session_factory
 from thea_db.session_store import SessionStore
 
@@ -39,6 +44,11 @@ class AppServices:
     runner: TurnRunner
     closer: SessionCloser
     nightly: DailySynthesis
+    control: ControlStore
+    http: httpx.AsyncClient  # shared by tools that call outside services
+
+
+HTTP_TIMEOUT_S = 10.0
 
 
 class _NoKeyLLM:
@@ -64,15 +74,19 @@ def assemble_services(
     llm: LLM,
     extraction_llm: StructuredLLM,
     embedder: Embedder | None,
+    http: httpx.AsyncClient | None = None,
 ) -> AppServices:
     store = SessionStore(redis)
     retriever = Retriever(session_factory, embedder)
+    control = ControlStore(redis)
+    http = http or httpx.AsyncClient(timeout=HTTP_TIMEOUT_S)
+    tools = ToolExecutor(build_registry(http), session_factory, control, clock=lambda: datetime.now(UTC))
     return AppServices(
         engine=engine,
         session_factory=session_factory,
         redis=redis,
         store=store,
-        runner=TurnRunner(session_factory=session_factory, store=store, llm=llm, retriever=retriever),
+        runner=TurnRunner(session_factory=session_factory, store=store, llm=llm, retriever=retriever, tools=tools),
         closer=SessionCloser(
             session_factory=session_factory,
             store=store,
@@ -83,6 +97,8 @@ def assemble_services(
         nightly=DailySynthesis(
             Consolidator(session_factory, embedder), NarrativeRefresher(session_factory, extraction_llm)
         ),
+        control=control,
+        http=http,
     )
 
 
@@ -104,6 +120,7 @@ def build_services(settings: Settings) -> AppServices:
 
 
 async def close_services(services: AppServices) -> None:
+    await services.http.aclose()
     await services.redis.aclose()
     services.engine.dispose()
 

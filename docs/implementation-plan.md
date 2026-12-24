@@ -317,12 +317,15 @@ prefix test. Don't add retrieval yet; it's Phase 2.
 ### Tasks
 - [ ] Credential store: `thea.integration_credentials` (workbook), encryption
   helper, [ADR 0009](decisions/0009-integration-credentials.md).
-- [ ] `tools/registry.py`: load `thea.tools` ⨝ `thea.integrations`; honor
+- [x] `tools/registry.py`: load `thea.tools` ⨝ `thea.integrations`; honor
   `enabled`, `requires_confirm`; stable tool list per session.
-- [ ] Tool loop in `runtime/loop.py`: tool use, iteration cap, deadline,
+  *Rows are group switches; code defines the tools and decides confirmation
+  ([ADR 0013](decisions/0013-tool-loop-and-approvals.md)).*
+- [x] Tool loop in `runtime/loop.py`: tool use, iteration cap, deadline,
   `POST /api/v1/stop`.
-- [ ] **Approvals:** pending approval in Redis → pushed on the WebSocket →
+- [x] **Approvals:** pending approval in Redis → pushed on the WebSocket →
   `POST /api/v1/approvals/resolve`; timeout = deny. Web UI approval cards.
+  *Also on SSE; `GET /approvals/pending` restores cards after a reload.*
 - [ ] `tools/mcp.py`: connect MCP servers from `thea.integrations` rows
   (Google Calendar, Notion first).
 - [ ] `integrations/base.py` `Integration` ABC (exists as skeleton) +
@@ -331,11 +334,13 @@ prefix test. Don't add retrieval yet; it's Phase 2.
 - [ ] `scheduler/proactive.py` + a sync job per integration; notable events →
   memories.
 - [ ] Tier 0 reflexes in the intent router (timers, simple commands).
-- [ ] Audit log: every tool call into `thea.tool_calls`; shown on the Logs
+  *Deferred to Phase 4: a timer needs push to reach him.*
+- [x] Audit log: every tool call into `thea.tool_calls`; shown on the Logs
   page.
-- [ ] Prompt-injection guard: tool results wrapped as untrusted data; test that
+- [x] Prompt-injection guard: tool results wrapped as untrusted data; test that
   injected text can't trigger a `requires_confirm` tool without approval.
-- [ ] Native: `tools/native/weather.py`, `maps.py`.
+- [ ] Native: `tools/native/weather.py`, `maps.py`. *Weather done (Open-Meteo,
+  no key); maps needs a Google Maps key.*
 - *Accept:* "what's on tomorrow?" answers from the real calendar; a write tool
   pauses for approval and is denied on timeout; GitHub PR status is known
   without being asked; every write tool has `requires_confirm` (test).

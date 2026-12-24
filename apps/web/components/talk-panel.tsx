@@ -3,8 +3,10 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 
+import { ApprovalCard } from '@/components/approval-card'
 import { Orb, type OrbState } from '@/components/orb'
-import { ApiError, theaApi } from '@/lib/api-client'
+import { ApiError, type PendingApproval, theaApi } from '@/lib/api-client'
+import { play } from '@/lib/sound'
 import { useApiToken } from '@/lib/use-api-token'
 
 type Line = { from: 'you' | 'thea'; text: string }
@@ -24,6 +26,9 @@ export function TalkPanel() {
   const [rejected, setRejected] = useState(false)
   const unpaired = token === null || rejected
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [activity, setActivity] = useState<string | null>(null)
+  const [approvals, setApprovals] = useState<PendingApproval[]>([])
+  const [deciding, setDeciding] = useState<string | null>(null)
 
   useEffect(() => {
     if (!token) return
@@ -43,6 +48,13 @@ export function TalkPanel() {
       .catch((err: unknown) => {
         if (!cancelled && err instanceof ApiError && err.status === 401) setRejected(true)
       })
+    // Something may still be waiting from before a reload; answering works from any device.
+    theaApi
+      .pendingApprovals()
+      .then(({ items }) => {
+        if (!cancelled) setApprovals(items)
+      })
+      .catch(() => {})
     return () => {
       cancelled = true
     }
@@ -83,7 +95,23 @@ export function TalkPanel() {
     try {
       for await (const ev of theaApi.chatStream({ message, sessionId })) {
         if (ev.type === 'session') setSessionId(ev.sessionId)
-        else if (ev.type === 'delta') {
+        else if (ev.type === 'tool') {
+          setActivity(ev.status === 'running' ? (ev.label ?? 'Working on it') : null)
+        } else if (ev.type === 'approval') {
+          const approval: PendingApproval = {
+            approvalId: ev.approvalId,
+            sessionId: ev.sessionId,
+            tool: ev.tool,
+            summary: ev.summary,
+            arguments: ev.arguments,
+            expiresAt: ev.expiresAt,
+          }
+          setApprovals((prev) => [
+            ...prev.filter((a) => a.approvalId !== approval.approvalId),
+            approval,
+          ])
+          play('attention')
+        } else if (ev.type === 'delta') {
           if (!started) {
             started = true
             setOrb('speaking')
@@ -106,10 +134,38 @@ export function TalkPanel() {
       const text = err instanceof ApiError ? err.message : "I can't reach my agent right now."
       setLines((prev) => [...prev, { from: 'thea', text }])
     } finally {
+      setActivity(null)
+      // Anything this turn asked about is settled once the turn ends (approved, declined or timed out).
+      setApprovals([])
       setOrb('speaking')
       idleTimer.current = setTimeout(() => setOrb('idle'), 1200)
     }
   }
+
+  async function decide(approval: PendingApproval, approved: boolean) {
+    setDeciding(approval.approvalId)
+    try {
+      await theaApi.resolveApproval(approval.approvalId, approved)
+      play(approved ? 'confirm' : 'dismiss')
+    } catch {
+      // 404/409: it already expired or was answered elsewhere; either way it's no longer pending.
+    } finally {
+      setApprovals((prev) => prev.filter((a) => a.approvalId !== approval.approvalId))
+      setDeciding(null)
+    }
+  }
+
+  async function stop() {
+    try {
+      await theaApi.stop()
+      play('dismiss')
+    } catch {
+      // If the agent is unreachable the turn is failing anyway.
+    }
+    setApprovals([])
+  }
+
+  const busy = orb === 'thinking' || approvals.length > 0
 
   return (
     <section className="flex flex-1 flex-col items-center gap-8 pt-4 sm:pt-10">
@@ -155,13 +211,24 @@ export function TalkPanel() {
           <li
             key={i}
             className={`max-w-[85%] whitespace-pre-wrap rounded-[var(--radius-card)] px-4 py-3 text-[15px] leading-relaxed ${
-              line.from === 'you'
-                ? 'self-end bg-arc/15'
-                : 'self-start border border-line bg-panel'
+              line.from === 'you' ? 'self-end bg-arc/15' : 'self-start border border-line bg-panel'
             }`}
           >
             {line.text || <span className="text-muted">…</span>}
           </li>
+        ))}
+        {activity && (
+          <li className="self-start px-1 text-sm font-medium" role="status">
+            <span className="tool-scan">{activity}…</span>
+          </li>
+        )}
+        {approvals.map((approval) => (
+          <ApprovalCard
+            key={approval.approvalId}
+            approval={approval}
+            busy={deciding === approval.approvalId}
+            onDecide={(approved) => void decide(approval, approved)}
+          />
         ))}
       </ol>
 
@@ -180,13 +247,22 @@ export function TalkPanel() {
           autoComplete="off"
           className="min-h-12 flex-1 rounded-full border border-line bg-panel px-5 text-text placeholder:text-muted focus-visible:border-arc focus-visible:outline-none"
         />
-        <button
-          type="submit"
-          disabled={orb === 'thinking'}
-          className="min-h-12 rounded-full bg-arc px-6 font-semibold text-ink transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-arc disabled:opacity-50"
-        >
-          Send
-        </button>
+        {busy ? (
+          <button
+            type="button"
+            onClick={() => void stop()}
+            className="min-h-12 rounded-full border border-alert/60 px-6 font-semibold text-alert transition-colors hover:bg-alert/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-alert"
+          >
+            Stop
+          </button>
+        ) : (
+          <button
+            type="submit"
+            className="min-h-12 rounded-full bg-arc px-6 font-semibold text-ink transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-arc"
+          >
+            Send
+          </button>
+        )}
       </form>
     </section>
   )

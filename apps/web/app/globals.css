@@ -76,6 +76,42 @@ body {
   }
 }
 
+/* An approval card arrives: slides up a few pixels while its glow comes on. */
+@keyframes approval-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.approval-in {
+  animation: approval-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* The "working" shimmer under a running tool's label. */
+@keyframes scan {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.tool-scan {
+  background: linear-gradient(
+      90deg,
+      var(--color-muted) 30%,
+      var(--color-glint) 50%,
+      var(--color-muted) 70%
+    )
+    0 0 / 200% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: scan 1.6s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

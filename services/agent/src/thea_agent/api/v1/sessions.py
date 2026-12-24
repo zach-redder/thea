@@ -13,11 +13,12 @@ from thea_agent.api.v1.schemas import (
     SessionListResponse,
     SessionMessage,
     SessionSummary,
+    SessionToolCall,
 )
 from thea_agent.core.services import AppServices, Services
 from thea_agent.runtime.loop import CONTINUITY_WINDOW
 from thea_db.db import transaction
-from thea_db.repositories import conversation_repo
+from thea_db.repositories import conversation_repo, tool_repo
 
 router = APIRouter(tags=["sessions"])
 
@@ -47,6 +48,7 @@ def _detail(services: AppServices, session_id: int | None) -> SessionDetail | No
         if convo is None:
             return None
         messages = conversation_repo.list_messages(session, convo.id)
+        calls = tool_repo.calls_for_conversation(session, convo.id)
     return SessionDetail(
         id=convo.id,
         channel=convo.channel,
@@ -55,6 +57,7 @@ def _detail(services: AppServices, session_id: int | None) -> SessionDetail | No
         ended_at=convo.ended_at,
         summary=convo.summary,
         messages=[SessionMessage.model_validate(m, from_attributes=True) for m in messages],
+        tool_calls=[SessionToolCall.model_validate(c, from_attributes=True) for c in calls],
     )
 
 

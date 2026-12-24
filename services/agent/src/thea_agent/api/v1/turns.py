@@ -6,14 +6,17 @@ from datetime import UTC, datetime
 from thea_agent.api.v1.schemas import (
     ChatRequest,
     ChatResponse,
+    StreamApproval,
     StreamDelta,
     StreamDone,
     StreamError,
     StreamEvent,
     StreamSession,
+    StreamTool,
 )
 from thea_agent.llm.claude_client import TextDelta
 from thea_agent.runtime.loop import TurnDone, TurnFailed, TurnRunner, TurnStarted
+from thea_agent.tools.executor import ApprovalRequested, ToolFinished, ToolStarted
 
 
 async def stream_turn(runner: TurnRunner, request: ChatRequest) -> AsyncIterator[StreamEvent]:
@@ -29,6 +32,19 @@ async def stream_turn(runner: TurnRunner, request: ChatRequest) -> AsyncIterator
                 yield StreamDone(session_id=sid, reply=reply, created_at=at)
             case TurnFailed(session_id=sid, reply=reply, reason=reason):
                 yield StreamError(session_id=sid, reply=reply, detail=reason)
+            case ToolStarted(session_id=sid, call_id=cid, name=name, activity=label):
+                yield StreamTool(session_id=sid, call_id=cid, name=name, status="running", label=label)
+            case ToolFinished(session_id=sid, call_id=cid, name=name, status=done_status):
+                yield StreamTool(session_id=sid, call_id=cid, name=name, status=done_status)  # type: ignore[arg-type]
+            case ApprovalRequested(session_id=sid, approval=a):
+                yield StreamApproval(
+                    approval_id=a.id,
+                    session_id=sid,
+                    tool=a.tool,
+                    summary=a.summary,
+                    arguments=a.arguments,
+                    expires_at=a.expires_at,
+                )
 
 
 async def run_turn(runner: TurnRunner, request: ChatRequest) -> ChatResponse:

@@ -20,12 +20,37 @@ export type ChatResponse = {
   degraded: boolean
 }
 
-/** One streamed turn: `session`, then `delta`s, then `done` or `error` (same payloads as the WebSocket). */
+export type ToolStatus =
+  'running' | 'done' | 'error' | 'denied' | 'timeout' | 'stopped' | 'unavailable'
+
+/** Something THEA wants to do that waits for a yes (writes: messages, events, comments...). */
+export type PendingApproval = {
+  approvalId: string
+  sessionId: number
+  tool: string
+  summary: string
+  arguments: Record<string, unknown>
+  expiresAt: string
+}
+
+/**
+ * One streamed turn: `session`, then `delta`s, then `done` or `error` (same payloads as the WebSocket).
+ * Tool rounds add `tool` (running, then a final status) and `approval` events in between.
+ */
 export type StreamEvent =
   | { type: 'session'; sessionId: number }
   | { type: 'delta'; text: string }
   | { type: 'done'; sessionId: number; reply: string; createdAt: string }
   | { type: 'error'; sessionId?: number; reply?: string; detail: string }
+  | {
+      type: 'tool'
+      sessionId: number
+      callId: string
+      name: string
+      status: ToolStatus
+      label: string | null
+    }
+  | ({ type: 'approval' } & PendingApproval)
 
 export type SessionSummary = {
   id: number
@@ -53,9 +78,20 @@ export type SessionMessage = {
   createdAt: string
 }
 
+export type SessionToolCall = {
+  id: number
+  tool: string
+  arguments: { tool?: string; input?: Record<string, unknown> }
+  status: string | null
+  approvedBy: string | null
+  output: string | null
+  createdAt: string | null
+}
+
 export type SessionDetail = Omit<SessionSummary, 'messageCount' | 'preview'> & {
   summary: string | null
   messages: SessionMessage[]
+  toolCalls: SessionToolCall[]
 }
 
 export type MemoryStatus = 'active' | 'superseded' | 'forgotten'
@@ -216,6 +252,15 @@ export const theaApi = {
     request<MemoryItem>('POST', `/api/v1/memories/forget?id=${encodeURIComponent(id)}`),
   deleteMemory: (id: number) =>
     request<{ deleted: boolean }>('POST', `/api/v1/memories/delete?id=${encodeURIComponent(id)}`),
+
+  pendingApprovals: () => request<{ items: PendingApproval[] }>('GET', '/api/v1/approvals/pending'),
+  resolveApproval: (approvalId: string, approved: boolean) =>
+    request<{ approvalId: string; decision: string }>('POST', '/api/v1/approvals/resolve', {
+      approvalId,
+      approved,
+    }),
+  /** Emergency stop: ends whatever she's doing at the next step and declines anything waiting. */
+  stop: () => request<{ stopped: boolean; approvalsCancelled: number }>('POST', '/api/v1/stop'),
 
   /** The conversation a reloaded client should resume, or null when there isn't one. */
   async currentSession(): Promise<SessionDetail | null> {

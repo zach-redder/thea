@@ -1,10 +1,12 @@
-"""One conversational turn: resolve the session -> build context -> stream the model -> persist.
+"""One conversational turn: resolve the session -> build context -> stream the model (+ tools) -> persist.
 
-Single-turn with no tools yet; recalled memories ride below the cache breakpoint. Invariants:
+Recalled memories ride below the cache breakpoint. Tools (ADR 0013) run in rounds inside the turn;
+only the final text is kept as the assistant message. Invariants:
 - the cached system prefix is byte-stable for a conversation (context_builder),
 - user/assistant roles strictly alternate (a failed turn's user message merges into the next),
 - Postgres is the record; Redis only caches recent turns and is rebuilt on a miss,
-- side effects never block the reply stream (persistence happens after the last delta).
+- side effects never block the reply stream (persistence happens after the last delta),
+- the tool list is fixed for a conversation (it sits in the cache prefix), chosen on its first turn.
 """
 
 from __future__ import annotations
@@ -12,23 +14,26 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.base import ChannelKind
-from thea_agent.llm.claude_client import Done, LLMUnavailable, StreamEvent, TextDelta
+from thea_agent.llm.claude_client import Done, LLMUnavailable, StreamEvent, TextDelta, Usage
 from thea_agent.memory.retrieval import Recalled
 from thea_agent.runtime import context_builder
 from thea_agent.runtime.context_builder import ClaudeRequest, LiveContext, MemoryNote, PromptLayers, Turn
 from thea_agent.runtime.intent_router import route
 from thea_agent.runtime.persona_guard import find_banned
 from thea_agent.runtime.prompt_loader import load_layers
+from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolFinished, ToolOutcome, ToolStarted
+from thea_agent.tools.registry import ToolContext
 from thea_db.db import transaction
-from thea_db.repositories import config_repo, conversation_repo, memory_repo
+from thea_db.repositories import config_repo, conversation_repo, memory_repo, tool_repo
 from thea_db.repositories.config_repo import ConfigSnapshot
+from thea_db.repositories.tool_repo import ToolGroup
 from thea_db.session_store import SessionStore
 from thea_db.session_store import Turn as StoredTurn
 
@@ -43,7 +48,11 @@ MAX_TOKENS = {ChannelKind.VOICE: 400, ChannelKind.PHONE: 800, ChannelKind.WEB: 1
 TURN_DEADLINE_S = 90.0
 # A previous reply this long was a considered answer: keep its follow-ups on the default model.
 DEEP_REPLY_WORDS = 60
+# Tool rounds per turn before she stops and says so; a runaway loop costs money on every round.
+MAX_TOOL_ROUNDS = 6
 FALLBACK_REPLY = "I'm having trouble thinking right now. Give me a minute and try again."
+STOPPED_REPLY = "Okay, stopped."
+GAVE_UP_REPLY = "I couldn't get that finished; it was taking too many steps."
 REFUSAL_REPLY = "I'm not going to help with that one."
 
 
@@ -78,7 +87,7 @@ class TurnFailed:
     reason: str
 
 
-TurnEvent = TurnStarted | TextDelta | TurnDone | TurnFailed
+TurnEvent = TurnStarted | TextDelta | TurnDone | TurnFailed | ToolStarted | ApprovalRequested | ToolFinished
 
 
 @dataclass(frozen=True)
@@ -86,6 +95,16 @@ class _Prepared:
     session_id: int
     config: ConfigSnapshot | None
     layers: PromptLayers
+    groups: dict[str, ToolGroup] = field(default_factory=dict)
+
+
+def _add_usage(a: Usage, b: Usage) -> Usage:
+    return Usage(
+        a.input_tokens + b.input_tokens,
+        a.output_tokens + b.output_tokens,
+        a.cache_read_tokens + b.cache_read_tokens,
+        a.cache_write_tokens + b.cache_write_tokens,
+    )
 
 
 def _utc_now() -> datetime:
@@ -101,8 +120,10 @@ class TurnRunner:
         llm: LLM,
         clock: Callable[[], datetime] = _utc_now,
         retriever: Recaller | None = None,
+        tools: ToolExecutor | None = None,
     ) -> None:
         self._retriever = retriever
+        self._tools = tools
         self._factory = session_factory
         self._store = store
         self._llm = llm
@@ -135,29 +156,86 @@ class TurnRunner:
         )
         live = LiveContext(now=now, timezone=config.timezone, location=config.location, room=room)
         notes = [MemoryNote(r.memory.occurred_at, r.memory.content) for r in recalled]
+        offered = await self._offered_tools(sid, prepared.groups)
         request = context_builder.build_request(
-            prepared.layers, channel, live, history=history, user_message=text, memories=notes
+            prepared.layers,
+            channel,
+            live,
+            history=history,
+            user_message=text,
+            memories=notes,
+            tools=self._tools.registry.definitions(offered) if self._tools else (),
         )
+        ctx = ToolContext(session_id=sid, now=now, timezone=config.timezone, location=config.location)
 
+        messages = list(request.messages)
+        texts: list[str] = []
+        usage = Usage(0, 0, 0, 0)
+        latency_ms = 0
         done: Done | None = None
-        try:
-            async with asyncio.timeout(TURN_DEADLINE_S):
-                async for event in self._llm.stream_reply(
-                    request, model=decision.model, max_tokens=MAX_TOKENS[channel], temperature=config.temperature
+        ending: str | None = None
+        for round_no in range(MAX_TOOL_ROUNDS + 1):
+            if round_no and self._tools and await self._tools.stopped(now):
+                ending = STOPPED_REPLY
+                break
+            done = None
+            separated = not texts  # a new round's text starts a new paragraph
+            try:
+                async with asyncio.timeout(TURN_DEADLINE_S):
+                    async for event in self._llm.stream_reply(
+                        replace(request, messages=list(messages)),  # a snapshot: later rounds append
+                        model=decision.model,
+                        max_tokens=MAX_TOKENS[channel],
+                        temperature=config.temperature,
+                    ):
+                        if isinstance(event, TextDelta):
+                            if not separated:
+                                separated = True
+                                yield TextDelta("\n\n")
+                            yield event
+                        else:
+                            done = event
+            except (LLMUnavailable, TimeoutError) as err:
+                logger.warning("turn failed for session %s: %s", sid, type(err).__name__)
+                yield TurnFailed(sid, FALLBACK_REPLY, type(err).__name__)
+                return
+            if done is None:
+                break
+            usage, latency_ms = _add_usage(usage, done.usage), latency_ms + done.latency_ms
+            if done.text.strip():
+                texts.append(done.text.strip())
+            if done.stop_reason != "tool_use" or not done.tool_calls or self._tools is None:
+                break
+            if round_no == MAX_TOOL_ROUNDS:
+                ending = GAVE_UP_REPLY
+                break
+            messages.append({"role": "assistant", "content": done.content})
+            results: list[dict[str, Any]] = []
+            for call in done.tool_calls:
+                async for tool_event in self._tools.run(
+                    call, ctx=ctx, groups=prepared.groups, offered=offered, turn_started=now
                 ):
-                    if isinstance(event, TextDelta):
-                        yield event
+                    if isinstance(tool_event, ToolOutcome):
+                        results.append(tool_event.block())
                     else:
-                        done = event
-        except (LLMUnavailable, TimeoutError) as err:
-            logger.warning("turn failed for session %s: %s", sid, type(err).__name__)
-            yield TurnFailed(sid, FALLBACK_REPLY, type(err).__name__)
-            return
+                        yield tool_event
+            messages.append({"role": "user", "content": results})
 
-        if done is None or done.stop_reason == "refusal" or not done.text.strip():
+        if ending is not None:
+            yield TextDelta(("\n\n" if texts else "") + ending)
+            texts.append(ending)
+        elif done is None or done.stop_reason == "refusal" or not texts:
             reason = "refusal" if done and done.stop_reason == "refusal" else "empty reply"
             yield TurnFailed(sid, REFUSAL_REPLY if reason == "refusal" else FALLBACK_REPLY, reason)
             return
+        assert done is not None  # a stop before round 1 can't happen: round 0 always runs
+        done = Done(
+            text="\n\n".join(texts),
+            model=done.model,
+            stop_reason=done.stop_reason,
+            usage=usage,
+            latency_ms=latency_ms,
+        )
 
         replied_at = self._clock()
         await asyncio.to_thread(self._persist_reply, sid, channel, done, replied_at, [r.memory.id for r in recalled])
@@ -178,6 +256,17 @@ class TurnRunner:
         )
         yield TurnDone(sid, done.text, replied_at, done.model, flagged)
 
+    async def _offered_tools(self, session_id: int, groups: dict[str, ToolGroup]) -> list[str]:
+        """The conversation's tool list: chosen on its first turn and then kept, so the prefix stays cached."""
+        if self._tools is None:
+            return []
+        kept = await self._store.get_tools(session_id)
+        if kept is not None:
+            return kept
+        offered = self._tools.registry.offerable(groups)
+        await self._store.set_tools(session_id, offered)
+        return offered
+
     def _prepare(
         self, text: str, channel: ChannelKind, session_id: int | None, room: str | None, now: datetime
     ) -> _Prepared:
@@ -197,7 +286,7 @@ class TurnRunner:
             if config is not None and config.privacy_mode:
                 # Same transaction as the message: a private turn can never exist unmarked.
                 conversation_repo.mark_private(session, convo.id)
-            return _Prepared(convo.id, config, load_layers(session))
+            return _Prepared(convo.id, config, load_layers(session), tool_repo.tool_groups(session))
 
     async def _recall(self, text: str, now: datetime) -> list[Recalled]:
         """Memories for this turn. Recall is an enhancement: any failure means none, never no reply."""

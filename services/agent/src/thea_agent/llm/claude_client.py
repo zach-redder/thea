@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
 import anthropic
@@ -44,12 +44,22 @@ class TextDelta:
 
 
 @dataclass(frozen=True)
+class ToolUse:
+    id: str
+    name: str
+    input: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class Done:
     text: str
     model: str
     stop_reason: str | None
     usage: Usage
     latency_ms: int
+    tool_calls: list[ToolUse] = field(default_factory=list)
+    # The assistant turn as content blocks, to send back with tool results on the next round.
+    content: list[dict[str, Any]] = field(default_factory=list)
 
 
 StreamEvent = TextDelta | Done
@@ -87,6 +97,8 @@ class ClaudeClient:
         }
         if temperature is not None:
             params["temperature"] = temperature
+        if request.tools:
+            params["tools"] = request.tools
         started = time.monotonic()
         try:
             async with self._client.messages.stream(**params) as stream:
@@ -96,12 +108,24 @@ class ClaudeClient:
                 final = await stream.get_final_message()
         except anthropic.APIError as err:
             raise LLMUnavailable(type(err).__name__) from err
+        content: list[dict[str, Any]] = []
+        calls: list[ToolUse] = []
+        for block in final.content:
+            if block.type == "text":
+                content.append({"type": "text", "text": block.text})
+            elif block.type == "tool_use":
+                calls.append(ToolUse(id=block.id, name=block.name, input=dict(block.input or {})))
+                content.append(
+                    {"type": "tool_use", "id": block.id, "name": block.name, "input": dict(block.input or {})}
+                )
         yield Done(
             text="".join(block.text for block in final.content if block.type == "text"),
             model=final.model,
             stop_reason=final.stop_reason,
             usage=_usage(final.usage),
             latency_ms=int((time.monotonic() - started) * 1000),
+            tool_calls=calls,
+            content=content,
         )
 
     async def structured(

@@ -9,7 +9,7 @@ import httpx
 import pytest
 from pydantic import BaseModel
 
-from thea_agent.llm.claude_client import ClaudeClient, Done, LLMUnavailable, TextDelta
+from thea_agent.llm.claude_client import ClaudeClient, Done, LLMUnavailable, TextDelta, ToolUse
 from thea_agent.runtime.context_builder import ClaudeRequest
 
 REQUEST = ClaudeRequest(
@@ -153,3 +153,41 @@ async def test_structured_output_api_errors_are_unavailable() -> None:
         await ClaudeClient(SimpleNamespace(messages=fake)).structured(
             REQUEST, model="m", max_tokens=10, output_format=Answer
         )
+
+
+async def test_tools_are_sent_and_tool_calls_come_back_with_the_raw_content() -> None:
+    final = SimpleNamespace(
+        model="model-big",
+        stop_reason="tool_use",
+        content=[
+            SimpleNamespace(type="text", text="Let me check."),
+            SimpleNamespace(type="tool_use", id="tu_1", name="get_weather", input={"place": "Boston"}),
+        ],
+        usage=SimpleNamespace(
+            input_tokens=1, output_tokens=1, cache_read_input_tokens=0, cache_creation_input_tokens=0
+        ),
+    )
+    fake = FakeMessages(FakeStream(["Let me check."], final))
+    tools = [{"name": "get_weather", "description": "d", "input_schema": {"type": "object"}}]
+    request = ClaudeRequest(system=REQUEST.system, messages=REQUEST.messages, tools=tools)
+    events = [
+        e
+        async for e in ClaudeClient(SimpleNamespace(messages=fake)).stream_reply(
+            request, model="m", max_tokens=64, temperature=None
+        )
+    ]
+
+    assert fake.calls[0]["tools"] is tools
+    done = events[-1]
+    assert isinstance(done, Done) and done.stop_reason == "tool_use"
+    assert done.tool_calls == [ToolUse(id="tu_1", name="get_weather", input={"place": "Boston"})]
+    assert done.content == [
+        {"type": "text", "text": "Let me check."},
+        {"type": "tool_use", "id": "tu_1", "name": "get_weather", "input": {"place": "Boston"}},
+    ]
+
+
+async def test_no_tools_means_no_tools_parameter() -> None:
+    fake = FakeMessages(FakeStream(["ok"], final_message(text="ok")))
+    await collect(ClaudeClient(SimpleNamespace(messages=fake)), model="m", max_tokens=64, temperature=None)
+    assert "tools" not in fake.calls[0]

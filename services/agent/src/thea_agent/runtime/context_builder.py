@@ -89,7 +89,9 @@ class MemoryNote:
 @dataclass(frozen=True)
 class ClaudeRequest:
     system: list[dict[str, Any]]
-    messages: list[dict[str, str]]
+    messages: list[dict[str, Any]]  # content is text, or blocks (tool_use / tool_result) within a turn
+    # Byte-stable for a conversation: tools sit ahead of the system prompt in the cache prefix.
+    tools: list[dict[str, Any]] = field(default_factory=list)
 
 
 def stable_prefix(layers: PromptLayers) -> str:
@@ -159,6 +161,7 @@ def build_request(
     history: list[Turn],
     user_message: str,
     memories: Sequence[MemoryNote] = (),
+    tools: Sequence[dict[str, Any]] = (),
 ) -> ClaudeRequest:
     turns = normalize_turns([*history, Turn("user", user_message)])
     return ClaudeRequest(
@@ -167,4 +170,5 @@ def build_request(
             {"type": "text", "text": live_context_text(live, channel, memories)},
         ],
         messages=[{"role": t.role, "content": t.content} for t in turns],
+        tools=list(tools),
     )

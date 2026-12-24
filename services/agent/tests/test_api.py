@@ -71,7 +71,6 @@ PLANNED_ROUTES = [
     ("POST", "/api/v1/life/list", {}),
     ("POST", "/api/v1/phone/context", {"place": "home", "movement": "arriving"}),
     ("POST", "/api/v1/phone/share", {"kind": "link", "content": "https://example.com"}),
-    ("POST", "/api/v1/stop", None),
 ]
 
 

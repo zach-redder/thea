@@ -152,6 +152,9 @@ Having access is not the same as being allowed to act. Layers:
 6. **Audit log** of every tool call with arguments, result and who approved
    it, visible in the web app.
 
+How this is built (tool groups, approvals in Redis, stop, fencing):
+[ADR 0013](decisions/0013-tool-loop-and-approvals.md).
+
 ## Adding an integration (checklist)
 
 1. Is there an MCP server? If yes, add a `thea.integrations` + `thea.tools`
