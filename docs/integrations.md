@@ -83,7 +83,7 @@ Anything that automates posting or engagement should be low-volume and
 human-confirmed, both to respect platform rules and because it's *his*
 reputation.
 
-### Proposed additions (2026-12-24, for Zach to confirm)
+### Confirmed additions (Zach approved all, 2026-12-24)
 
 Picked from the accounts Zach already connects to Claude and the tool rows in
 the workbook. Ordered by how much they'd change her usefulness.
