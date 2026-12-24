@@ -219,6 +219,8 @@ def order_tables(tables: list[Table]) -> list[Table]:
 
 def read_table_rows(xlsx_path: Path, sheet_name: str) -> list[dict[str, Any]]:
     wb = load_workbook(xlsx_path, data_only=True, read_only=True)
+    if sheet_name not in wb.sheetnames:
+        return []  # runtime tables are defined in the registry only, with no data sheet
     ws = wb[sheet_name]
     rows = list(ws.iter_rows(values_only=True))
     header = [h.strip() if isinstance(h, str) else h for h in rows[2]]

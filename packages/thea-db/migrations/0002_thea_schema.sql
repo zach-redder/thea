@@ -62,7 +62,7 @@ CREATE TABLE thea.tools (
     FOREIGN KEY (integration_id) REFERENCES thea.integrations(id)
 );
 
--- Distilled episodic memories from conversations and ambient events, embedded for semantic recall (NOT YET IN LIVE SHEET -- sync it)
+-- Distilled episodic memories from conversations and ambient events, embedded for semantic recall
 CREATE TABLE thea.memories (
     id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     content TEXT NOT NULL,
@@ -72,6 +72,53 @@ CREATE TABLE thea.memories (
     related_table TEXT,
     related_id INTEGER,
     salience INTEGER,
+    status TEXT,
+    superseded_by INTEGER,
+    last_recalled_at TIMESTAMPTZ,
     notes TEXT,
-    created_at TIMESTAMPTZ
+    created_at TIMESTAMPTZ,
+    FOREIGN KEY (superseded_by) REFERENCES thea.memories(id)
+);
+
+-- A conversation session with THEA; one session can move between surfaces (web, phone, voice, desktop)
+CREATE TABLE thea.conversations (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    channel TEXT NOT NULL,
+    room TEXT,
+    started_at TIMESTAMPTZ NOT NULL,
+    last_active_at TIMESTAMPTZ,
+    ended_at TIMESTAMPTZ,
+    summary TEXT
+);
+
+-- Every user and assistant turn in a conversation, with model, token and latency accounting
+CREATE TABLE thea.messages (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    conversation_id INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    channel TEXT,
+    model TEXT,
+    tokens_in INTEGER,
+    tokens_out INTEGER,
+    cache_read_tokens INTEGER,
+    cache_write_tokens INTEGER,
+    latency_ms INTEGER,
+    created_at TIMESTAMPTZ NOT NULL,
+    FOREIGN KEY (conversation_id) REFERENCES thea.conversations(id)
+);
+
+-- Audit log of every tool THEA called or asked to call, with arguments, result and approval status
+CREATE TABLE thea.tool_calls (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    conversation_id INTEGER,
+    tool_id INTEGER,
+    arguments JSONB,
+    result JSONB,
+    status TEXT,
+    approved_by TEXT,
+    created_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ,
+    FOREIGN KEY (conversation_id) REFERENCES thea.conversations(id),
+    FOREIGN KEY (tool_id) REFERENCES thea.tools(id)
 );

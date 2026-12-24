@@ -152,3 +152,14 @@ def test_seed_can_skip_invalid_json_cells() -> None:
 
     assert "(2, NULL)" in sql
     assert skipped == ["wardrobe.accessories id=2 column=specs"]
+
+
+def test_read_table_rows_treats_a_missing_sheet_as_no_rows(tmp_path: Path) -> None:
+    # Runtime tables (conversations, messages, ...) are registry rows only; no data sheet needed.
+    from openpyxl import Workbook
+
+    from thea_db.schema_reader import read_table_rows
+
+    path = tmp_path / "book.xlsx"
+    Workbook().save(path)
+    assert read_table_rows(path, "messages") == []

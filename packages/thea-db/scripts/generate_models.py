@@ -4,10 +4,9 @@
 from __future__ import annotations
 
 import argparse
-import re
 from pathlib import Path
 
-from thea_db.schema_reader import TYPE_MAP, TYPE_OVERRIDES, Column, Table, load_registry, require_xlsx_path
+from thea_db.schema_reader import Column, Table, load_registry, require_xlsx_path, sql_type
 
 MODELS_DIR = Path(__file__).resolve().parents[1] / "src" / "thea_db" / "models"
 
@@ -26,27 +25,14 @@ SQLALCHEMY_TYPE_MAP = {
     "JSONB": "JSONB",
 }
 
-NN_SUFFIX_RE = re.compile(r"\s*:\s*\(NN\)\s*$", re.IGNORECASE)
-
 
 def python_class_name(table_name: str) -> str:
     return "".join(part.capitalize() for part in table_name.split("_"))
 
 
-def postgres_type(table_name: str, column: Column) -> str:
-    override = TYPE_OVERRIDES.get((table_name, column.name))
-    if override:
-        return override
-    raw = NN_SUFFIX_RE.sub("", column.raw_type).strip().lower()
-    is_array = raw.endswith("[]")
-    base = raw[:-2] if is_array else raw
-    pg_type = base.upper() if base.startswith("vector(") else TYPE_MAP.get(base, base.upper())
-    return f"{pg_type}[]" if is_array else pg_type
-
-
 def sqlalchemy_type(table_name: str, column: Column) -> tuple[str, set[str]]:
     imports: set[str] = set()
-    pg_type = postgres_type(table_name, column)
+    pg_type = sql_type(table_name, column)
     is_array = pg_type.endswith("[]")
     base = pg_type[:-2] if is_array else pg_type
 
@@ -133,37 +119,12 @@ class Base(DeclarativeBase):
     pass
 """
 
-# thea.memories isn't in the live sheet yet (see README.md "Known open items" #1) —
-# mirrors the hardcoded fallback in generate_migrations.py.
-MEMORIES_FALLBACK_CLASS = """class Memories(Base):
-    __tablename__ = "memories"
-    __table_args__ = {"schema": "thea"}
-
-    id = Column(Integer, primary_key=True)
-    content = Column(Text, nullable=False)
-    embedding = Column(Vector(1536))
-    occurred_at = Column(DateTime(timezone=True))
-    source = Column(Text)
-    related_table = Column(Text)
-    related_id = Column(Integer)
-    salience = Column(Integer)
-    notes = Column(Text)
-    created_at = Column(DateTime(timezone=True))"""
-
 
 def generate(xlsx_path: Path) -> dict[str, str]:
     registry = load_registry(xlsx_path)
     output = {"base.py": BASE_MODULE}
     for schema in registry.schemas:
-        if schema.name == "thea":
-            content = render_module(
-                schema.name,
-                schema.tables,
-                extra_imports={"from pgvector.sqlalchemy import Vector"},
-                extra_classes=[MEMORIES_FALLBACK_CLASS],
-            )
-        else:
-            content = render_module(schema.name, schema.tables)
+        content = render_module(schema.name, schema.tables)
         output[f"{schema.name}.py"] = content
     return output
 

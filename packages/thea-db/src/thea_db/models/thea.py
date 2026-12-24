@@ -90,5 +90,54 @@ class Memories(Base):
     related_table = Column(Text)
     related_id = Column(Integer)
     salience = Column(Integer)
+    status = Column(Text)
+    superseded_by = Column(Integer)
+    last_recalled_at = Column(DateTime(timezone=True))
     notes = Column(Text)
     created_at = Column(DateTime(timezone=True))
+
+
+class Conversations(Base):
+    __tablename__ = "conversations"
+    __table_args__ = {"schema": "thea"}
+
+    id = Column(Integer, primary_key=True)
+    channel = Column(Text, nullable=False)
+    room = Column(Text)
+    started_at = Column(DateTime(timezone=True), nullable=False)
+    last_active_at = Column(DateTime(timezone=True))
+    ended_at = Column(DateTime(timezone=True))
+    summary = Column(Text)
+
+
+class Messages(Base):
+    __tablename__ = "messages"
+    __table_args__ = {"schema": "thea"}
+
+    id = Column(Integer, primary_key=True)
+    conversation_id = Column(Integer, nullable=False)
+    role = Column(Text, nullable=False)
+    content = Column(Text, nullable=False)
+    channel = Column(Text)
+    model = Column(Text)
+    tokens_in = Column(Integer)
+    tokens_out = Column(Integer)
+    cache_read_tokens = Column(Integer)
+    cache_write_tokens = Column(Integer)
+    latency_ms = Column(Integer)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class ToolCalls(Base):
+    __tablename__ = "tool_calls"
+    __table_args__ = {"schema": "thea"}
+
+    id = Column(Integer, primary_key=True)
+    conversation_id = Column(Integer)
+    tool_id = Column(Integer)
+    arguments = Column(JSONB)
+    result = Column(JSONB)
+    status = Column(Text)
+    approved_by = Column(Text)
+    created_at = Column(DateTime(timezone=True))
+    updated_at = Column(DateTime(timezone=True))

@@ -20,27 +20,6 @@ from thea_db.schema_reader import (
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
 
-# thea.memories isn't in the live sheet yet (see README.md "Known open items" #1).
-# Kept as a hardcoded fallback until the sheet is synced. vector(1536) to match
-# every embedding column now that the sheet has moved off the old vector(1024).
-MEMORIES_COMMENT = (
-    "-- Distilled episodic memories from conversations and ambient events, embedded for"
-    " semantic recall (NOT YET IN LIVE SHEET -- sync it)"
-)
-MEMORIES_FALLBACK_SQL = f"""{MEMORIES_COMMENT}
-CREATE TABLE thea.memories (
-    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    content TEXT NOT NULL,
-    embedding VECTOR(1536),
-    occurred_at TIMESTAMPTZ,
-    source TEXT,
-    related_table TEXT,
-    related_id INTEGER,
-    salience INTEGER,
-    notes TEXT,
-    created_at TIMESTAMPTZ
-);"""
-
 
 def column_ddl(table: Table, column: Column) -> tuple[str, str | None]:
     if column.name == "id":
@@ -85,11 +64,9 @@ def render_public_schema(registry: Registry) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_schema_migration(schema: Schema, add_memories_fallback: bool) -> str:
+def render_schema_migration(schema: Schema) -> str:
     ordered = order_tables(schema.tables)
     blocks = [render_table(t) for t in ordered]
-    if add_memories_fallback:
-        blocks.append(MEMORIES_FALLBACK_SQL)
     return "\n\n".join(blocks) + "\n"
 
 
@@ -99,8 +76,7 @@ def generate(xlsx_path: Path) -> dict[str, str]:
 
     non_public = [s for s in registry.schemas if s.name != "public"]
     for i, schema in enumerate(non_public, start=2):
-        is_thea_schema = schema.name == "thea"
-        content = render_schema_migration(schema, add_memories_fallback=is_thea_schema)
+        content = render_schema_migration(schema)
         output[f"{i:04d}_{schema.name}_schema.sql"] = content
     return output
 
