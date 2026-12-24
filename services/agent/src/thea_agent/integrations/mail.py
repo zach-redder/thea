@@ -9,7 +9,8 @@ from zoneinfo import ZoneInfo
 
 from thea_agent.tools.registry import ToolFailure
 
-_ADDRESS = re.compile(r"""[^\s@,;:<>()"'\[\]\\]+@[^\s@,;:<>()"'\[\]\\]+\.[^\s@,;:<>()"'\[\]\\]+""")
+# ASCII only, without "=" or "?": an encoded word (=?utf-8?q?...?=) can turn into extra recipients in the header.
+_ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&*+/^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 
 SEND_PROPERTIES: dict[str, Any] = {
     "to": {

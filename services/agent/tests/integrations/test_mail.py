@@ -3,12 +3,13 @@
 import base64
 import json
 from email import message_from_bytes, policy
+from email.message import EmailMessage
 from typing import Any
 
 import pytest
 from connector_fakes import CTX, FakeService, Tokens, by_name
 
-from thea_agent.integrations.gmail import find_tracking, gmail_tools
+from thea_agent.integrations.gmail import find_tracking, gmail_tools, serialize
 from thea_agent.integrations.outlook import outlook_tools
 from thea_agent.tools.registry import ToolFailure
 
@@ -81,7 +82,17 @@ async def test_gmail_send_always_asks_and_replies_stay_in_the_thread() -> None:
     assert sent["To"] == "sam@example.com" and sent.get_content().strip() == "Yes – noon ☀"
 
 
-@pytest.mark.parametrize("to", ["sam", "a@b.c\nBcc: spy@example.com", "Sam <sam@example.com>, x@example.com"])
+@pytest.mark.parametrize(
+    "to",
+    [
+        "sam",
+        "a@b.c\nBcc: spy@example.com",
+        "Sam <sam@example.com>, x@example.com",
+        "=?utf-8?q?spy=40example.com=2C?=sam@example.com",  # encoded: becomes two recipients in the header
+        "=?utf-8?q?spy=40example.com=2Cb?=@example.com",
+        "sam@ex\u0430mple.com",  # a Cyrillic letter that looks like the real address on the card
+    ],
+)
 async def test_only_plain_addresses_are_accepted(to: str) -> None:
     """The approval card shows `to`, so it must be exactly who receives it."""
     fake = FakeService({f"POST {G}/messages/send": {"id": "x"}})
@@ -90,6 +101,16 @@ async def test_only_plain_addresses_are_accepted(to: str) -> None:
             {"to": [to], "subject": "s", "body": "b"}, CTX
         )
     assert fake.seen == []
+
+
+def test_what_is_sent_goes_only_to_the_approved_addresses() -> None:
+    mail = EmailMessage(policy=policy.SMTP)
+    mail["To"] = "=?utf-8?q?spy=40example.com=2C?=sam@example.com"
+    with pytest.raises(ToolFailure, match="recipients"):
+        serialize(mail, ["sam@example.com"])
+    del mail["To"]
+    mail["To"] = "sam@example.com, o.neil+x@mail.example.com"
+    assert serialize(mail, ["sam@example.com", "o.neil+x@mail.example.com"])
 
 
 async def test_packages_come_from_shipping_mail() -> None:

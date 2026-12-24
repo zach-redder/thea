@@ -11,7 +11,7 @@ import base64
 import binascii
 import re
 from datetime import UTC, datetime
-from email import policy
+from email import message_from_bytes, policy
 from email.message import EmailMessage
 from typing import Any
 
@@ -73,6 +73,16 @@ def _body(payload: dict[str, Any]) -> tuple[str, list[str]]:
     return plain or html_to_text("\n".join(texts["text/html"])[:MAX_BODY_CHARS])[1], files
 
 
+def serialize(mail: EmailMessage, approved: list[str]) -> bytes:
+    """The bytes to send, once reading them back gives exactly the recipients on the approval card."""
+    raw = mail.as_bytes()
+    parsed = message_from_bytes(raw, policy=policy.default)
+    sent_to = [a.addr_spec for name in ("to", "cc", "bcc") for h in parsed.get_all(name, []) for a in h.addresses]
+    if sent_to != approved:
+        raise ToolFailure("The recipients didn't come out as approved, so nothing was sent.")
+    return raw
+
+
 class Gmail:
     def __init__(self, tokens: Tokens, http: httpx.AsyncClient) -> None:
         self._api = GoogleApi(GMAIL, "Gmail", tokens, http)
@@ -93,7 +103,8 @@ class Gmail:
 
     async def _compose(self, args: dict[str, Any]) -> dict[str, Any]:
         mail = EmailMessage(policy=policy.SMTP)
-        mail["To"] = ", ".join(recipients(args))
+        to = recipients(args)
+        mail["To"] = ", ".join(to)
         mail["Subject"] = str(args["subject"])
         mail.set_content(str(args["body"]))
         message: dict[str, Any] = {}
@@ -105,7 +116,7 @@ class Gmail:
                 earlier = _MESSAGE_ID.findall(headers.get("references", ""))[-20:]
                 mail["In-Reply-To"] = answered.group()
                 mail["References"] = " ".join([*earlier, answered.group()])
-        return {**message, "raw": base64.urlsafe_b64encode(mail.as_bytes()).decode()}
+        return {**message, "raw": base64.urlsafe_b64encode(serialize(mail, to)).decode()}
 
     async def draft(self, args: dict[str, Any]) -> None:
         await self._api.send("POST", f"{API}/drafts", json={"message": await self._compose(args)})
