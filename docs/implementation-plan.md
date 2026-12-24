@@ -126,12 +126,12 @@ seed); `ANTHROPIC_API_KEY` and `THEA_API_TOKEN` in `.env`.
   (`tests/persona/test_banned_phrases.py`).
 
 **1d. The model**
-- [ ] `llm/claude_client.py`: async Anthropic client, prompt caching (cache
+- [x] `llm/claude_client.py`: async Anthropic client, prompt caching (cache
   breakpoint after the stable prefix), streaming, retries/timeouts, model
   from `thea.config`. The only Claude caller in the repo.
-- [ ] `runtime/loop.py`: single-turn loop without tools yet; strict role
+- [x] `runtime/loop.py`: single-turn loop without tools yet; strict role
   alternation; per-turn budget.
-- [ ] `runtime/intent_router.py`: tiers 1–2 only for now (tier 0 arrives with
+- [x] `runtime/intent_router.py`: tiers 1–2 only for now (tier 0 arrives with
   tools).
 - *Accept:* tests with the Anthropic client stubbed; one opt-in live test
   (`pytest -m live`, skipped without a key).
@@ -183,6 +183,17 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   (`system_base`) is treated as part of the situational layer, which always
   includes `context='global'` prompts. The shipped `core.md` stays the persona
   unless an active `core` row overrides it.
+
+- *2026-12-23:* 1d done. Routing is deterministic (no classifier call):
+  short voice turns without reasoning words go to `fast_model`, everything
+  else to `default_model`. Continuity window = 2 h (`runtime/loop.py`).
+  Prefix is ~1.5K tokens with today's data: it caches on Sonnet 4.6 (minimum
+  1024) but not on Haiku 4.5 (minimum 4096); fine for cheap fast turns.
+  `thea.config` names `claude-sonnet-4-6` / `claude-haiku-4-5`; newer models
+  exist (`claude-sonnet-5-6` is cheaper than 4.6) and switching is a config
+  edit, but Haiku 4.5 -> 5.5 and Sonnet 5.x reject `temperature`, so clear it
+  in the same edit. The `anthropic` SDK is capped `<1` for the same reason.
+  The live test (`pytest -m live`, ~1 cent) confirmed the cache hit.
 
 ---
 

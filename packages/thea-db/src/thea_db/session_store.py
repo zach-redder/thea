@@ -40,6 +40,10 @@ class SessionStore:
         self._ttl_s = ttl_s
         self._max_turns = max_turns
 
+    @property
+    def max_turns(self) -> int:
+        return self._max_turns
+
     async def ping(self) -> bool:
         return bool(await cast(Any, self._redis.ping()))
 

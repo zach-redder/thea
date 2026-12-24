@@ -25,7 +25,7 @@ from redis import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import Engine
 from sqlalchemy.engine import make_url
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from thea_db.db import make_engine
 
@@ -97,6 +97,12 @@ def db_session(db_engine: Engine) -> Iterator[Session]:
         session.close()
         outer.rollback()
         connection.close()
+
+
+@pytest.fixture
+def db_session_factory(db_session: Session) -> sessionmaker[Session]:
+    """A factory for code that opens its own sessions; everything joins db_session's rolled-back transaction."""
+    return sessionmaker(bind=db_session.connection(), join_transaction_mode="create_savepoint", expire_on_commit=False)
 
 
 @pytest.fixture(scope="session")

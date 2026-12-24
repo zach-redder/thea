@@ -1,7 +1,208 @@
-"""The agent turn loop: build context -> call the model -> run tool calls -> repeat until a final answer.
+"""One conversational turn: resolve the session -> build context -> stream the model -> persist.
 
-Invariants: the system prompt stays byte-stable for a whole conversation (prompt caching), and
-user/assistant roles strictly alternate.
-
-Not implemented yet. See docs/architecture.md.
+Phase 1 is single-turn with no tools. Invariants:
+- the cached system prefix is byte-stable for a conversation (context_builder),
+- user/assistant roles strictly alternate (a failed turn's user message merges into the next),
+- Postgres is the record; Redis only caches recent turns and is rebuilt on a miss,
+- side effects never block the reply stream (persistence happens after the last delta).
 """
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any, Protocol
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from thea_agent.channels.base import ChannelKind
+from thea_agent.llm.claude_client import Done, LLMUnavailable, StreamEvent, TextDelta
+from thea_agent.runtime import context_builder
+from thea_agent.runtime.context_builder import ClaudeRequest, LiveContext, PromptLayers, Turn
+from thea_agent.runtime.intent_router import route
+from thea_agent.runtime.persona_guard import find_banned
+from thea_agent.runtime.prompt_loader import load_layers
+from thea_db.db import transaction
+from thea_db.repositories import config_repo, conversation_repo
+from thea_db.repositories.config_repo import ConfigSnapshot
+from thea_db.session_store import SessionStore
+from thea_db.session_store import Turn as StoredTurn
+
+logger = logging.getLogger(__name__)
+
+# How long after the last message a new message (from any device) still continues the same
+# conversation. docs/memory.md calls this the continuity window; tune here, not per client.
+CONTINUITY_WINDOW = timedelta(hours=2)
+# Per-turn output budget. Voice replies are spoken, so they're capped much lower.
+MAX_TOKENS = {ChannelKind.VOICE: 400, ChannelKind.PHONE: 800, ChannelKind.WEB: 1500, ChannelKind.DESKTOP: 1500}
+# Wall-clock deadline for the model call, on top of the SDK's own timeout/retries.
+TURN_DEADLINE_S = 90.0
+FALLBACK_REPLY = "I'm having trouble thinking right now. Give me a minute and try again."
+REFUSAL_REPLY = "I'm not going to help with that one."
+
+
+class LLM(Protocol):
+    def stream_reply(
+        self, request: ClaudeRequest, *, model: str, max_tokens: int, temperature: float | None
+    ) -> AsyncIterator[StreamEvent]: ...
+
+
+@dataclass(frozen=True)
+class TurnStarted:
+    session_id: int
+
+
+@dataclass(frozen=True)
+class TurnDone:
+    session_id: int
+    reply: str
+    created_at: datetime
+    model: str
+    flagged: list[str]
+
+
+@dataclass(frozen=True)
+class TurnFailed:
+    session_id: int
+    reply: str
+    reason: str
+
+
+TurnEvent = TurnStarted | TextDelta | TurnDone | TurnFailed
+
+
+@dataclass(frozen=True)
+class _Prepared:
+    session_id: int
+    config: ConfigSnapshot | None
+    layers: PromptLayers
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+class TurnRunner:
+    def __init__(
+        self,
+        *,
+        session_factory: sessionmaker[Session],
+        store: SessionStore,
+        llm: LLM,
+        clock: Callable[[], datetime] = _utc_now,
+    ) -> None:
+        self._factory = session_factory
+        self._store = store
+        self._llm = llm
+        self._clock = clock
+
+    async def run(
+        self, text: str, *, channel: ChannelKind, session_id: int | None = None, room: str | None = None
+    ) -> AsyncIterator[TurnEvent]:
+        now = self._clock()
+        prepared = await asyncio.to_thread(self._prepare, text, channel, session_id, room, now)
+        sid = prepared.session_id
+        yield TurnStarted(sid)
+
+        history = await self._history(sid)
+        await self._store.append_turn(sid, StoredTurn("user", text))
+        await self._store.set_current(sid, channel=channel.value)
+
+        config = prepared.config
+        if config is None or not (config.default_model or config.fast_model):
+            yield TurnFailed(sid, FALLBACK_REPLY, "no model configured in thea.config")
+            return
+
+        decision = route(text, channel, default_model=config.default_model, fast_model=config.fast_model)
+        live = LiveContext(now=now, timezone=config.timezone, location=config.location, room=room)
+        request = context_builder.build_request(prepared.layers, channel, live, history=history, user_message=text)
+
+        done: Done | None = None
+        try:
+            async with asyncio.timeout(TURN_DEADLINE_S):
+                async for event in self._llm.stream_reply(
+                    request, model=decision.model, max_tokens=MAX_TOKENS[channel], temperature=config.temperature
+                ):
+                    if isinstance(event, TextDelta):
+                        yield event
+                    else:
+                        done = event
+        except (LLMUnavailable, TimeoutError) as err:
+            logger.warning("turn failed for session %s: %s", sid, type(err).__name__)
+            yield TurnFailed(sid, FALLBACK_REPLY, type(err).__name__)
+            return
+
+        if done is None or done.stop_reason == "refusal" or not done.text.strip():
+            reason = "refusal" if done and done.stop_reason == "refusal" else "empty reply"
+            yield TurnFailed(sid, REFUSAL_REPLY if reason == "refusal" else FALLBACK_REPLY, reason)
+            return
+
+        replied_at = self._clock()
+        await asyncio.to_thread(self._persist_reply, sid, channel, done, replied_at)
+        await self._store.append_turn(sid, StoredTurn("assistant", done.text))
+        flagged = find_banned(done.text)
+        if flagged:
+            # Logged, not blocked, in Phase 1; regenerate-on-hit comes with the persona eval.
+            logger.warning("persona guard flagged session %s: %s", sid, flagged)
+        logger.info(
+            "turn session=%s model=%s in=%s out=%s cache_read=%s cache_write=%s latency_ms=%s",
+            sid,
+            done.model,
+            done.usage.input_tokens,
+            done.usage.output_tokens,
+            done.usage.cache_read_tokens,
+            done.usage.cache_write_tokens,
+            done.latency_ms,
+        )
+        yield TurnDone(sid, done.text, replied_at, done.model, flagged)
+
+    def _prepare(
+        self, text: str, channel: ChannelKind, session_id: int | None, room: str | None, now: datetime
+    ) -> _Prepared:
+        with transaction(self._factory) as session:
+            convo = None
+            if session_id is not None:
+                found = conversation_repo.get_conversation(session, session_id)
+                convo = found if found and found.ended_at is None else None
+            if convo is None:
+                convo = conversation_repo.latest_active_conversation(session, now=now, idle=CONTINUITY_WINDOW)
+            if convo is None:
+                convo = conversation_repo.create_conversation(session, channel=channel.value, started_at=now, room=room)
+            conversation_repo.append_message(
+                session, convo.id, role="user", content=text, channel=channel.value, created_at=now
+            )
+            return _Prepared(convo.id, config_repo.get_config(session), load_layers(session))
+
+    async def _history(self, session_id: int) -> list[Turn]:
+        """Turns before the current user message, from Redis or rebuilt from Postgres."""
+        cached = await self._store.get_turns(session_id)
+        if cached is None:
+            rows = await asyncio.to_thread(self._load_messages, session_id)
+            stored = [StoredTurn(m.role, m.content) for m in rows[:-1]]  # last row is the message just saved
+            await self._store.replace_turns(session_id, stored)
+            cached = stored
+        return [Turn(t.role, t.content) for t in cached]
+
+    def _load_messages(self, session_id: int) -> list[Any]:
+        with transaction(self._factory) as session:
+            return list(conversation_repo.list_messages(session, session_id, limit=self._store.max_turns + 1))
+
+    def _persist_reply(self, session_id: int, channel: ChannelKind, done: Done, at: datetime) -> None:
+        with transaction(self._factory) as session:
+            conversation_repo.append_message(
+                session,
+                session_id,
+                role="assistant",
+                content=done.text,
+                channel=channel.value,
+                created_at=at,
+                model=done.model,
+                tokens_in=done.usage.input_tokens,
+                tokens_out=done.usage.output_tokens,
+                cache_read_tokens=done.usage.cache_read_tokens,
+                cache_write_tokens=done.usage.cache_write_tokens,
+                latency_ms=done.latency_ms,
+            )
