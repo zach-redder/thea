@@ -155,3 +155,15 @@ class IntegrationCredentials(Base):
     scopes = Column(Text)
     created_at = Column(DateTime(timezone=True))
     updated_at = Column(DateTime(timezone=True))
+
+
+class PushSubscriptions(Base):
+    __tablename__ = "push_subscriptions"
+    __table_args__ = {"schema": "thea"}
+
+    id = Column(Integer, primary_key=True)
+    endpoint = Column(Text, nullable=False)
+    p256dh = Column(Text, nullable=False)
+    auth = Column(Text, nullable=False)
+    device = Column(Text)
+    created_at = Column(DateTime(timezone=True), nullable=False)

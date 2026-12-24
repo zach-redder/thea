@@ -21,7 +21,7 @@ from thea_agent.runtime.loop import GAVE_UP_REPLY, MAX_TOOL_ROUNDS, STOPPED_REPL
 from thea_agent.tools.catalog import build_registry
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolFinished, ToolStarted, fence
 from thea_agent.tools.registry import ToolContext, ToolRegistry, ToolSpec
-from thea_db.control_store import ControlStore
+from thea_db.control_store import ControlStore, PendingApproval
 from thea_db.models.thea import Config, Tools
 from thea_db.repositories import tool_repo
 from thea_db.session_store import SessionStore
@@ -161,6 +161,27 @@ async def test_a_write_waits_and_runs_only_after_approval(
     assert isinstance(done, TurnDone)
     [call] = tool_repo.calls_for_conversation(db_session, done.session_id)
     assert (call.status, call.approved_by) == ("done", "zach")
+
+
+async def test_a_waiting_approval_is_announced_and_a_broken_announcement_changes_nothing(
+    config_row: None, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    told: list[str] = []
+
+    async def tell(approval: PendingApproval) -> None:
+        told.append(approval.summary)
+        await control.decide(approval.id, "approved")  # answered from the phone
+        raise RuntimeError("push is down")
+
+    write = Recorder("Sent.")
+    llm = ScriptedLLM([("send_note", {"text": "hi"})], "Sent it.")
+    registry = ToolRegistry(specs(Recorder(), write))
+    r, control = make_runner(db_session_factory, redis_async, llm, registry, on_waiting=tell)
+
+    events = [e async for e in r.run("Send Sam hi.", channel=ChannelKind.WEB)]
+
+    assert told == ["Send 'hi'"] and write.calls == [{"text": "hi"}]
+    assert isinstance(events[-1], TurnDone)
 
 
 async def test_no_answer_means_no(

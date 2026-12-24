@@ -194,7 +194,13 @@ API, from the PWA, iOS Shortcuts/Automations, or Android Tasker/MacroDroid:
 
 **THEA → phone (notifications and actions).**
 - **Web Push** to the installed PWA for approvals, reminders and proactive
-  messages (VAPID keys in `.env`).
+  messages (VAPID keys in `.env`). Built for approvals (`channels/push.py`):
+  the phone buzzes only if an approval is still waiting after 6 seconds, so
+  answering on screen keeps it quiet. Turn it on per device in Settings; on an
+  iPhone, add THEA to the Home Screen first. Messages are encrypted for the
+  device, so Apple or Google only see that something was sent. New VAPID keys
+  mean turning it on again on every device. `VAPID_SUBJECT` must be a `mailto:`
+  or `https:` address the push services could use to reach whoever runs this.
 - Optional: ntfy/Pushover as a simple, reliable alternative.
 - Later: native wrapper (Tauri mobile) if the PWA hits limits (background
   audio, richer sensors).

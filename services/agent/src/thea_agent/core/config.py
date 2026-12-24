@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from thea_agent.channels.push import VapidKeys
 from thea_agent.integrations.keys import ConnectorKeys
 from thea_agent.integrations.oauth import AppKeys
 
@@ -65,6 +66,11 @@ class Settings(BaseSettings):
     # Where the web app is reached; sign-ins come back here (HTTPS unless it's localhost).
     web_base_url: str = "http://localhost:3000"
 
+    # Web Push to phones and browsers; without all three, notifications are simply off.
+    vapid_public_key: str | None = None
+    vapid_private_key: SecretStr | None = None
+    vapid_subject: str | None = None
+
     voice_service_url: str = "http://localhost:8010"
     home_service_url: str = "http://localhost:8030"
 
@@ -90,6 +96,12 @@ class Settings(BaseSettings):
             plaid_secret=reveal(self.plaid_secret),
             plaid_url=self.plaid_url or None,
         )
+
+    def vapid_keys(self) -> VapidKeys | None:
+        private = self.vapid_private_key.get_secret_value() if self.vapid_private_key else None
+        if not (self.vapid_public_key and private and self.vapid_subject):
+            return None
+        return VapidKeys(self.vapid_public_key, private, self.vapid_subject)
 
     def oauth_apps(self) -> dict[str, AppKeys]:
         apps = {

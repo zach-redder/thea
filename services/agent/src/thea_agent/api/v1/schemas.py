@@ -1,12 +1,14 @@
 """Request/response models for the public API. JSON is snake_case and timestamps are UTC."""
 
+import base64
 import re
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from thea_agent.channels.base import ChannelKind
+from thea_agent.channels.push import is_push_service
 from thea_agent.integrations.oauth import Revocation
 
 
@@ -398,3 +400,56 @@ class DisconnectResponse(BaseModel):
         description="revoked; unconfirmed or unsupported (remove THEA in the account's own settings too); "
         "kept (another connected account shares the permission)"
     )
+
+
+def _key_bytes(value: str) -> bytes:
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(max_length=200)
+    auth: str = Field(max_length=100)
+
+    @field_validator("p256dh")
+    @classmethod
+    def _point(cls, value: str) -> str:
+        raw = _key_bytes(value)
+        if len(raw) != 65 or raw[0] != 4:
+            raise ValueError("not a device key")
+        return value
+
+    @field_validator("auth")
+    @classmethod
+    def _secret(cls, value: str) -> str:
+        if len(_key_bytes(value)) != 16:
+            raise ValueError("not a device secret")
+        return value
+
+
+class PushSubscribeRequest(BaseModel):
+    endpoint: str = Field(max_length=2000)
+    keys: PushKeys
+    device: str | None = Field(default=None, max_length=60)
+
+    @field_validator("endpoint")
+    @classmethod
+    def _known_service(cls, value: str) -> str:
+        if not is_push_service(value):
+            raise ValueError("not a browser push service")
+        return value
+
+
+class PushUnsubscribeRequest(BaseModel):
+    endpoint: str = Field(max_length=2000)
+
+
+class PushKey(BaseModel):
+    public_key: str | None
+
+
+class PushDone(BaseModel):
+    done: bool
+
+
+class PushSent(BaseModel):
+    sent: int  # devices that took it

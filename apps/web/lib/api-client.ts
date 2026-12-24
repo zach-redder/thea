@@ -370,6 +370,17 @@ export const theaApi = {
   lifeLog: (body: { search?: string; offset?: number; limit?: number }) =>
     request<LifeList>('POST', '/api/v1/life/list', body),
 
+  /** Null when the server has no notification keys. */
+  pushKey: () => request<{ publicKey: string | null }>('GET', '/api/v1/push/key'),
+  pushSubscribe: (body: {
+    endpoint: string
+    keys: { p256dh: string; auth: string }
+    device: string
+  }) => request<{ done: boolean }>('POST', '/api/v1/push/subscribe', body),
+  pushUnsubscribe: (endpoint: string) =>
+    request<{ done: boolean }>('POST', '/api/v1/push/unsubscribe', { endpoint }),
+  pushTest: () => request<{ sent: number }>('POST', '/api/v1/push/test'),
+
   /** The conversation a reloaded client should resume, or null when there isn't one. */
   async currentSession(): Promise<SessionDetail | null> {
     try {

@@ -14,7 +14,7 @@ import asyncio
 import logging
 import re
 import uuid
-from collections.abc import AsyncIterator, Callable, Collection
+from collections.abc import AsyncIterator, Callable, Collection, Coroutine
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -103,6 +103,7 @@ class ToolExecutor:
         approval_timeout_s: float = APPROVAL_TIMEOUT_S,
         tool_timeout_s: float = TOOL_TIMEOUT_S,
         poll_s: float = POLL_S,
+        on_waiting: Callable[[PendingApproval], Coroutine[Any, Any, None]] | None = None,
     ) -> None:
         self._registry = registry
         self._factory = session_factory
@@ -111,6 +112,7 @@ class ToolExecutor:
         self._approval_timeout_s = approval_timeout_s
         self._tool_timeout_s = tool_timeout_s
         self._poll_s = poll_s
+        self._on_waiting = on_waiting
 
     @property
     def registry(self) -> ToolRegistry:
@@ -162,7 +164,11 @@ class ToolExecutor:
             )
             await self._control.open_approval(approval)
             yield ApprovalRequested(ctx.session_id, approval)
-            decision = await self._await_decision(approval.id, turn_started)
+            waiting = asyncio.create_task(self._tell(approval))
+            try:
+                decision = await self._await_decision(approval.id, turn_started)
+            finally:
+                waiting.cancel()
             if decision != "approved":
                 await asyncio.to_thread(self._finish, call_row, "denied", _who(decision), None)
                 yield ToolFinished(ctx.session_id, call.id, spec.name, decision)
@@ -179,6 +185,14 @@ class ToolExecutor:
         await asyncio.to_thread(self._finish, call_row, status, approved_by, text if spec.keep_output else None)
         yield ToolFinished(ctx.session_id, call.id, spec.name, status)
         yield ToolOutcome(call.id, fence(spec.name, text), is_error=status != "done")
+
+    async def _tell(self, approval: PendingApproval) -> None:
+        if self._on_waiting is None:
+            return
+        try:
+            await self._on_waiting(approval)
+        except Exception as err:  # reaching the phone is a courtesy; the approval still shows on screen
+            logger.warning("couldn't announce an approval (%s)", type(err).__name__)
 
     async def _await_decision(self, approval_id: str, turn_started: datetime) -> Decision:
         loop = asyncio.get_running_loop()

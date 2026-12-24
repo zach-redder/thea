@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#050b16" />
+    <title>THEA is out of reach</title>
+    <style>
+      /* Stands alone on purpose: when this shows, no stylesheet can be loaded. Colors match globals.css. */
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 1.25rem;
+        padding: 1.5rem;
+        box-sizing: border-box;
+        text-align: center;
+        font-family: system-ui, sans-serif;
+        background: #050b16;
+        color: #e6f0ff;
+      }
+      span {
+        width: 7rem;
+        height: 7rem;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #4fb3ff66, #4fb3ff11);
+      }
+      h1 {
+        margin: 1rem 0 0;
+        font-size: 1.5rem;
+      }
+      p {
+        margin: 0;
+        max-width: 32ch;
+        line-height: 1.5;
+        color: #7f9bc8;
+      }
+      button {
+        min-height: 2.75rem;
+        padding: 0 1.5rem;
+        border: 0;
+        border-radius: 999px;
+        font: inherit;
+        font-weight: 600;
+        background: #4fb3ff;
+        color: #050b16;
+      }
+    </style>
+  </head>
+  <body>
+    <span aria-hidden="true"></span>
+    <h1>Can&rsquo;t reach THEA</h1>
+    <p>
+      Check that this device is online and connected to Tailscale. The home server may also be off.
+    </p>
+    <button type="button" onclick="location.reload()">Try again</button>
+  </body>
+</html>

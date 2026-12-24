@@ -17,6 +17,7 @@ from redis.asyncio import Redis
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from thea_agent.channels.push import Notifier, SendPush, VapidKeys, send_web_push
 from thea_agent.core.config import Settings
 from thea_agent.integrations.credentials import CredentialVault
 from thea_agent.integrations.github import GitHub, GitHubSync, MergedPullRequests
@@ -73,6 +74,7 @@ class AppServices:
     stats: StatsBook
     phone: PhoneStore
     writer: MemoryWriter
+    notifier: Notifier
     syncs: list[Sync]  # background awareness jobs, one per connected integration
 
 
@@ -112,6 +114,8 @@ def assemble_services(
     credential_key: str | None = None,
     oauth_apps: Mapping[str, AppKeys] | None = None,
     web_base_url: str = DEFAULT_WEB_URL,
+    vapid: VapidKeys | None = None,
+    push_send: SendPush = send_web_push,
 ) -> AppServices:
     store = SessionStore(redis)
     retriever = Retriever(session_factory, embedder)
@@ -141,7 +145,10 @@ def assemble_services(
     registry = build_registry(http, keys=keys, tokens=accounts, links=links, bank=bank, own=own)
     writer = MemoryWriter(embedder)
     github, calendar = GitHub(keys.github, http), GoogleCalendar(accounts, http)
-    tools = ToolExecutor(registry, session_factory, control, clock=clock)
+    notifier = Notifier(session_factory, vapid, send=push_send)
+    tools = ToolExecutor(
+        registry, session_factory, control, clock=clock, on_waiting=lambda a: notifier.nudge(a, control)
+    )
     return AppServices(
         engine=engine,
         session_factory=session_factory,
@@ -178,6 +185,7 @@ def assemble_services(
         stats=stats,
         phone=phone,
         writer=writer,
+        notifier=notifier,
         syncs=[
             GitHubSync(github, awareness, session_factory),
             CalendarSync(calendar, awareness, session_factory),
@@ -210,6 +218,7 @@ def build_services(settings: Settings) -> AppServices:
         ),
         oauth_apps=settings.oauth_apps(),
         web_base_url=settings.web_base_url,
+        vapid=settings.vapid_keys(),
     )
 
 

@@ -1,5 +1,6 @@
 import { ConnectedAccounts } from '@/components/connected-accounts'
 import { PairingCard } from '@/components/pairing-card'
+import { PushToggle } from '@/components/push-toggle'
 import { SoundToggle } from '@/components/sound-toggle'
 
 export default function SettingsPage() {
@@ -13,6 +14,7 @@ export default function SettingsPage() {
       </div>
       <PairingCard />
       <ConnectedAccounts />
+      <PushToggle />
       <SoundToggle />
     </section>
   )

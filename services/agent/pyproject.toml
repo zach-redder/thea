@@ -16,6 +16,7 @@ dependencies = [
   "thea-contracts",
   "jsonschema>=4.26",
   "cryptography>=44",
+  "pywebpush>=2.5.0",
 ]
 
 [project.scripts]

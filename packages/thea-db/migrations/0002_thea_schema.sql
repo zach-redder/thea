@@ -135,3 +135,13 @@ CREATE TABLE thea.integration_credentials (
     updated_at TIMESTAMPTZ,
     FOREIGN KEY (integration_id) REFERENCES thea.integrations(id)
 );
+
+-- Devices that get notifications: one row per browser or installed app
+CREATE TABLE thea.push_subscriptions (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    endpoint TEXT NOT NULL,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    device TEXT,
+    created_at TIMESTAMPTZ NOT NULL
+);

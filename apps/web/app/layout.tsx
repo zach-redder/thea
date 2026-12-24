@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { JetBrains_Mono, Space_Grotesk } from 'next/font/google'
 
 import { Nav } from '@/components/nav'
+import { ServiceWorker } from '@/components/service-worker'
 
 import './globals.css'
 
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
   description: 'Your personal assistant.',
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, title: 'THEA', statusBarStyle: 'black-translucent' },
-  icons: { icon: '/icon.svg', apple: '/icon.svg' },
+  icons: { icon: '/icon.svg', apple: '/apple-icon.png' },
 }
 
 export const viewport: Viewport = {
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <Nav />
           <main className="flex flex-1 flex-col">{children}</main>
         </div>
+        <ServiceWorker />
       </body>
     </html>
   )

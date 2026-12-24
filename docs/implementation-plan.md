@@ -386,7 +386,7 @@ status), and an approval round-trips on web.
 - [x] Implement `GET /api/v1/today`, `/stats/summary`, `/stats/series`,
   `POST /habits/list`, `/habits/log`, `/life/list`.
 - [x] Agent tool `get_stats` backed by the same aggregators.
-- [ ] Web: Today, Stats, Habits, Life log, Settings pages; nav revamp (5 tabs);
+- [x] Web: Today, Stats, Habits, Life log, Settings pages; nav revamp (5 tabs);
   mini orb in the header.
 - [x] Health data path: `POST /api/v1/metrics/log`, with the Shortcut in
   [api.md](api.md).
