@@ -108,6 +108,7 @@ class Conversations(Base):
     last_active_at = Column(DateTime(timezone=True))
     ended_at = Column(DateTime(timezone=True))
     summary = Column(Text)
+    private = Column(Boolean)
 
 
 class Messages(Base):

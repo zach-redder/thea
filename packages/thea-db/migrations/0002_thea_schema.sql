@@ -88,7 +88,8 @@ CREATE TABLE thea.conversations (
     started_at TIMESTAMPTZ NOT NULL,
     last_active_at TIMESTAMPTZ,
     ended_at TIMESTAMPTZ,
-    summary TEXT
+    summary TEXT,
+    private BOOLEAN
 );
 
 -- Every user and assistant turn in a conversation, with model, token and latency accounting

@@ -50,6 +50,7 @@ class _Loaded:
     messages: list[MessageRow]
     config: ConfigSnapshot | None
     entities: list[Entity]
+    private: bool
 
 
 class SessionCloser:
@@ -74,6 +75,7 @@ class SessionCloser:
             if convo is None or convo.ended_at is not None:
                 return None
             return _Loaded(
+                private=convo.private,
                 messages=conversation_repo.list_messages(session, conversation_id),
                 config=config_repo.get_config(session),
                 entities=entity_repo.directory(session),
@@ -95,10 +97,8 @@ class SessionCloser:
         skipped = None
         if not any(m.role == "user" for m in loaded.messages):
             skipped = "empty"
-        elif (loaded.config is not None and loaded.config.privacy_mode) or await self._store.is_private(
-            conversation_id
-        ):
-            # Privacy on now, or on for any turn of this conversation (marked by the turn loop).
+        elif loaded.private or (loaded.config is not None and loaded.config.privacy_mode):
+            # On for any turn of this conversation (marked with the message), or on right now.
             skipped = "privacy_mode"
         if skipped:
             await asyncio.to_thread(self._end, conversation_id, now, None)
@@ -155,7 +155,7 @@ class SessionCloser:
                 if convo is None or convo.ended_at is not None:  # closed concurrently (sweep vs. explicit end)
                     return None
                 current = config_repo.get_config(session)
-                if current is not None and current.privacy_mode:  # switched on while the model was thinking
+                if convo.private or (current is not None and current.privacy_mode):  # changed while the model ran
                     conversation_repo.end_conversation(session, conversation_id, ended_at=now)
                     return "privacy_mode"
                 report = self._writer.apply(

@@ -204,6 +204,7 @@ async def test_a_conversation_touched_in_privacy_mode_is_never_distilled(
     db_session_factory: sessionmaker[Session],
     db_session: Session,
     store: SessionStore,
+    redis_client: Redis,
     fake_llm: Any,
 ) -> None:
     # Privacy on for one turn, then switched off before the conversation goes idle.
@@ -213,6 +214,7 @@ async def test_a_conversation_touched_in_privacy_mode_is_never_distilled(
     started = events[0]
     assert isinstance(started, TurnStarted)
     db_session.execute(update(Config).values(privacy_mode=False))
+    redis_client.flushdb()  # the marker must survive losing every cache
 
     llm = FakeStructured()
     result = await closer(db_session_factory, store, llm).close(started.session_id, now=DAY1 + timedelta(hours=3))

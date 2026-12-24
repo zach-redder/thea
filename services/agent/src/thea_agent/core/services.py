@@ -19,11 +19,13 @@ from thea_agent.core.config import Settings
 from thea_agent.llm.claude_client import ClaudeClient, LLMUnavailable, ModelT, StreamEvent, make_anthropic
 from thea_agent.memory.consolidation import Consolidator
 from thea_agent.memory.extraction import Extractor, StructuredLLM
+from thea_agent.memory.narrative import NarrativeRefresher
 from thea_agent.memory.retrieval import Retriever
 from thea_agent.memory.session_end import SessionCloser
 from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.loop import LLM, TurnRunner
+from thea_agent.scheduler.jobs.daily_synthesis import DailySynthesis
 from thea_db.db import make_engine, make_session_factory
 from thea_db.session_store import SessionStore
 
@@ -36,7 +38,7 @@ class AppServices:
     store: SessionStore
     runner: TurnRunner
     closer: SessionCloser
-    consolidator: Consolidator
+    nightly: DailySynthesis
 
 
 class _NoKeyLLM:
@@ -78,7 +80,9 @@ def assemble_services(
             writer=MemoryWriter(embedder),
             retriever=retriever,
         ),
-        consolidator=Consolidator(session_factory, embedder),
+        nightly=DailySynthesis(
+            Consolidator(session_factory, embedder), NarrativeRefresher(session_factory, extraction_llm)
+        ),
     )
 
 

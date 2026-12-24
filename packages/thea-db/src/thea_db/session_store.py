@@ -17,7 +17,7 @@ SESSION_TTL_S = 24 * 60 * 60
 DEFAULT_MAX_TURNS = 40
 _CURRENT_KEY = "session:current"
 # Longer than any idle window: a conversation touched in privacy mode must never be distilled.
-PRIVATE_TTL_S = 7 * 24 * 60 * 60
+EXTRACTION_FAILURES_TTL_S = 7 * 24 * 60 * 60
 
 
 @dataclass(frozen=True)
@@ -104,18 +104,11 @@ class SessionStore:
     async def get_meta(self, session_id: int) -> dict[str, str]:
         return cast(dict[str, str], await cast(Any, self._redis.hgetall(_meta_key(session_id))))
 
-    async def mark_private(self, session_id: int) -> None:
-        """A turn in this conversation ran in privacy mode: nothing from it may become a memory."""
-        await self._redis.set(_private_key(session_id), "1", ex=PRIVATE_TTL_S)
-
-    async def is_private(self, session_id: int) -> bool:
-        return bool(await self._redis.exists(_private_key(session_id)))
-
     async def record_extraction_failure(self, session_id: int) -> int:
         """Count failed memory passes for a conversation, so a permanent failure can't retry forever."""
         key = f"session:{session_id}:extract_failures"
         async with self._redis.pipeline(transaction=True) as pipe:
             pipe.incr(key)
-            pipe.expire(key, PRIVATE_TTL_S)
+            pipe.expire(key, EXTRACTION_FAILURES_TTL_S)
             count, _ = await pipe.execute()
         return int(count)

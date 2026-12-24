@@ -24,7 +24,7 @@ class Recorder:
 
 async def test_jobs_are_registered_with_their_schedules() -> None:
     rec = Recorder()
-    scheduler = build_scheduler(closer=rec, consolidator=rec, timezone="America/New_York")
+    scheduler = build_scheduler(closer=rec, nightly=rec, timezone="America/New_York")
     sweep, nightly = scheduler.get_job(SWEEP_JOB), scheduler.get_job(CONSOLIDATION_JOB)
     assert isinstance(sweep.trigger, IntervalTrigger) and sweep.trigger.interval.total_seconds() == 300
     assert isinstance(nightly.trigger, CronTrigger)
@@ -35,7 +35,7 @@ async def test_jobs_are_registered_with_their_schedules() -> None:
 
 async def test_jobs_call_through_with_utc_now() -> None:
     rec = Recorder()
-    scheduler = build_scheduler(closer=rec, consolidator=rec, timezone=None)
+    scheduler = build_scheduler(closer=rec, nightly=rec, timezone=None)
     await scheduler.get_job(SWEEP_JOB).func()
     await scheduler.get_job(CONSOLIDATION_JOB).func()
     assert [name for name, _ in rec.calls] == ["sweep", "consolidate"]
@@ -47,5 +47,5 @@ async def test_a_failing_job_is_logged_not_raised() -> None:
         async def sweep(self, *, now: datetime) -> list[Any]:
             raise RuntimeError("db down")
 
-    scheduler = build_scheduler(closer=Broken(), consolidator=Recorder(), timezone=None)
+    scheduler = build_scheduler(closer=Broken(), nightly=Recorder(), timezone=None)
     await scheduler.get_job(SWEEP_JOB).func()  # must not raise

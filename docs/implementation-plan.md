@@ -43,9 +43,9 @@ Do this at the start of every session:
 | Phase | Name | State |
 |---|---|---|
 | 0 | Foundation | ✅ done |
-| 1 | She talks (text, persona, sessions) | ✅ done (1a acceptance waits on the workbook paste) |
-| 2 | She remembers | 🟡 built; waits on the workbook paste and the `identity.context` rewrite decision |
-| 3 | She can do things (tools, approvals, calendar, GitHub) | ⬜ |
+| 1 | She talks (text, persona, sessions) | ✅ done |
+| 2 | She remembers | ✅ done |
+| 3 | She can do things (tools, approvals, calendar, GitHub) | ⬜ next |
 | 4 | She's on your phone and you can see your life (dashboard, stats, habits) | ⬜ |
 | 5 | She speaks and hears (ElevenLabs, STT, wake word) | ⬜ |
 | 6 | She runs the house | ⬜ |
@@ -95,10 +95,10 @@ seed); `ANTHROPIC_API_KEY` and `THEA_API_TOKEN` in `.env`.
 
 **1a. Schema first** (needs Zach to edit the workbook, see
 [data-model.md](data-model.md#planned-schema-additions))
-- [ ] Move `thea.memories` into the workbook registry; delete the generator
+- [x] Move `thea.memories` into the workbook registry; delete the generator
   fallback.
-- [ ] Add `thea.conversations`, `thea.messages`, `thea.tool_calls`.
-- [ ] `just gen-schema`; review the diff; apply migrations (`just db`).
+- [x] Add `thea.conversations`, `thea.messages`, `thea.tool_calls`.
+- [x] `just gen-schema`; review the diff; apply migrations (`just db`).
 - *Accept:* `just check-schema` clean; tables exist in Postgres.
 
 **1b. Data access**
@@ -228,7 +228,7 @@ prefix test. Don't add retrieval yet; it's Phase 2.
 [memory.md](memory.md) is the design.
 
 ### Tasks
-- [ ] Schema: `thea.memories` gets `status`, `superseded_by`,
+- [x] Schema: `thea.memories` gets `status`, `superseded_by`,
   `last_recalled_at` (workbook).
 - [x] `memory/writer.py`: Voyage embeddings (1024-d, ADR 0012), insert, dedupe by
   similarity threshold.
@@ -244,7 +244,7 @@ prefix test. Don't add retrieval yet; it's Phase 2.
 - [x] `POST /api/v1/memories/list` (semantic search when `search` set); web
   Memory page becomes real (search, filter, delete, "why do you remember
   this?" provenance).
-- [ ] `scheduler/jobs/daily_synthesis.py`: nightly consolidation + rewrite of
+- [x] `scheduler/jobs/daily_synthesis.py`: nightly consolidation + rewrite of
   `identity.context`.
 - *Accept:* tell her a fact in one session, she uses it in a new session next
   day (integration test with a fake clock); a correction supersedes the old
@@ -263,10 +263,23 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   fact in a new conversation on another channel the next day. Corrections
   supersede (writer tests), near-duplicates merge (per write at 0.90, nightly
   at 0.92), and privacy mode writes nothing.
-- Still open: the schema box waits on Zach pasting the revised Phase 1 rows
-  (migrations were generated from a patched copy of the workbook).
-  `daily_synthesis.py` does consolidation only: rewriting `identity.context`
-  every night would overwrite hand-entered data, so it needs a decision.
+- *2026-12-24:* Workbook updated directly at Zach's request (backup in
+  `H:\codebases\THEA\backups\`): registry rows for `thea.memories`,
+  `conversations` (now with `private`), `messages` and `tool_calls`; the 12
+  embedding columns at `vector(1024)`; the four `wardrobe.accessories.specs`
+  cells repaired to valid JSON (same keys and values). `just check-schema` is
+  clean, and `just db-rebuild` now loads and verifies everything without
+  `--skip-invalid-json`.
+- The nightly `identity.context` rewrite is split by ownership. THEA refreshes
+  only the living fields (`current_headspace`, `current_focus`,
+  `current_challenges`, `energy_level`), only on nights with new memories,
+  from the last 14 days of them. Zach's own fields (tone, life stage, living
+  situation, humor, ...) are never sent to the model or written. Output is
+  flattened and capped because it lands in the system prompt. Live check:
+  `tests/memory/test_narrative_live.py` (one Haiku call) passed first time.
+- No `core` prompt row on purpose: `runtime/prompts/core.md` is the persona
+  that the golden tests run against, so a row would override it untested.
+  Add one only to experiment.
 - Differences from the plan: `/memories/list` search is a literal substring
   match. That's more predictable for a browser than semantic search, and
   semantic recall is what she uses herself. A spoken "forget that" takes
@@ -277,8 +290,9 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   as data in the prompt. The extraction input is JSON lines. Operations can
   only touch memories shown to the model, at most five per conversation.
   Delete removes every earlier version. A conversation touched in privacy
-  mode is never distilled. That last marker lives in Redis for 7 days; a
-  durable `private` flag on `thea.conversations` needs a workbook row.
+  mode is never distilled: `thea.conversations.private` is set in the same
+  transaction as the message, and checked again inside the write
+  transaction.
 - Live check (`tests/memory/test_extraction_live.py`, `-m live`, one Haiku
   call). The first run failed: with one flat shape for every operation,
   Haiku mixed fields between operations and got "Saturday" wrong by a day.

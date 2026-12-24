@@ -84,7 +84,11 @@ score = similarity(query, memory.embedding)
 
 - **Consolidation (nightly):** merge near-duplicate memories, summarize old
   clusters ("March: trip planning" → one memory), decay salience of untouched
-  items, and refresh `identity.context` (the narrative layer).
+  items, and refresh `identity.context` (the narrative layer). The refresh
+  writes only the living fields (`current_headspace`, `current_focus`,
+  `current_challenges`, `energy_level`) and only on nights with new
+  memories; every other `identity.context` column is Zach's and is never
+  written by THEA.
 - **Forgetting:** supported and honored. "Forget that" marks the memory
   `superseded` and removes its embedding. The memory browser in the web app
   can delete anything. (Needs a `status` column; see schema additions in
@@ -120,8 +124,10 @@ one-line `summary` for `thea.conversations` and a list of operations:
 
 Operations naming an unknown memory id, or a table outside the three entity
 tables, are dropped and logged. If the model is unreachable, the conversation
-stays open and the next sweep retries. With `privacy_mode` on, conversations
-close without writing memories. ("Forget that" said mid-conversation is
+stays open and the next sweep retries, at most three times. If privacy mode was
+on for any turn, the conversation is marked `private` (in the same transaction
+as the message) and closes without writing memories, even if privacy mode is off
+by then. ("Forget that" said mid-conversation is
 honored here: the extractor doesn't store what it refers to, and emits
 `forget` for an existing memory it names.) Corrections to the structured
 `identity.*` tables are out of scope for Phase 2; they arrive with tools.

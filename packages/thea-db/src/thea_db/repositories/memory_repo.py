@@ -327,3 +327,14 @@ def near_duplicate_pairs(session: Session, *, threshold: float, limit: int) -> l
     ).all()
     found = {m.id: m for m in by_ids(session, [x for r in rows for x in (r.a_id, r.b_id)])}
     return [Pair(found[r.a_id], found[r.b_id], float(r.similarity)) for r in rows]
+
+
+def created_since(session: Session, since: datetime, *, limit: int) -> list[MemoryRow]:
+    """Active memories written at or after `since`, newest first."""
+    rows = session.execute(
+        _select()
+        .where(_active(), _memories.c.created_at >= since)
+        .order_by(_memories.c.created_at.desc(), _memories.c.id.desc())
+        .limit(limit)
+    ).mappings()
+    return [_row(r) for r in rows]

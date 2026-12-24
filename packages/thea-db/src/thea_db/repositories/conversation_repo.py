@@ -31,6 +31,7 @@ class ConversationRow:
     last_active_at: datetime | None
     ended_at: datetime | None
     summary: str | None
+    private: bool = False  # any turn ran in privacy mode: never distilled into memories
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,7 @@ def _conversation(r: Any) -> ConversationRow:
         last_active_at=r["last_active_at"],
         ended_at=r["ended_at"],
         summary=r["summary"],
+        private=bool(r["private"]),
     )
 
 
@@ -94,6 +96,11 @@ def create_conversation(
 def get_conversation(session: Session, conversation_id: int) -> ConversationRow | None:
     r = session.execute(select(_conversations).where(_conversations.c.id == conversation_id)).mappings().first()
     return None if r is None else _conversation(r)
+
+
+def mark_private(session: Session, conversation_id: int) -> None:
+    """Permanent: once any turn ran in privacy mode, nothing from this conversation becomes a memory."""
+    session.execute(update(_conversations).where(_conversations.c.id == conversation_id).values(private=True))
 
 
 def append_message(

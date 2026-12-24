@@ -181,3 +181,12 @@ def test_idle_conversations_lists_open_ones_quiet_past_the_window(db_session: Se
 
     now = T0 + timedelta(hours=4)
     assert conversation_repo.idle_conversations(db_session, now=now, idle=IDLE) == [quiet.id]
+
+
+def test_a_conversation_marked_private_stays_private(db_session: Session) -> None:
+    now = datetime(2026, 12, 24, 12, tzinfo=UTC)
+    convo = conversation_repo.create_conversation(db_session, channel="web", started_at=now)
+    assert convo.private is False
+    conversation_repo.mark_private(db_session, convo.id)
+    found = conversation_repo.get_conversation(db_session, convo.id)
+    assert found is not None and found.private is True

@@ -114,10 +114,6 @@ class TurnRunner:
         now = self._clock()
         prepared = await asyncio.to_thread(self._prepare, text, channel, session_id, room, now)
         sid = prepared.session_id
-        if prepared.config is not None and prepared.config.privacy_mode:
-            # Before anything else can happen to this turn. Durable version: a `private` column on
-            # thea.conversations, set in _prepare's transaction (needs a workbook row).
-            await self._store.mark_private(sid)
         yield TurnStarted(sid)
 
         history, recalled = await asyncio.gather(self._history(sid), self._recall(text, now))
@@ -197,7 +193,11 @@ class TurnRunner:
             conversation_repo.append_message(
                 session, convo.id, role="user", content=text, channel=channel.value, created_at=now
             )
-            return _Prepared(convo.id, config_repo.get_config(session), load_layers(session))
+            config = config_repo.get_config(session)
+            if config is not None and config.privacy_mode:
+                # Same transaction as the message: a private turn can never exist unmarked.
+                conversation_repo.mark_private(session, convo.id)
+            return _Prepared(convo.id, config, load_layers(session))
 
     async def _recall(self, text: str, now: datetime) -> list[Recalled]:
         """Memories for this turn. Recall is an enhancement: any failure means none, never no reply."""

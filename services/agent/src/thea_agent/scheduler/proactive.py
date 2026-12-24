@@ -1,7 +1,7 @@
 """APScheduler for background work. Phase 2: memory jobs (docs/memory.md#how-its-built-phase-2).
 
 - every 5 minutes: close conversations idle past the continuity window (extract their memories)
-- 03:30 in the owner's timezone: consolidate memories (backfill vectors, fold near-duplicates)
+- 03:30 in the owner's timezone: daily synthesis (consolidate memories, then refresh the narrative)
 
 Proactive jobs (briefs, nudges) arrive in Phase 6 and must respect do_not_disturb; these don't
 speak, so they don't. Started only by the real app lifespan, never in tests.
@@ -21,7 +21,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 logger = logging.getLogger(__name__)
 
 SWEEP_JOB = "memory-sweep"
-CONSOLIDATION_JOB = "memory-consolidation"
+CONSOLIDATION_JOB = "daily-synthesis"
 SWEEP_EVERY_MINUTES = 5
 CONSOLIDATION_HOUR, CONSOLIDATION_MINUTE = 3, 30
 
@@ -30,7 +30,7 @@ class Sweeper(Protocol):
     async def sweep(self, *, now: datetime) -> list[Any]: ...
 
 
-class Consolidates(Protocol):
+class Nightly(Protocol):
     async def run(self, *, now: datetime) -> Any: ...
 
 
@@ -44,7 +44,7 @@ def _guarded(name: str, work: Callable[[], Awaitable[Any]]) -> Callable[[], Awai
     return job
 
 
-def build_scheduler(*, closer: Sweeper, consolidator: Consolidates, timezone: str | None) -> AsyncIOScheduler:
+def build_scheduler(*, closer: Sweeper, nightly: Nightly, timezone: str | None) -> AsyncIOScheduler:
     scheduler = AsyncIOScheduler(timezone=UTC)
     scheduler.add_job(
         _guarded(SWEEP_JOB, lambda: closer.sweep(now=datetime.now(UTC))),
@@ -55,7 +55,7 @@ def build_scheduler(*, closer: Sweeper, consolidator: Consolidates, timezone: st
         coalesce=True,
     )
     scheduler.add_job(
-        _guarded(CONSOLIDATION_JOB, lambda: consolidator.run(now=datetime.now(UTC))),
+        _guarded(CONSOLIDATION_JOB, lambda: nightly.run(now=datetime.now(UTC))),
         CronTrigger(hour=CONSOLIDATION_HOUR, minute=CONSOLIDATION_MINUTE, timezone=timezone or UTC),
         id=CONSOLIDATION_JOB,
         name=CONSOLIDATION_JOB,
