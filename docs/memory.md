@@ -180,7 +180,9 @@ Information flowing in from GitHub, calendar, social and the phone isn't
   from events they created themselves (no other guests, no recurring events,
   none made from email), and pull request titles only from their own
   repositories when nobody else has renamed them. Days when `privacy_mode` was
-  on are skipped for good.
+  seen on are skipped. That is checked every 15 minutes and kept in Redis, so
+  a shorter spell, or losing Redis before the day is processed, can miss one;
+  the plan has the lasting fix.
 - She doesn't have to be asked to know these things, since they're already in
   her context when relevant.
 

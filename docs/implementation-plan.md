@@ -491,6 +491,9 @@ then room mics.
 ### Tasks
 - [ ] Speaker enrollment and `input/diarization.py`; guest handling and
   `privacy_mode`.
+- [ ] Whatever switches `privacy_mode` also records when it was on, in Postgres in
+  the same transaction (workbook table); `memory/events.py` then skips any day
+  that overlaps, instead of relying on 15-minute checks kept in Redis.
 - [ ] `input/relevance_filter.py`: the addressee cascade (conversation window,
   acoustic cues, contextual cues, semantic classifier); thresholds and
   feedback ("I wasn't talking to you") stored as preferences
