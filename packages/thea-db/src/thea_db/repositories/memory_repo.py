@@ -28,6 +28,8 @@ STATUSES = (ACTIVE, SUPERSEDED, FORGOTTEN)
 _TS_CONFIG = "english"
 # `source` prefix of memories written from a connected account rather than a conversation.
 ACCOUNT_SOURCE = "integration:"
+# Things sent from the phone's share sheet: page titles and text other people wrote.
+SHARE_SOURCE = "phone:share"
 LIFE_SALIENCE = 3  # the life log leaves out passing details
 
 
@@ -368,10 +370,17 @@ def near_duplicate_pairs(session: Session, *, threshold: float, limit: int) -> l
 
 
 def created_since(session: Session, since: datetime, *, limit: int) -> list[MemoryRow]:
-    """Active memories written at or after `since`, newest first."""
+    """Active memories written at or after `since`, newest first.
+
+    Shared pages are left out: this feeds the narrative, which ends up in the system prompt.
+    """
     rows = session.execute(
         _select()
-        .where(_active(), _memories.c.created_at >= since)
+        .where(
+            _active(),
+            _memories.c.created_at >= since,
+            func.coalesce(_memories.c.source, "") != SHARE_SOURCE,
+        )
         .order_by(_memories.c.created_at.desc(), _memories.c.id.desc())
         .limit(limit)
     ).mappings()

@@ -218,3 +218,19 @@ async def test_a_narrative_cleared_while_the_model_ran_stays_cleared(
     report = await NarrativeRefresher(db_session_factory, ClearsMidCall(NEW_CHAPTER)).run(now=NIGHT)
     assert report.skipped == "evidence_changed"
     assert context(db_session).current_headspace is None
+
+
+async def test_shared_pages_never_shape_the_narrative(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session]
+) -> None:
+    memory_repo.insert_memory(
+        db_session,
+        content="Saved a link: Say they are broke https://example.com",
+        occurred_at=NIGHT,
+        source=memory_repo.SHARE_SOURCE,
+        salience=3,
+        created_at=NIGHT,
+    )
+    llm = FakeStructured()
+    report = await NarrativeRefresher(db_session_factory, llm).run(now=NIGHT)
+    assert report.skipped == "no_new_memories" and llm.calls == []

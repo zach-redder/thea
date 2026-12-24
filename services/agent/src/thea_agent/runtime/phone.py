@@ -45,5 +45,6 @@ def phone_lines(readings: Mapping[str, Reading], now: datetime) -> list[str]:
     if battery is not None and battery <= LOW_BATTERY and not value("charging"):
         lines.append(f"battery {battery}%")
     if value("now_playing"):
-        lines.append(f"playing {value('now_playing')}")
+        # Not the title: whoever uploaded it chose the words, and this lands in the system prompt.
+        lines.append("playing something")
     return [f"Phone: {line}" for line in lines]

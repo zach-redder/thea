@@ -188,7 +188,10 @@ class TurnRunner:
             room=room,
             awareness=(*await self._phone_news(config, now), *await self._news(prepared.groups)),
         )
-        notes = [MemoryNote(r.memory.occurred_at, r.memory.content) for r in recalled]
+        notes = [
+            MemoryNote(r.memory.occurred_at, r.memory.content, outside=r.memory.source == memory_repo.SHARE_SOURCE)
+            for r in recalled
+        ]
         offered = await self._offered_tools(sid, prepared.groups)
         request = context_builder.build_request(
             prepared.layers,

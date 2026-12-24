@@ -49,12 +49,12 @@ class PhoneContext(Message):
 
     kind: Literal["phone_context"] = "phone_context"
     source: Literal[TriggerSource.PHONE] = TriggerSource.PHONE
-    place: str | None = None  # "home", "gym", "work", or None when between places
+    place: str | None = Field(default=None, max_length=80)  # "home", "gym", "work", or None when between places
     movement: Literal["arriving", "leaving", "stationary", "walking", "driving"] | None = None
     battery_percent: int | None = Field(default=None, ge=0, le=100)
     charging: bool | None = None
-    focus_mode: str | None = None  # "sleep", "work", "do_not_disturb", ...
-    now_playing: str | None = None
+    focus_mode: str | None = Field(default=None, max_length=80)  # "sleep", "work", "do_not_disturb", ...
+    now_playing: str | None = Field(default=None, max_length=200)
 
 
 Trigger = Annotated[VoiceUtterance | VisionEvent | PhoneContext, Field(discriminator="kind")]

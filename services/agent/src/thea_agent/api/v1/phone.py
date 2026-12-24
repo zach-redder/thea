@@ -13,11 +13,10 @@ from thea_agent.memory.operations import MemoryOp
 from thea_agent.stats.habits import utc_now
 from thea_contracts import PhoneContext
 from thea_db.db import transaction
-from thea_db.repositories import config_repo
+from thea_db.repositories import config_repo, memory_repo
 
 router = APIRouter(prefix="/phone", tags=["phone"])
 
-SHARE_SOURCE = "phone:share"
 MAX_TITLE_CHARS = 80  # with the longest content, still fits in one memory
 
 
@@ -60,7 +59,7 @@ async def share(request: ShareRequest, services: Services) -> ShareResponse:
             config = config_repo.get_config(session)
             if config is not None and config.privacy_mode:  # switched on in the meantime
                 return False
-            services.writer.apply(session, [op], vectors, source=SHARE_SOURCE, occurred_at=now, now=now)
+            services.writer.apply(session, [op], vectors, source=memory_repo.SHARE_SOURCE, occurred_at=now, now=now)
             return True
 
     if not await asyncio.to_thread(store):

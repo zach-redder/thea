@@ -183,6 +183,9 @@ Information flowing in from GitHub, calendar, social and the phone isn't
   seen on are skipped. That is checked every 15 minutes and kept in Redis, so
   a shorter spell, or losing Redis before the day is processed, can miss one;
   the plan has the lasting fix.
+- Things shared from the phone (`source='phone:share'`) are other people's words.
+  When recalled they sit in their own `<saved>` block, apart from her notes, and
+  the nightly narrative never reads them.
 - She doesn't have to be asked to know these things, since they're already in
   her context when relevant.
 

@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from redis.asyncio import Redis as AsyncRedis
 from sqlalchemy import insert, update
 from sqlalchemy.orm import Session, sessionmaker
@@ -49,7 +50,10 @@ async def test_null_clears_and_old_news_goes_quiet(redis_url: str, redis_client:
     await push(store, 1, place=None)
     assert phone_lines(await store.read(), NOW) == []  # charging, between places, and the rest is stale
     await push(store, 3, place="home", movement="leaving", now_playing="A <b>song</b>")
-    assert phone_lines(await store.read(), NOW) == ["Phone: just left home", "Phone: playing A <b>song</b>"]
+    assert phone_lines(await store.read(), NOW) == [
+        "Phone: just left home",
+        "Phone: playing something",
+    ]  # never the title: whoever uploads it picks the words
 
 
 async def test_clear_forgets_everything(redis_url: str, redis_client: Any) -> None:
@@ -83,3 +87,9 @@ async def test_she_sees_it_fenced_and_not_in_privacy_mode(
     assert "<accounts>\n- Phone: at gym (since 5 min ago)\n</accounts>" in await ask()
     db_session.execute(update(Config).values(privacy_mode=True))
     assert "gym" not in await ask()
+
+
+def test_free_text_from_the_phone_is_short() -> None:
+    for field in ("place", "focus_mode", "now_playing"):
+        with pytest.raises(ValidationError):
+            PhoneContext.model_validate({field: "x" * 201})
