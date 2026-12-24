@@ -83,7 +83,25 @@ Anything that automates posting or engagement should be low-volume and
 human-confirmed, both to respect platform rules and because it's *his*
 reputation.
 
-### Devices and surfaces
+### Proposed additions (2026-12-24, for Zach to confirm)
+
+Picked from the accounts Zach already connects to Claude and the tool rows in
+the workbook. Ordered by how much they'd change her usefulness.
+
+| Integration | Gives her | Path | Auth | Default access |
+|---|---|---|---|---|
+| **Web search + page reading** | Current facts, news, prices, scores, "look this up" | native (search API) | API key | Read |
+| **Google Drive / Docs / Sheets** | Find and read his files; draft docs | MCP / native | OAuth (same Google app) | Read; create/edit with confirm |
+| **Microsoft 365** (Outlook mail + calendar, OneDrive) | Second inbox/calendar if he uses one | native (Graph) | OAuth | Read; send = ask first |
+| **Claude Code dispatch** | "Have Claude fix the failing test in THEA": start a coding session, report back | native (CLI on the desktop bridge) | local | Starting a run = ask first |
+| **Vercel** | Deploy status, failed builds, runtime errors | native (REST) | token | Read; redeploy/rollback = ask first |
+| **Supabase / Render** | Project health, logs for his other apps | native (REST) | token | Read |
+| **Package tracking + Amazon orders** | "When's my package coming?" | email parsing (Gmail) + carrier APIs | via Gmail | Read |
+| **Google Maps directions** | Travel time, "leave by" nudges with the calendar | native | API key | Read |
+| **Contacts** (Google People) | Who "Sam" is when he says "text Sam" | native | OAuth (same Google app) | Read |
+| **Discord** | Mentions and DMs summary | native bot | bot token | Read; send = ask first |
+| **Steam / game activity** | What he's playing, friends online | native | API key | Read |
+
 
 | Integration | Gives her | Path |
 |---|---|---|
