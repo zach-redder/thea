@@ -186,3 +186,19 @@ async def test_destructive_operations_are_capped_per_conversation(db_session_fac
         report = writer.apply(session, ops, {}, source=SOURCE, occurred_at=T0, now=T0, allowed_ids=set(first.inserted))
     assert len(report.forgotten) == MAX_CHANGES
     assert len(report.dropped) == 3
+
+
+@pytest.mark.parametrize("embedded", [True, False])
+async def test_shared_text_never_merges_with_her_own_notes(
+    db_session_factory: sessionmaker[Session], fake_embedder: Any, embedded: bool
+) -> None:
+    writer = MemoryWriter(fake_embedder() if embedded else None)
+    op = remember("Saved a link: the billing guide")
+    vectors = await writer.embed([op])
+    # Twice each way round: the same words from the same side are still one memory.
+    for source in (memory_repo.SHARE_SOURCE, SOURCE, memory_repo.SHARE_SOURCE, SOURCE):
+        with transaction(db_session_factory) as session:
+            writer.apply(session, [op], vectors, source=source, occurred_at=T0, now=T0)
+    assert sorted(str(m.source) for m in active(db_session_factory)) == [SOURCE, memory_repo.SHARE_SOURCE]
+    with transaction(db_session_factory) as session:
+        assert memory_repo.near_duplicate_pairs(session, threshold=0.9, limit=10) == []

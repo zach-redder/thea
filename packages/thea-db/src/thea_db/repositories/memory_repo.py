@@ -91,6 +91,14 @@ def _active() -> Any:
     return _memories.c.status == ACTIVE
 
 
+def _shared(shared: bool | None) -> Any:
+    """Only shared text (True), everything but (False), or both (None)."""
+    if shared is None:
+        return true()
+    source = func.coalesce(_memories.c.source, "")
+    return source == SHARE_SOURCE if shared else source != SHARE_SOURCE
+
+
 def _check_embedding(embedding: Sequence[float]) -> None:
     if len(embedding) != EMBEDDING_DIM:
         raise ValueError(f"embedding must have {EMBEDDING_DIM} dimensions, got {len(embedding)}")
@@ -146,21 +154,21 @@ def by_ids(session: Session, ids: Sequence[int], *, lock: bool = False) -> list[
     return [_row(r) for r in rows]
 
 
-def nearest(session: Session, embedding: Sequence[float], *, limit: int) -> list[Scored]:
+def nearest(session: Session, embedding: Sequence[float], *, limit: int, shared: bool | None = None) -> list[Scored]:
     """Active, embedded memories by cosine similarity to `embedding`, best first."""
     _check_embedding(embedding)
     distance = _memories.c.embedding.cosine_distance(list(embedding))
     rows = session.execute(
         _select()
         .add_columns((1 - distance).label("score"))
-        .where(_active(), _memories.c.embedding.is_not(None))
+        .where(_active(), _memories.c.embedding.is_not(None), _shared(shared))
         .order_by(distance, _memories.c.id)
         .limit(limit)
     ).mappings()
     return [Scored(_row(r), float(r["score"])) for r in rows]
 
 
-def keyword(session: Session, query: str, *, limit: int) -> list[Scored]:
+def keyword(session: Session, query: str, *, limit: int, shared: bool | None = None) -> list[Scored]:
     """Active memories matching any meaningful word of `query` (full-text, stemmed), best first."""
     # OR the query's lexemes: recall wants "maya" OR "fly", not a phrase match.
     lexemes = session.execute(
@@ -176,7 +184,7 @@ def keyword(session: Session, query: str, *, limit: int) -> list[Scored]:
     rows = session.execute(
         _select()
         .add_columns(rank.label("score"))
-        .where(_active(), document.op("@@")(tsquery))
+        .where(_active(), document.op("@@")(tsquery), _shared(shared))
         .order_by(rank.desc(), _memories.c.id)
         .limit(limit)
     ).mappings()
@@ -187,12 +195,12 @@ def _normalized(column: Any) -> Any:
     return func.btrim(func.regexp_replace(func.lower(column), "[^a-z0-9]+", " ", "g"))
 
 
-def find_same_text(session: Session, content: str) -> MemoryRow | None:
+def find_same_text(session: Session, content: str, *, shared: bool | None = None) -> MemoryRow | None:
     """An active memory with the same words, ignoring case, spacing and punctuation."""
     r = (
         session.execute(
             _select()
-            .where(_active(), _normalized(_memories.c.content) == _normalized(literal(content, Text)))
+            .where(_active(), _normalized(_memories.c.content) == _normalized(literal(content, Text)), _shared(shared))
             .order_by(_memories.c.id)
             .limit(1)
         )
@@ -347,6 +355,7 @@ def near_duplicate_pairs(session: Session, *, threshold: float, limit: int) -> l
     """Pairs of active memories at or above `threshold` cosine similarity, most similar first.
 
     Account events are left out: two days' events can read almost the same and still both have happened.
+    So is shared text, which must not pass for one of her own notes.
     """
     a = _memories.alias("a")
     b = _memories.alias("b")
@@ -360,6 +369,7 @@ def near_duplicate_pairs(session: Session, *, threshold: float, limit: int) -> l
             a.c.embedding.is_not(None),
             b.c.embedding.is_not(None),
             *(func.coalesce(m.c.source, "").not_like(f"{ACCOUNT_SOURCE}%") for m in (a, b)),
+            *(func.coalesce(m.c.source, "") != SHARE_SOURCE for m in (a, b)),
             a.c.embedding.cosine_distance(b.c.embedding) <= 1 - threshold,
         )
         .order_by(similarity.desc(), a.c.id, b.c.id)
@@ -379,7 +389,7 @@ def created_since(session: Session, since: datetime, *, limit: int) -> list[Memo
         .where(
             _active(),
             _memories.c.created_at >= since,
-            func.coalesce(_memories.c.source, "") != SHARE_SOURCE,
+            _shared(False),
         )
         .order_by(_memories.c.created_at.desc(), _memories.c.id.desc())
         .limit(limit)

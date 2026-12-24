@@ -99,20 +99,22 @@ class Retriever:
             logger.warning("query embedding unavailable (%s); recalling by keyword", err)
         return None
 
-    def _lexical(self, text: str, *, with_entities: bool) -> tuple[list[memory_repo.Scored], list[MemoryRow], set[int]]:
+    def _lexical(
+        self, text: str, *, with_entities: bool, shared: bool | None = None
+    ) -> tuple[list[memory_repo.Scored], list[MemoryRow], set[int]]:
         with transaction(self._factory) as session:
-            keyword = memory_repo.keyword(session, text, limit=CANDIDATE_POOL)
+            keyword = memory_repo.keyword(session, text, limit=CANDIDATE_POOL, shared=shared)
             if not with_entities:
                 return keyword, [], set()
             refs = _named(text, entity_repo.directory(session))
             linked = memory_repo.linked(session, refs, limit=CANDIDATE_POOL)
             return keyword, linked, {m.id for m in linked}
 
-    def _semantic(self, vector: list[float] | None) -> list[memory_repo.Scored]:
+    def _semantic(self, vector: list[float] | None, *, shared: bool | None = None) -> list[memory_repo.Scored]:
         if vector is None:
             return []
         with transaction(self._factory) as session:
-            return memory_repo.nearest(session, vector, limit=CANDIDATE_POOL)
+            return memory_repo.nearest(session, vector, limit=CANDIDATE_POOL, shared=shared)
 
     async def recall(self, text: str, *, now: datetime, limit: int = RECALL_LIMIT) -> list[Recalled]:
         """Best memories for this message, best first. Empty for small talk."""
@@ -148,12 +150,15 @@ class Retriever:
         return scored[:limit]
 
     async def candidates(self, text: str, *, limit: int) -> list[MemoryRow]:
-        """Existing memories related to `text` (a transcript), for the extraction pass to update or forget."""
+        """Existing memories related to `text` (a transcript), for the extraction pass to update or forget.
+
+        Shared text is left out: rewritten here, other people's words would come back as her own note.
+        """
         vector, (keyword, _, _) = await asyncio.gather(
             self._query_vector(text, CANDIDATE_BUDGET_S),
-            asyncio.to_thread(self._lexical, text, with_entities=False),
+            asyncio.to_thread(self._lexical, text, with_entities=False, shared=False),
         )
-        semantic = await asyncio.to_thread(self._semantic, vector)
+        semantic = await asyncio.to_thread(self._semantic, vector, shared=False)
         best: dict[int, tuple[float, MemoryRow]] = {}
         for hit in [*semantic, *keyword]:
             if hit.memory.id not in best or hit.score > best[hit.memory.id][0]:

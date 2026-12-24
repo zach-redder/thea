@@ -13,6 +13,7 @@ from thea_agent.memory.retrieval import Retriever
 from thea_agent.memory.writer import MemoryWriter
 from thea_db.db import transaction
 from thea_db.models.identity import Relationships
+from thea_db.repositories import memory_repo
 
 pytestmark = pytest.mark.integration
 
@@ -113,3 +114,20 @@ async def test_candidates_for_extraction_ignore_the_small_talk_rule(
     [row] = await seed(db_session_factory, embedder, [("Zach says thanks to everyone.", NOW)])
     found = await Retriever(db_session_factory, embedder).candidates("thanks", limit=10)
     assert [m.id for m in found] == [row]
+
+
+async def test_shared_text_is_recalled_but_never_offered_for_rewriting(
+    db_session_factory: sessionmaker[Session], fake_embedder: Any
+) -> None:
+    embedder = fake_embedder()
+    [own] = await seed(db_session_factory, embedder, [("Zach moved the billing launch to Friday.", NOW)])
+    writer = MemoryWriter(embedder)
+    op = MemoryOp(op="remember", content="Saved a link: billing launch checklist")
+    vectors = await writer.embed([op])
+    with transaction(db_session_factory) as session:
+        [shared] = writer.apply(
+            session, [op], vectors, source=memory_repo.SHARE_SOURCE, occurred_at=NOW, now=NOW
+        ).inserted
+    retriever = Retriever(db_session_factory, embedder)
+    assert shared in [r.memory.id for r in await retriever.recall("billing launch", now=NOW)]
+    assert [m.id for m in await retriever.candidates("billing launch", limit=10)] == [own]

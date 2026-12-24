@@ -185,7 +185,8 @@ Information flowing in from GitHub, calendar, social and the phone isn't
   the plan has the lasting fix.
 - Things shared from the phone (`source='phone:share'`) are other people's words.
   When recalled they sit in their own `<saved>` block, apart from her notes, and
-  the nightly narrative never reads them.
+  the nightly narrative never reads them. They never merge with her notes or get
+  rewritten after a conversation, so to delete one, use the Memory page.
 - She doesn't have to be asked to know these things, since they're already in
   her context when relevant.
 

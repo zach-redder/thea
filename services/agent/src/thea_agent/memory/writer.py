@@ -219,13 +219,14 @@ class MemoryWriter:
             return "remember needs content"
         when, salience, vector = _when(op, occurred_at), _clamp(op.salience), embeddings.get(content)
 
+        shared = source == memory_repo.SHARE_SOURCE  # other people's words never merge with her own notes
         duplicate = None
         if vector is not None:
-            hits = memory_repo.nearest(session, vector, limit=1)
+            hits = memory_repo.nearest(session, vector, limit=1, shared=shared)
             if hits and hits[0].score >= DEDUPE_SIMILARITY:
                 duplicate = hits[0].memory
         if duplicate is None:
-            duplicate = memory_repo.find_same_text(session, content)
+            duplicate = memory_repo.find_same_text(session, content, shared=shared)
         if duplicate is not None:
             memory_repo.merge_into(session, duplicate.id, salience=salience, occurred_at=when)
             if duplicate.id not in report.inserted:
