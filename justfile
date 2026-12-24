@@ -19,7 +19,19 @@ agent:
 web:
     corepack pnpm --filter web dev
 
-# Start Postgres + Redis and apply migrations in Docker
+# Native Postgres (127.0.0.1:5433) + Garnet/Redis (6379), migrations applied. No Docker. (ADR 0011)
+services-up:
+    powershell -NoProfile -ExecutionPolicy Bypass -File infra/local/dev-services.ps1 start
+
+# Stop the native Postgres and Garnet
+services-down:
+    powershell -NoProfile -ExecutionPolicy Bypass -File infra/local/dev-services.ps1 stop
+
+# Native services: status | migrate | psql | reset (reset DELETES local data)
+services action="status":
+    powershell -NoProfile -ExecutionPolicy Bypass -File infra/local/dev-services.ps1 {{action}}
+
+# Start Postgres + Redis and apply migrations in Docker (home server / machines with Docker)
 db:
     docker compose up -d postgres redis migrate
 

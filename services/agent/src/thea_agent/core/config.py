@@ -27,7 +27,8 @@ class Settings(BaseSettings):
     # Origins allowed to call the API from a browser (the web app, the Tauri webview).
     cors_origins: list[str] = ["http://localhost:3000", "tauri://localhost", "http://tauri.localhost"]
 
-    database_url: str = "postgresql://thea:thea@localhost:5432/thea"
+    # 5433 = native dev Postgres (ADR 0011); Docker deployments override via DATABASE_URL.
+    database_url: str = "postgresql://thea:thea@localhost:5433/thea"
     redis_url: str = "redis://localhost:6379/0"
 
     anthropic_api_key: SecretStr | None = None

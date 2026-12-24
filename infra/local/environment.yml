@@ -1,0 +1,10 @@
+# Native (no Docker) Postgres + pgvector for local development and tests.
+# Same major versions as docker-compose.yml (pg16 + pgvector). Installed with
+# micromamba into %LOCALAPPDATA%\thea\pgenv by infra/local/dev-services.ps1.
+# See docs/decisions/0011-native-dev-services.md.
+name: thea-pg
+channels:
+  - conda-forge
+dependencies:
+  - postgresql=16
+  - pgvector=0.8

@@ -16,3 +16,4 @@ next number, and never rewrite an accepted ADR; supersede it with a new one.
 | [0008](0008-env-for-secrets-only.md) | `.env` holds secrets only; behavior lives in `thea.config` |
 | [0009](0009-integration-credentials.md) | OAuth tokens live in an encrypted DB store, not `.env` |
 | [0010](0010-model-routing-and-latency.md) | Tiered model routing for fast, smart responses |
+| [0011](0011-native-dev-services.md) | Native Postgres + Garnet for local dev; Docker stays for the server |

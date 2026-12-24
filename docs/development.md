@@ -7,7 +7,9 @@
 | [uv](https://docs.astral.sh/uv/) | Python 3.12 + every Python dependency | `winget install astral-sh.uv` |
 | Node.js 22+ (with corepack) | Web app; pnpm comes via corepack | `winget install OpenJS.NodeJS.LTS` |
 | [just](https://just.systems) | Task runner (optional; every recipe is a plain command) | `winget install Casey.Just` |
-| Docker Desktop | Postgres, Redis, full stack | `winget install Docker.DockerDesktop` |
+| [micromamba](https://mamba.readthedocs.io) | Native Postgres 16 + pgvector (no Docker) | `winget install Mamba.Micromamba` |
+| .NET SDK 8+ | Garnet, the native Redis-compatible server | `winget install Microsoft.DotNet.SDK.8` |
+| Docker (optional) | Full stack in containers; the home-server deploy path | `winget install Docker.DockerDesktop` |
 | Rust + Tauri prerequisites | Only for `apps/desktop` | [tauri.app/start/prerequisites](https://tauri.app/start/prerequisites/) |
 
 uv downloads Python 3.12 automatically (pinned in `.python-version`), and
@@ -18,13 +20,20 @@ corepack fetches the pnpm version pinned in `package.json`.
 ```bash
 cp .env.example .env          # set THEA_API_TOKEN at minimum
 just setup                    # uv sync + pnpm install
-just db                       # Postgres + Redis in Docker, migrations applied
+just services-up              # native Postgres :5433 + Garnet :6379, migrations applied
 just agent                    # API on http://localhost:8000 (docs at /docs)
 just web                      # UI on http://localhost:3000
 ```
 
-Or run everything in Docker: `just up` (add `--profile perception` for voice
-and vision).
+`just services-up` needs no Docker, WSL or admin rights. It installs
+Postgres 16 + pgvector (conda-forge, via micromamba) and Garnet on first run
+and keeps everything under `%LOCALAPPDATA%\thea`. See
+[ADR 0011](decisions/0011-native-dev-services.md). Also: `just services-down`,
+`just services status|migrate|psql|reset`.
+
+On a machine where Docker works, `just db` starts the same services in
+containers (Postgres on 5432; change `DATABASE_URL`), and `just up` runs the
+whole stack (add `--profile perception` for voice and vision).
 
 ## Everyday commands
 

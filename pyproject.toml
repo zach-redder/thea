@@ -53,5 +53,10 @@ ignore_errors = true
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["services", "packages"]
-addopts = "--import-mode=importlib -p no:anyio"
+# Live tests hit paid APIs; opt in with `pytest -m live` (a later -m overrides this one).
+addopts = "--import-mode=importlib -p no:anyio -m 'not live'"
+markers = [
+  "integration: needs the real Postgres + Redis (just services-up; CI service containers)",
+  "live: calls real external APIs (Anthropic, Voyage); opt-in with -m live, needs keys in .env",
+]
 asyncio_default_fixture_loop_scope = "function"

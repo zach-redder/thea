@@ -159,6 +159,17 @@ brief; she mentions something from his profile naturally; history persists.
 **Notes / risks:** Prompt-cache breakage is the silent cost bug. Keep the
 prefix test. Don't add retrieval yet; it's Phase 2.
 
+- *2026-12-23:* Docker can't run on the dev PC (WSL2 won't install), so local
+  Postgres/Redis are native processes: `just services-up` (Postgres 16 +
+  pgvector on **5433**, Garnet on 6379). See
+  [ADR 0011](decisions/0011-native-dev-services.md). This changes the "Prereqs"
+  line above: `just services-up` replaces `just db`.
+- *2026-12-23:* Test infrastructure is done: root `conftest.py` provides
+  `pg_url`, `db_engine`, `db_session` (rolled back per test) and
+  `redis_client` (flushed per test) against a throwaway `thea_test` database.
+  Mark such tests `integration`. `live` tests are opt-in (`pytest -m live`).
+  CI runs the same tests against service containers. Testcontainers isn't used.
+
 ---
 
 ## Phase 2: She remembers
