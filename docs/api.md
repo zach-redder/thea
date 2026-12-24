@@ -4,9 +4,10 @@ The agent (`services/agent`, port 8000) is the single API every client uses:
 the web app, the phone, the desktop app, and the other THEA services. FastAPI
 serves interactive docs at **`http://<host>:8000/docs`**.
 
-> **Status:** `/health` works. Every `/api/v1/*` route exists with its final
-> request schema and auth, but returns `501 Not Implemented` until the agent
-> runtime is built. The WebSocket authenticates, then reports "not implemented".
+> **Status:** health (with real Postgres/Redis probes), chat, streaming chat,
+> sessions and the WebSocket chat work (Phase 1). Every other `/api/v1/*` route
+> exists with its final request schema and auth, and returns `501` until its
+> phase is built.
 
 ## Conventions
 
@@ -49,9 +50,22 @@ See [security.md](security.md).
 
 | Method | Path | Body / query | Purpose |
 |---|---|---|---|
-| POST | `/api/v1/chat` | `{message, session_id?, channel?, speak?}` | Send a message and get the full reply: `{session_id, reply, created_at}` |
+| POST | `/api/v1/chat` | `{message, session_id?, channel?, room?, speak?}` | Send a message and get the full reply: `{session_id, reply, created_at, degraded}` |
 | POST | `/api/v1/chat/stream` | same | Same, but the reply streams back as Server-Sent Events |
-| WS | `/api/v1/ws` | first message `{"type":"auth","token":"..."}` | Live channel: streamed replies, push-to-talk audio, approvals, proactive pushes |
+| WS | `/api/v1/ws` | first message `{"type":"auth","token":"..."}` | Live channel: streamed replies now; push-to-talk audio, approvals, proactive pushes later |
+
+- `session_id` is an integer. Leave it out to continue the current
+  conversation: the most recent one active within the last 2 hours, from any
+  device. That's how a conversation moves from the web app to the phone.
+- `degraded: true` means `reply` is THEA's plain fallback (the model was
+  unreachable or declined), not a real answer. It's still safe to show.
+- **Streamed turns** (SSE `event: <type>` + `data: <json>`, and WebSocket
+  frames with the same JSON): `session {session_id}`, then `delta {text}`
+  repeated, then `done {session_id, reply, created_at}` or
+  `error {session_id?, reply?, detail}`. On `error`, show `reply` when present.
+- **WebSocket:** after auth the server sends `{"type":"ready"}`. Send
+  `{"type":"chat", message, session_id?, channel?}` frames; turns run one at a
+  time per socket. Unknown frames get an `error` frame and the socket stays open.
 
 `channel` is one of `web`, `phone`, `desktop` and tells THEA how to answer.
 For example, phone replies are shorter. `speak: true` also voices the reply
@@ -62,7 +76,7 @@ through the house speakers.
 | Method | Path | Body / query | Purpose |
 |---|---|---|---|
 | POST | `/api/v1/sessions/list` | `{search?, offset, limit}` | Recent conversations |
-| GET | `/api/v1/session` | `?id=` | One conversation with its messages and tool calls |
+| GET | `/api/v1/session` | `?id=` (optional) | One conversation with its messages. Without `id`: the current conversation, or 404 if there isn't one (what a reloaded client resumes) |
 | POST | `/api/v1/memories/list` | `{search?, offset, limit}` | Browse `thea.memories` (semantic search when `search` is set) |
 | GET | `/api/v1/integrations` | — | `thea.integrations` connection status |
 

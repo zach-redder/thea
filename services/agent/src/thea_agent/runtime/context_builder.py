@@ -1,11 +1,13 @@
 """Assembles a Claude request in cache order (docs/agent-runtime.md#prompt-caching).
 
-    system[0]  persona -> stable profile -> situational prompts -> channel style   (cache breakpoint)
-    system[1]  live context: local time, place, room                              (changes every turn)
+    system[0]  persona -> stable profile -> situational prompts          (cache breakpoint)
+    system[1]  channel style + live context: local time, place, room    (changes per device / turn)
     messages   the conversation, strictly alternating, ending with the new user message
 
 system[0] must be byte-identical for the same inputs: no timestamps, no unordered
-collections, nothing re-serialized. The snapshot test in tests/test_context_builder.py
+collections, nothing re-serialized, and nothing per-device. A conversation moves between
+web, phone and voice, so the channel style sits after the breakpoint (docs/persona.md: "the
+system prompt is identical across channels"). The snapshot test in tests/test_context_builder.py
 guards it, because a broken prefix fails silently as a bigger bill.
 
 Pure functions only; the database reads live in prompt_loader.
@@ -67,12 +69,11 @@ class ClaudeRequest:
     messages: list[dict[str, str]]
 
 
-def stable_prefix(layers: PromptLayers, channel: ChannelKind) -> str:
+def stable_prefix(layers: PromptLayers) -> str:
     sections = [layers.core.strip()]
     if layers.profile_block.strip():
         sections.append("# What you know about them\n\n" + layers.profile_block.strip())
     sections.extend(s.strip() for s in layers.situational if s.strip())
-    sections.append("# Where you are\n\n" + CHANNEL_STYLES[channel])
     return "\n\n".join(sections)
 
 
@@ -81,7 +82,7 @@ def _local(now: datetime, timezone: str | None) -> datetime:
     return aware.astimezone(ZoneInfo(timezone)) if timezone else aware.astimezone(UTC)
 
 
-def live_context_text(live: LiveContext) -> str:
+def live_context_text(live: LiveContext, channel: ChannelKind) -> str:
     local = _local(live.now, live.timezone)
     hour = local.hour % 12 or 12
     when = f"{local:%A} {local.day} {local:%B %Y}, {hour}:{local:%M} {'AM' if local.hour < 12 else 'PM'}"
@@ -90,7 +91,7 @@ def live_context_text(live: LiveContext) -> str:
         lines.append(f"Their usual location: {live.location}.")
     if live.room:
         lines.append(f"They're in the {live.room}.")
-    return "# Right now\n\n" + "\n".join(lines)
+    return f"# Where you are\n\n{CHANNEL_STYLES[channel]}\n\n# Right now\n\n" + "\n".join(lines)
 
 
 def normalize_turns(turns: list[Turn]) -> list[Turn]:
@@ -123,8 +124,8 @@ def build_request(
     turns = normalize_turns([*history, Turn("user", user_message)])
     return ClaudeRequest(
         system=[
-            {"type": "text", "text": stable_prefix(layers, channel), "cache_control": {"type": "ephemeral"}},
-            {"type": "text", "text": live_context_text(live)},
+            {"type": "text", "text": stable_prefix(layers), "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": live_context_text(live, channel)},
         ],
         messages=[{"role": t.role, "content": t.content} for t in turns],
     )

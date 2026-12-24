@@ -40,12 +40,21 @@ def test_stable_prefix_is_byte_identical_across_turns() -> None:
     assert turn1.system[0]["cache_control"] == {"type": "ephemeral"}
 
 
+def test_switching_device_keeps_the_cached_prefix() -> None:
+    # A conversation moves between web, phone and voice; each switch must still hit the cache.
+    prefixes = {
+        build_request(LAYERS, channel, live(T1), history=[], user_message="hi").system[0]["text"]
+        for channel in ChannelKind
+    }
+    assert len(prefixes) == 1
+
+
 def test_prefix_layers_are_in_cache_order_and_contain_no_time() -> None:
     prefix = build_request(LAYERS, ChannelKind.WEB, live(T1), history=[], user_message="hi").system[0]["text"]
     markers = ("You are THEA.", "name: Sam Example", "Global guidance one.", "Global guidance two.")
     order = [prefix.index(m) for m in markers]
     assert order == sorted(order)
-    assert prefix.index("Global guidance two.") < prefix.index(CHANNEL_STYLES[ChannelKind.WEB])
+    assert CHANNEL_STYLES[ChannelKind.WEB] not in prefix
     assert "2026" not in prefix and "14:05" not in prefix
 
 
@@ -57,9 +66,9 @@ def test_empty_layers_are_left_out_cleanly() -> None:
 
 
 @pytest.mark.parametrize("channel", list(ChannelKind))
-def test_every_channel_has_its_own_style_block(channel: ChannelKind) -> None:
-    prefix = build_request(LAYERS, channel, live(T1), history=[], user_message="hi").system[0]["text"]
-    assert CHANNEL_STYLES[channel] in prefix
+def test_every_channel_has_its_own_style_block_after_the_breakpoint(channel: ChannelKind) -> None:
+    request = build_request(LAYERS, channel, live(T1), history=[], user_message="hi")
+    assert CHANNEL_STYLES[channel] in request.system[1]["text"]
     assert len(set(CHANNEL_STYLES.values())) == len(ChannelKind)
 
 

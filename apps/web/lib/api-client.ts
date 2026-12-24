@@ -4,14 +4,59 @@ import { keysToCamel, keysToSnake } from '@/lib/case-convert'
 
 export type Health = { status: 'ok'; service: string; version: string }
 
+export type Channel = 'web' | 'phone' | 'desktop' | 'voice'
+
 export type ChatRequest = {
   message: string
-  sessionId?: string
-  channel?: 'web' | 'phone' | 'desktop'
+  sessionId?: number
+  channel?: Channel
   speak?: boolean
 }
 
-export type ChatResponse = { sessionId: string; reply: string; createdAt: string }
+export type ChatResponse = {
+  sessionId: number
+  reply: string
+  createdAt: string
+  degraded: boolean
+}
+
+/** One streamed turn: `session`, then `delta`s, then `done` or `error` (same payloads as the WebSocket). */
+export type StreamEvent =
+  | { type: 'session'; sessionId: number }
+  | { type: 'delta'; text: string }
+  | { type: 'done'; sessionId: number; reply: string; createdAt: string }
+  | { type: 'error'; sessionId?: number; reply?: string; detail: string }
+
+export type SessionSummary = {
+  id: number
+  channel: string
+  startedAt: string
+  lastActiveAt: string | null
+  endedAt: string | null
+  messageCount: number
+  preview: string | null
+}
+
+export type SessionList = {
+  items: SessionSummary[]
+  total: number
+  offset: number
+  limit: number
+  hasMore: boolean
+}
+
+export type SessionMessage = {
+  id: number
+  role: 'user' | 'assistant'
+  content: string
+  channel: string | null
+  createdAt: string
+}
+
+export type SessionDetail = Omit<SessionSummary, 'messageCount' | 'preview'> & {
+  summary: string | null
+  messages: SessionMessage[]
+}
 
 export class ApiError extends Error {
   constructor(
@@ -26,32 +71,116 @@ const BASE_URL = process.env.NEXT_PUBLIC_THEA_API_URL ?? 'http://localhost:8000'
 const TOKEN_KEY = 'thea.api_token'
 
 /** The personal API token is pasted once per device (pairing) and kept locally, never baked into the bundle. */
+/** Fired on this tab when the token changes; other tabs get the browser's own `storage` event. */
+export const TOKEN_EVENT = 'thea:token'
+
 export const apiToken = {
+  key: TOKEN_KEY,
   get: () => (typeof window === 'undefined' ? null : window.localStorage.getItem(TOKEN_KEY)),
-  set: (token: string) => window.localStorage.setItem(TOKEN_KEY, token),
+  set: (token: string) => {
+    window.localStorage.setItem(TOKEN_KEY, token.trim())
+    window.dispatchEvent(new Event(TOKEN_EVENT))
+  },
+  clear: () => {
+    window.localStorage.removeItem(TOKEN_KEY)
+    window.dispatchEvent(new Event(TOKEN_EVENT))
+  },
+}
+
+function headers(token: string | null = apiToken.get()): HeadersInit {
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  }
+}
+
+async function errorFrom(response: Response): Promise<ApiError> {
+  const data: unknown = await response.json().catch(() => null)
+  // FastAPI errors look like {"detail": "..."}; show THEA's message, not "Request failed with 501".
+  const detail = (data as { detail?: unknown } | null)?.detail
+  if (response.status === 401)
+    return new ApiError('This device isn’t paired. Add your token in Settings.', 401)
+  return new ApiError(
+    typeof detail === 'string' ? detail : 'Something went wrong talking to THEA.',
+    response.status,
+  )
 }
 
 async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
-  const token = apiToken.get()
   const response = await fetch(`${BASE_URL}${path}`, {
     method,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
+    headers: headers(),
     body: body === undefined ? undefined : JSON.stringify(keysToSnake(body)),
   })
+  if (!response.ok) throw await errorFrom(response)
+  return keysToCamel<T>(await response.json())
+}
 
-  const data: unknown = await response.json().catch(() => null)
-  if (!response.ok) {
-    // FastAPI errors look like {"detail": "..."}; show THEA's message, not "Request failed with 501".
-    const detail = (data as { detail?: unknown } | null)?.detail
-    throw new ApiError(typeof detail === 'string' ? detail : 'Something went wrong talking to THEA.', response.status)
+/** Parses a text/event-stream body into events. EventSource can't POST or send the bearer header. */
+async function* readSse(response: Response): AsyncGenerator<StreamEvent> {
+  const reader = response.body?.getReader()
+  if (!reader) return
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let boundary = buffer.indexOf('\n\n')
+    while (boundary !== -1) {
+      const block = buffer.slice(0, boundary)
+      buffer = buffer.slice(boundary + 2)
+      const data = block
+        .split('\n')
+        .filter((line) => line.startsWith('data: '))
+        .map((line) => line.slice(6))
+        .join('\n')
+      if (data) yield keysToCamel<StreamEvent>(JSON.parse(data))
+      boundary = buffer.indexOf('\n\n')
+    }
   }
-  return keysToCamel<T>(data)
 }
 
 export const theaApi = {
   health: () => request<Health>('GET', '/health'),
-  chat: (body: ChatRequest) => request<ChatResponse>('POST', '/api/v1/chat', { channel: 'web', ...body }),
+  chat: (body: ChatRequest) =>
+    request<ChatResponse>('POST', '/api/v1/chat', { channel: 'web', ...body }),
+
+  async *chatStream(body: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
+    const response = await fetch(`${BASE_URL}/api/v1/chat/stream`, {
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify(keysToSnake({ channel: 'web', ...body })),
+      signal,
+    })
+    if (!response.ok) throw await errorFrom(response)
+    yield* readSse(response)
+  },
+
+  listSessions: (offset = 0, limit = 50) =>
+    request<SessionList>('POST', '/api/v1/sessions/list', { offset, limit }),
+  session: (id: number) =>
+    request<SessionDetail>('GET', `/api/v1/session?id=${encodeURIComponent(id)}`),
+
+  /** The conversation a reloaded client should resume, or null when there isn't one. */
+  async currentSession(): Promise<SessionDetail | null> {
+    try {
+      return await request<SessionDetail>('GET', '/api/v1/session')
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return null
+      throw err
+    }
+  },
+
+  /** Checks a token before saving it, so pairing fails loudly instead of later. */
+  async verifyToken(token: string): Promise<boolean> {
+    const response = await fetch(`${BASE_URL}/api/v1/sessions/list`, {
+      method: 'POST',
+      headers: headers(token.trim()),
+      body: JSON.stringify({ offset: 0, limit: 1 }),
+    })
+    if (response.status === 401) return false
+    if (!response.ok) throw await errorFrom(response)
+    return true
+  },
 }

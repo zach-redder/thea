@@ -32,11 +32,18 @@ def test_api_fails_closed_when_no_token_is_configured() -> None:
 
 
 def test_unbuilt_endpoints_report_501() -> None:
+    response = make_client(TOKEN).post("/api/v1/memories/list", json={}, headers={"Authorization": f"Bearer {TOKEN}"})
+
+    assert response.status_code == 501
+
+
+def test_chat_before_startup_is_503_not_a_crash() -> None:
+    # make_client doesn't run the lifespan, so the runtime isn't built.
     response = make_client(TOKEN).post(
         "/api/v1/chat", json={"message": "hi"}, headers={"Authorization": f"Bearer {TOKEN}"}
     )
 
-    assert response.status_code == 501
+    assert response.status_code == 503
 
 
 def test_websocket_closes_on_a_bad_token() -> None:
@@ -52,7 +59,7 @@ def test_websocket_accepts_a_good_token() -> None:
     with make_client(TOKEN).websocket_connect("/api/v1/ws") as ws:
         ws.send_json({"type": "auth", "token": TOKEN})
 
-        assert ws.receive_json()["type"] == "error"  # authenticated; feature not built yet
+        assert ws.receive_json()["type"] == "error"  # authenticated; runtime not started in this client
 
 
 PLANNED_ROUTES = [

@@ -1,6 +1,6 @@
 """One conversational turn end to end, against real Postgres + Redis with the LLM faked."""
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -11,8 +11,7 @@ from sqlalchemy import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.base import ChannelKind
-from thea_agent.llm.claude_client import Done, LLMUnavailable, StreamEvent, TextDelta, Usage
-from thea_agent.runtime.context_builder import ClaudeRequest
+from thea_agent.llm.claude_client import TextDelta
 from thea_agent.runtime.loop import FALLBACK_REPLY, TurnDone, TurnFailed, TurnRunner, TurnStarted
 from thea_db.models.thea import Config
 from thea_db.repositories import conversation_repo
@@ -21,28 +20,6 @@ from thea_db.session_store import SessionStore
 pytestmark = pytest.mark.integration
 
 NOW = datetime(2026, 12, 23, 18, 0, tzinfo=UTC)
-
-
-class FakeLLM:
-    def __init__(self, replies: list[str] | None = None, fail: bool = False) -> None:
-        self.replies = list(replies or ["Hey."])
-        self.fail = fail
-        self.calls: list[tuple[ClaudeRequest, dict[str, Any]]] = []
-
-    async def stream_reply(self, request: ClaudeRequest, **kwargs: Any) -> AsyncIterator[StreamEvent]:
-        self.calls.append((request, kwargs))
-        if self.fail:
-            raise LLMUnavailable("APIConnectionError")
-        text = self.replies.pop(0) if self.replies else "Okay."
-        for word in text.split(" "):
-            yield TextDelta(word + " ")
-        yield Done(
-            text=text,
-            model=kwargs["model"],
-            stop_reason="end_turn",
-            usage=Usage(input_tokens=10, output_tokens=3, cache_read_tokens=1500, cache_write_tokens=0),
-            latency_ms=420,
-        )
 
 
 class Clock:
@@ -74,7 +51,7 @@ def clock() -> Iterator[Clock]:
     yield Clock()
 
 
-def runner(factory: sessionmaker[Session], store: SessionStore, llm: FakeLLM, clock: Clock) -> TurnRunner:
+def runner(factory: sessionmaker[Session], store: SessionStore, llm: Any, clock: Clock) -> TurnRunner:
     return TurnRunner(session_factory=factory, store=store, llm=llm, clock=clock)
 
 
@@ -85,9 +62,14 @@ async def run(
 
 
 async def test_first_turn_streams_and_persists_both_sides(
-    config_row: None, db_session_factory: sessionmaker[Session], db_session: Session, store: SessionStore, clock: Clock
+    config_row: None,
+    db_session_factory: sessionmaker[Session],
+    db_session: Session,
+    store: SessionStore,
+    clock: Clock,
+    fake_llm: Callable[..., Any],
 ) -> None:
-    llm = FakeLLM(["Hey, good to see you."])
+    llm = fake_llm(["Hey, good to see you."])
     events = await run(runner(db_session_factory, store, llm, clock), "hi")
 
     assert isinstance(events[0], TurnStarted)
@@ -108,9 +90,13 @@ async def test_first_turn_streams_and_persists_both_sides(
 
 
 async def test_second_turn_sends_history_with_an_identical_cached_prefix(
-    config_row: None, db_session_factory: sessionmaker[Session], store: SessionStore, clock: Clock
+    config_row: None,
+    db_session_factory: sessionmaker[Session],
+    store: SessionStore,
+    clock: Clock,
+    fake_llm: Callable[..., Any],
 ) -> None:
-    llm = FakeLLM(["One.", "Two."])
+    llm = fake_llm(["One.", "Two."])
     r = runner(db_session_factory, store, llm, clock)
     await run(r, "first")
     clock.now += timedelta(minutes=3)
@@ -126,9 +112,13 @@ async def test_second_turn_sends_history_with_an_identical_cached_prefix(
 
 
 async def test_another_device_continues_the_same_session(
-    config_row: None, db_session_factory: sessionmaker[Session], store: SessionStore, clock: Clock
+    config_row: None,
+    db_session_factory: sessionmaker[Session],
+    store: SessionStore,
+    clock: Clock,
+    fake_llm: Callable[..., Any],
 ) -> None:
-    r = runner(db_session_factory, store, FakeLLM(["a", "b"]), clock)
+    r = runner(db_session_factory, store, fake_llm(["a", "b"]), clock)
     web = (await run(r, "hi", ChannelKind.WEB))[-1]
     clock.now += timedelta(minutes=20)
     phone = (await run(r, "still there?", ChannelKind.PHONE))[-1]
@@ -136,9 +126,13 @@ async def test_another_device_continues_the_same_session(
 
 
 async def test_after_the_continuity_window_a_new_session_starts(
-    config_row: None, db_session_factory: sessionmaker[Session], store: SessionStore, clock: Clock
+    config_row: None,
+    db_session_factory: sessionmaker[Session],
+    store: SessionStore,
+    clock: Clock,
+    fake_llm: Callable[..., Any],
 ) -> None:
-    r = runner(db_session_factory, store, FakeLLM(["a", "b"]), clock)
+    r = runner(db_session_factory, store, fake_llm(["a", "b"]), clock)
     first = (await run(r, "hi"))[-1]
     await store.clear_current()
     clock.now += timedelta(hours=5)
@@ -146,9 +140,14 @@ async def test_after_the_continuity_window_a_new_session_starts(
 
 
 async def test_a_redis_miss_rebuilds_history_from_postgres(
-    config_row: None, db_session_factory: sessionmaker[Session], store: SessionStore, clock: Clock, redis_client: Redis
+    config_row: None,
+    db_session_factory: sessionmaker[Session],
+    store: SessionStore,
+    clock: Clock,
+    redis_client: Redis,
+    fake_llm: Callable[..., Any],
 ) -> None:
-    llm = FakeLLM(["One.", "Two."])
+    llm = fake_llm(["One.", "Two."])
     r = runner(db_session_factory, store, llm, clock)
     first = (await run(r, "first"))[-1]
     redis_client.flushdb()  # Redis is disposable; Postgres is the record
@@ -158,38 +157,53 @@ async def test_a_redis_miss_rebuilds_history_from_postgres(
 
 
 async def test_llm_failure_answers_plainly_and_the_next_turn_still_alternates(
-    config_row: None, db_session_factory: sessionmaker[Session], db_session: Session, store: SessionStore, clock: Clock
+    config_row: None,
+    db_session_factory: sessionmaker[Session],
+    db_session: Session,
+    store: SessionStore,
+    clock: Clock,
+    fake_llm: Callable[..., Any],
 ) -> None:
-    failing = runner(db_session_factory, store, FakeLLM(fail=True), clock)
+    failing = runner(db_session_factory, store, fake_llm(fail=True), clock)
     failed = (await run(failing, "hello?"))[-1]
     assert isinstance(failed, TurnFailed) and failed.reply == FALLBACK_REPLY
     assert [m.role for m in conversation_repo.list_messages(db_session, failed.session_id)] == ["user"]
 
-    llm = FakeLLM(["Back."])
+    llm = fake_llm(["Back."])
     await run(runner(db_session_factory, store, llm, clock), "you there?", session_id=failed.session_id)
     request, _ = llm.calls[0]
     assert request.messages == [{"role": "user", "content": "hello?\n\nyou there?"}]
 
 
 async def test_short_voice_turns_use_the_fast_model(
-    config_row: None, db_session_factory: sessionmaker[Session], store: SessionStore, clock: Clock
+    config_row: None,
+    db_session_factory: sessionmaker[Session],
+    store: SessionStore,
+    clock: Clock,
+    fake_llm: Callable[..., Any],
 ) -> None:
-    llm = FakeLLM(["Ten past six."])
+    llm = fake_llm(["Ten past six."])
     await run(runner(db_session_factory, store, llm, clock), "what time is it", ChannelKind.VOICE)
     _, kwargs = llm.calls[0]
     assert kwargs["model"] == "model-small"
 
 
 async def test_boilerplate_replies_are_flagged(
-    config_row: None, db_session_factory: sessionmaker[Session], store: SessionStore, clock: Clock
+    config_row: None,
+    db_session_factory: sessionmaker[Session],
+    store: SessionStore,
+    clock: Clock,
+    fake_llm: Callable[..., Any],
 ) -> None:
-    done = (await run(runner(db_session_factory, store, FakeLLM(["Certainly! I'd be happy to help."]), clock), "x"))[-1]
+    done = (await run(runner(db_session_factory, store, fake_llm(["Certainly! I'd be happy to help."]), clock), "x"))[
+        -1
+    ]
     assert isinstance(done, TurnDone) and done.flagged
 
 
 async def test_missing_config_fails_plainly(
-    db_session_factory: sessionmaker[Session], store: SessionStore, clock: Clock
+    db_session_factory: sessionmaker[Session], store: SessionStore, clock: Clock, fake_llm: Callable[..., Any]
 ) -> None:
-    llm = FakeLLM()
+    llm = fake_llm()
     assert isinstance((await run(runner(db_session_factory, store, llm, clock), "hi"))[-1], TurnFailed)
     assert llm.calls == []

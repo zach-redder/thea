@@ -1,0 +1,172 @@
+'use client'
+
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+
+import {
+  ApiError,
+  theaApi,
+  type SessionDetail,
+  type SessionList,
+  type SessionSummary,
+} from '@/lib/api-client'
+
+const PAGE_SIZE = 25
+
+function formatWhen(iso: string | null): string {
+  if (!iso) return ''
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
+    new Date(iso),
+  )
+}
+
+/** Recent conversations, newest first; open one to read it. */
+export function SessionLog() {
+  const [items, setItems] = useState<SessionSummary[]>([])
+  const [hasMore, setHasMore] = useState(false)
+  const [state, setState] = useState<'loading' | 'ready' | 'error' | 'unpaired'>('loading')
+  const [error, setError] = useState('')
+  const [open, setOpen] = useState<SessionDetail | null>(null)
+
+  function apply(page: SessionList, offset: number) {
+    setItems((prev) => (offset === 0 ? page.items : [...prev, ...page.items]))
+    setHasMore(page.hasMore)
+    setState('ready')
+  }
+
+  function fail(err: unknown, offset: number) {
+    if (offset === 0) setItems([])
+    if (err instanceof ApiError && err.status === 401) setState('unpaired')
+    else {
+      setError(err instanceof ApiError ? err.message : 'Couldn’t reach THEA.')
+      setState('error')
+    }
+  }
+
+  function load(offset: number) {
+    theaApi.listSessions(offset, PAGE_SIZE).then(
+      (page) => apply(page, offset),
+      (err: unknown) => fail(err, offset),
+    )
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    theaApi.listSessions(0, PAGE_SIZE).then(
+      (page) => !cancelled && apply(page, 0),
+      (err: unknown) => !cancelled && fail(err, 0),
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  async function toggle(id: number) {
+    if (open?.id === id) return setOpen(null)
+    try {
+      setOpen(await theaApi.session(id))
+    } catch {
+      setOpen(null)
+    }
+  }
+
+  if (state === 'loading') {
+    return (
+      <ul className="flex flex-col gap-3" aria-busy="true">
+        {[0, 1, 2].map((i) => (
+          <li
+            key={i}
+            className="h-20 animate-pulse rounded-[var(--radius-card)] border border-line bg-panel"
+          />
+        ))}
+      </ul>
+    )
+  }
+  if (state === 'unpaired') {
+    return (
+      <p className="text-muted">
+        This device isn&rsquo;t paired.{' '}
+        <Link
+          href="/settings"
+          className="font-semibold text-ember underline-offset-4 hover:underline"
+        >
+          Pair it in Settings
+        </Link>
+        .
+      </p>
+    )
+  }
+  if (state === 'error') {
+    return (
+      <div className="flex items-center gap-4 text-sm">
+        <p className="text-alert">{error}</p>
+        <button
+          type="button"
+          onClick={() => load(0)}
+          className="font-semibold text-ember hover:underline"
+        >
+          Try again
+        </button>
+      </div>
+    )
+  }
+  if (items.length === 0) {
+    return (
+      <p className="text-muted">
+        No conversations yet.{' '}
+        <Link href="/" className="font-semibold text-ember hover:underline">
+          Say hi
+        </Link>
+        .
+      </p>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <ul className="flex flex-col gap-3">
+        {items.map((s) => (
+          <li key={s.id} className="rounded-[var(--radius-card)] border border-line bg-panel">
+            <button
+              type="button"
+              onClick={() => void toggle(s.id)}
+              aria-expanded={open?.id === s.id}
+              className="flex w-full flex-col gap-1 px-5 py-4 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember"
+            >
+              <span className="flex items-center justify-between gap-4 text-xs text-muted">
+                <span>{formatWhen(s.lastActiveAt ?? s.startedAt)}</span>
+                <span>
+                  {s.channel} · {s.messageCount} {s.messageCount === 1 ? 'message' : 'messages'}
+                </span>
+              </span>
+              <span className="line-clamp-2 text-[15px]">{s.preview ?? 'Empty conversation'}</span>
+            </button>
+            {open?.id === s.id && (
+              <ol className="flex flex-col gap-2 border-t border-line px-5 py-4">
+                {open.messages.map((m) => (
+                  <li key={m.id} className="text-sm leading-relaxed">
+                    <span
+                      className={`font-semibold ${m.role === 'user' ? 'text-ember' : 'text-tide'}`}
+                    >
+                      {m.role === 'user' ? 'You' : 'THEA'}
+                    </span>{' '}
+                    <span className="whitespace-pre-wrap">{m.content}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </li>
+        ))}
+      </ul>
+      {hasMore && (
+        <button
+          type="button"
+          onClick={() => load(items.length)}
+          className="self-center rounded-full border border-line px-6 py-2 text-sm font-semibold hover:border-ember"
+        >
+          Load more
+        </button>
+      )}
+    </div>
+  )
+}

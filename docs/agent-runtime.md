@@ -52,8 +52,10 @@ Anthropic prompt caching makes the long prefix nearly free after the first
 call. Protect it:
 
 - Order the prompt **most-stable-first**: persona → stable profile →
-  situational prompt → channel style → *(cache breakpoint)* → memories → live
-  context → conversation.
+  situational prompt → *(cache breakpoint)* → channel style → memories → live
+  context → conversation. Channel style sits after the breakpoint because a
+  conversation moves between devices; switching from web to phone must not
+  rewrite the cache.
 - The prefix must be **byte-identical** between turns of a conversation. No
   timestamps, no random ordering, no re-serialized JSON in it.
 - Don't add or remove tools mid-conversation. The tool list is part of the

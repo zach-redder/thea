@@ -137,11 +137,11 @@ seed); `ANTHROPIC_API_KEY` and `THEA_API_TOKEN` in `.env`.
   (`pytest -m live`, skipped without a key).
 
 **1e. API + web**
-- [ ] Implement `POST /api/v1/chat` and `/chat/stream` (SSE),
+- [x] Implement `POST /api/v1/chat` and `/chat/stream` (SSE),
   `POST /api/v1/sessions/list`, `GET /api/v1/session`.
-- [ ] Implement the WebSocket `/api/v1/ws` for streaming + session events
+- [x] Implement the WebSocket `/api/v1/ws` for streaming + session events
   (auth already done).
-- [ ] Web: streaming replies in `talk-panel.tsx`; **token pairing screen**
+- [x] Web: streaming replies in `talk-panel.tsx`; **token pairing screen**
   (Settings → paste `THEA_API_TOKEN`; `apiToken.set`); load history on
   refresh; Logs page lists sessions.
 - *Accept:* typed chat works end to end; refresh keeps history; a second
@@ -194,6 +194,16 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   edit, but Haiku 4.5 -> 5.5 and Sonnet 5.x reject `temperature`, so clear it
   in the same edit. The `anthropic` SDK is capped `<1` for the same reason.
   The live test (`pytest -m live`, ~1 cent) confirmed the cache hit.
+
+- *2026-12-23:* 1e done and checked end to end against the real API: SSE
+  streaming, a phone turn continuing the web conversation with no session id,
+  history on refresh, 401 without a token, real `/health/detailed`. That run
+  caught a cache bug: the channel-style block was inside the cached prefix, so
+  every device switch rewrote the cache. It now sits after the breakpoint
+  (persona.md already said the prompt is identical across channels); the
+  re-run showed the phone turn reading all 1,432 prefix tokens from cache.
+  Turn latency was 0.8-1.3 s. Web: pairing in Settings, streamed replies,
+  history on load, Logs lists conversations.
 
 ---
 

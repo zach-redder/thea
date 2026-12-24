@@ -1,11 +1,16 @@
-import { PlaceholderPage } from '@/components/placeholder-page'
+import { PairingCard } from '@/components/pairing-card'
 
 export default function SettingsPage() {
   return (
-    <PlaceholderPage
-      title="Settings"
-      description="Connect accounts, set how much THEA can do on her own, privacy switches, and device pairing."
-      source="integrations + thea.config"
-    />
+    <section className="flex flex-col gap-6 pt-6">
+      <div className="flex flex-col gap-2">
+        <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
+        <p className="max-w-prose text-muted">
+          Pair this device first. Connected accounts, how much THEA can do on her own, and privacy
+          switches come later.
+        </p>
+      </div>
+      <PairingCard />
+    </section>
   )
 }
