@@ -3,13 +3,7 @@
 import { useEffect, useState } from 'react'
 
 import { type Account, ACCOUNT_GROUPS, accountLabel, PROVIDERS } from '@/lib/accounts'
-import {
-  ApiError,
-  apiToken,
-  type Integration,
-  type Revocation,
-  theaApi,
-} from '@/lib/api-client'
+import { ApiError, apiToken, type Integration, type Revocation, theaApi } from '@/lib/api-client'
 import { play } from '@/lib/sound'
 import { useApiToken } from '@/lib/use-api-token'
 

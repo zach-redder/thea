@@ -1,8 +1,16 @@
 import Link from 'next/link'
 
 const ITEMS = [
-  { href: '/stats', title: 'Stats', blurb: 'Your numbers: sleep, focus, creator, money, home.' },
-  { href: '/life', title: 'Life log', blurb: 'A timeline of what happened, and what she remembers.' },
+  {
+    href: '/stats',
+    title: 'Stats',
+    blurb: 'Your numbers: sleep, activity, habits, code and time.',
+  },
+  {
+    href: '/life',
+    title: 'Life log',
+    blurb: 'A timeline of what happened, and what she remembers.',
+  },
   { href: '/memory', title: 'Memory', blurb: 'Browse, search and delete what THEA remembers.' },
   { href: '/logs', title: 'Logs', blurb: 'Conversations, tool calls and approvals.' },
   { href: '/health', title: 'Health', blurb: 'Is everything connected and running?' },

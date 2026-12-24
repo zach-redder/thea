@@ -146,6 +146,72 @@ export type Integration = {
   canConnect: boolean
 }
 
+export type HabitStatus = 'done' | 'skipped' | 'missed'
+
+export type Habit = {
+  id: number
+  name: string
+  category: string | null
+  frequency: string | null
+  /** Today is one of its days, whether or not it's done yet. */
+  due: boolean
+  today: HabitStatus | null
+  streak: number
+  best: number
+  streakUnit: 'day' | 'week'
+  done30: number
+  /** The last two weeks, oldest first, ending today. Days are local dates (YYYY-MM-DD). */
+  recent: { day: string; status: HabitStatus | null; due: boolean }[]
+}
+
+export type AgendaItem = {
+  title: string
+  /** A UTC instant, or a plain date for all-day events. */
+  start: string
+  end: string
+  allDay: boolean
+  location: string | null
+}
+
+export type Today = {
+  date: string
+  timezone: string
+  agenda: { state: 'ok' | 'not_connected' | 'unavailable'; items: AgendaItem[] }
+  habits: Habit[]
+  news: string[]
+}
+
+export type StatRange = '7d' | '30d' | '90d'
+
+export type StatSeries = {
+  area: string
+  name: string
+  label: string
+  unit: string | null
+  how: 'average' | 'total' | 'latest'
+  value: number
+  previous: number | null
+  /** null = no data that day. */
+  points: { day: string; value: number | null }[]
+}
+
+export type LifeItem = {
+  id: number
+  content: string
+  occurredAt: string
+  /** conversation, phone, or the account it came from. */
+  kind: string
+  conversationId: number | null
+}
+
+export type LifeList = {
+  items: LifeItem[]
+  total: number
+  offset: number
+  limit: number
+  hasMore: boolean
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -285,6 +351,24 @@ export const theaApi = {
       '/api/v1/integrations/disconnect',
       { name },
     ),
+
+  today: () => request<Today>('GET', '/api/v1/today'),
+  habits: () =>
+    request<{ items: Habit[]; total: number }>('POST', '/api/v1/habits/list', { limit: 200 }),
+  createHabit: (name: string, frequency: string) =>
+    request<Habit>('POST', '/api/v1/habits/create', { name, frequency }),
+  /** `clear` undoes the day's entry. `day` defaults to today; up to a week back. */
+  logHabit: (habitId: number, status: HabitStatus | 'clear', day?: string) =>
+    request<Habit>('POST', '/api/v1/habits/log', { habitId, status, day }),
+  archiveHabit: (id: number) =>
+    request<{ archived: boolean }>('POST', `/api/v1/habits/archive?id=${encodeURIComponent(id)}`),
+  stats: (range: StatRange) =>
+    request<{ rangeDays: number; items: StatSeries[] }>(
+      'GET',
+      `/api/v1/stats/summary?range=${range}`,
+    ),
+  lifeLog: (body: { search?: string; offset?: number; limit?: number }) =>
+    request<LifeList>('POST', '/api/v1/life/list', body),
 
   /** The conversation a reloaded client should resume, or null when there isn't one. */
   async currentSession(): Promise<SessionDetail | null> {

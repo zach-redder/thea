@@ -23,7 +23,11 @@ export default function HealthPage() {
         <span
           aria-hidden
           className={`size-3 rounded-full ${
-            status.kind === 'up' ? 'bg-glint' : status.kind === 'down' ? 'bg-alert' : 'animate-pulse bg-muted'
+            status.kind === 'up'
+              ? 'bg-glint'
+              : status.kind === 'down'
+                ? 'bg-alert'
+                : 'animate-pulse bg-muted'
           }`}
         />
         <div>
@@ -35,7 +39,9 @@ export default function HealthPage() {
           </p>
         </div>
       </div>
-      <p className="text-sm text-muted">Per-integration status (thea.integrations) appears here once the agent serves it.</p>
+      <p className="text-sm text-muted">
+        Per-integration status (thea.integrations) appears here once the agent serves it.
+      </p>
     </section>
   )
 }

@@ -3,8 +3,14 @@ export type OrbState = 'idle' | 'listening' | 'thinking' | 'speaking'
 const STATE_STYLES: Record<OrbState, { core: string; label: string }> = {
   idle: { core: 'from-arc/80 to-arc/20 animate-[breathe_5s_ease-in-out_infinite]', label: 'Here' },
   listening: { core: 'from-glint to-glint/20 scale-110', label: 'Listening' },
-  thinking: { core: 'from-arc to-glint/40 animate-spin [animation-duration:3s]', label: 'Thinking' },
-  speaking: { core: 'from-arc to-arc/30 animate-[breathe_0.8s_ease-in-out_infinite]', label: 'Speaking' },
+  thinking: {
+    core: 'from-arc to-glint/40 animate-spin [animation-duration:3s]',
+    label: 'Thinking',
+  },
+  speaking: {
+    core: 'from-arc to-arc/30 animate-[breathe_0.8s_ease-in-out_infinite]',
+    label: 'Speaking',
+  },
 }
 
 /** THEA's face: one glowing presence that changes with what she's doing. */

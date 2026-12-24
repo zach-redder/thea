@@ -9,7 +9,7 @@
 const MUTE_KEY = 'thea.sound_muted'
 export const SOUND_EVENT = 'thea:sound'
 
-export type Cue = 'confirm' | 'dismiss' | 'remove' | 'attention'
+export type Cue = 'confirm' | 'dismiss' | 'remove' | 'attention' | 'triumph'
 
 // Frequencies (Hz) and timing for each cue: a rising pair reads as "done", falling as "let go".
 const CUES: Record<Cue, { notes: number[]; step: number; length: number; gain: number }> = {
@@ -18,6 +18,8 @@ const CUES: Record<Cue, { notes: number[]; step: number; length: number; gain: n
   remove: { notes: [520, 330], step: 0.09, length: 0.32, gain: 0.045 },
   // Three rising notes, a touch louder: "I need you for a second".
   attention: { notes: [587, 880, 1175], step: 0.09, length: 0.3, gain: 0.06 },
+  // A new personal best: the confirm pair, carried up an octave.
+  triumph: { notes: [660, 990, 1320, 1980], step: 0.08, length: 0.42, gain: 0.05 },
 }
 
 let context: AudioContext | null = null

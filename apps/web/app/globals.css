@@ -89,6 +89,38 @@ body {
   animation: approval-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
+/* Checking a habit off: the ring draws itself closed. pathLength=1 on the circle. */
+@keyframes ring-close {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.ring-close {
+  stroke-dasharray: 1;
+  animation: ring-close 420ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
+}
+
+/* A personal best: sparks thrown off the ring, once. Each spark sets its own --angle. */
+@keyframes spark {
+  from {
+    opacity: 1;
+    transform: rotate(var(--angle)) translateY(-1.1rem) scaleY(1);
+  }
+  to {
+    opacity: 0;
+    transform: rotate(var(--angle)) translateY(-2.4rem) scaleY(0.3);
+  }
+}
+
+.spark {
+  opacity: 0;
+  animation: spark 700ms cubic-bezier(0.1, 0.7, 0.3, 1);
+}
+
 /* The "working" shimmer under a running tool's label. */
 @keyframes scan {
   from {

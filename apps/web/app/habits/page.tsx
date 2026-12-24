@@ -1,11 +1,5 @@
-import { PlaceholderPage } from '@/components/placeholder-page'
+import { HabitBoard } from '@/components/habit-board'
 
 export default function HabitsPage() {
-  return (
-    <PlaceholderPage
-      title="Habits"
-      description="Check things off with one tap. Streaks, history and the times you do best."
-      source="POST /api/v1/habits/list"
-    />
-  )
+  return <HabitBoard />
 }
