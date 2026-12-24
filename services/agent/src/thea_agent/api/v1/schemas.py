@@ -312,12 +312,23 @@ class AgendaResponse(BaseModel):
     items: list[AgendaEntry]
 
 
+class ReminderItem(BaseModel):
+    id: int
+    text: str
+    due_at: datetime
+
+
+class ReminderDone(BaseModel):
+    done: bool
+
+
 class TodayResponse(BaseModel):
     date: date
     timezone: str
     agenda: AgendaResponse
     habits: list[HabitItem]  # due today, or already logged today
     news: list[str]
+    reminders: list[ReminderItem]  # due today or overdue, until ticked off
 
 
 MemoryStatus = Literal["active", "superseded", "forgotten"]

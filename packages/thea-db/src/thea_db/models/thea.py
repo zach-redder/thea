@@ -167,3 +167,15 @@ class PushSubscriptions(Base):
     auth = Column(Text, nullable=False)
     device = Column(Text)
     created_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class Reminders(Base):
+    __tablename__ = "reminders"
+    __table_args__ = {"schema": "thea"}
+
+    id = Column(Integer, primary_key=True)
+    text = Column(Text, nullable=False)
+    due_at = Column(DateTime(timezone=True), nullable=False)
+    notify_at = Column(DateTime(timezone=True))
+    done_at = Column(DateTime(timezone=True))
+    created_at = Column(DateTime(timezone=True), nullable=False)

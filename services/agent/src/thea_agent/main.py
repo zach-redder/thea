@@ -46,7 +46,11 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
             return
         app.state.services = built = build_services(settings)
         scheduler = build_scheduler(
-            closer=built.closer, nightly=built.nightly, timezone=await _owner_timezone(built), syncs=built.syncs
+            closer=built.closer,
+            nightly=built.nightly,
+            timezone=await _owner_timezone(built),
+            syncs=built.syncs,
+            reminders=built.reminders,
         )
         scheduler.start()
         try:

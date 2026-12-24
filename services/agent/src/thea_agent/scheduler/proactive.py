@@ -2,10 +2,12 @@
 
 - every 5 minutes: close conversations idle past the continuity window (extract their memories)
 - 03:30 in the owner's timezone: daily synthesis (consolidate memories, then refresh the narrative)
+- every 5 seconds: reminders and timers that came due (scheduler/reminders.py)
 - every 15 minutes: integration syncs (GitHub, ...) refresh what she knows without being asked
 
 Proactive jobs (briefs, nudges) arrive in Phase 6 and must respect do_not_disturb; these don't
-speak, so they don't. Started only by the real app lifespan, never in tests.
+speak, so they don't, except reminders, which Zach asked for at that time.
+Started only by the real app lifespan, never in tests.
 """
 
 from __future__ import annotations
@@ -27,6 +29,8 @@ SWEEP_EVERY_MINUTES = 5
 CONSOLIDATION_HOUR, CONSOLIDATION_MINUTE = 3, 30
 SYNC_JOB = "sync"
 SYNC_EVERY_MINUTES = 15
+REMINDER_JOB = "reminders"
+REMINDER_EVERY_SECONDS = 5
 
 
 class Sweeper(Protocol):
@@ -39,6 +43,10 @@ class Nightly(Protocol):
 
 class Sync(Protocol):
     async def run(self, now: datetime) -> None: ...
+
+
+class Reminders(Protocol):
+    async def fire(self, now: datetime) -> None: ...
 
 
 def _guarded(name: str, work: Callable[[], Awaitable[Any]]) -> Callable[[], Awaitable[None]]:
@@ -56,7 +64,12 @@ def _runner(sync: Sync) -> Callable[[], Awaitable[None]]:
 
 
 def build_scheduler(
-    *, closer: Sweeper, nightly: Nightly, timezone: str | None, syncs: Sequence[Sync] = ()
+    *,
+    closer: Sweeper,
+    nightly: Nightly,
+    timezone: str | None,
+    syncs: Sequence[Sync] = (),
+    reminders: Reminders | None = None,
 ) -> AsyncIOScheduler:
     scheduler = AsyncIOScheduler(timezone=UTC)
     scheduler.add_job(
@@ -76,6 +89,15 @@ def build_scheduler(
         coalesce=True,
         misfire_grace_time=3600,  # a laptop asleep at 03:30 still consolidates when it wakes
     )
+    if reminders is not None:
+        scheduler.add_job(
+            _guarded(REMINDER_JOB, lambda: reminders.fire(datetime.now(UTC))),
+            IntervalTrigger(seconds=REMINDER_EVERY_SECONDS, timezone=UTC),
+            id=REMINDER_JOB,
+            name=REMINDER_JOB,
+            max_instances=1,
+            coalesce=True,
+        )
     for i, sync in enumerate(syncs):
         job = f"{SYNC_JOB}-{type(sync).__name__.lower()}-{i}"
         scheduler.add_job(

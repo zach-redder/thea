@@ -145,3 +145,13 @@ CREATE TABLE thea.push_subscriptions (
     device TEXT,
     created_at TIMESTAMPTZ NOT NULL
 );
+
+-- Reminders and timers: something to say at a set time
+CREATE TABLE thea.reminders (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    text TEXT NOT NULL,
+    due_at TIMESTAMPTZ NOT NULL,
+    notify_at TIMESTAMPTZ,
+    done_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL
+);

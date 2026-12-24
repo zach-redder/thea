@@ -347,7 +347,8 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   GitHub and calendar done. Each finished day of merged pull requests and
   Zach's own calendar events becomes a memory (`memory/events.py`).*
 - [ ] Tier 0 reflexes in the intent router (timers, simple commands).
-  *Deferred to Phase 4: a timer needs push to reach him.*
+  *Timers work through the `reminders` tools on the fast model. A no-model path
+  is worth it once there's voice (Phase 5), where every 100 ms is heard.*
 - [x] Audit log: every tool call into `thea.tool_calls`; shown on the Logs
   page.
 - [x] Prompt-injection guard: tool results wrapped as untrusted data; test that
@@ -372,8 +373,12 @@ status), and an approval round-trips on web.
 ### Tasks
 - [ ] Deploy to the home server; Tailscale + `tailscale serve` HTTPS
   ([infra/deploy/README.md](../infra/deploy/README.md)); fix CORS origins.
-- [ ] PWA hardening: install flow, offline shell, **Web Push** (VAPID keys;
+- [x] PWA hardening: install flow, offline shell, **Web Push** (VAPID keys;
   service worker; subscribe endpoint) for approvals and reminders.
+  *Tested in desktop Chrome only; an iPhone needs the HTTPS address from the
+  task above.*
+- [x] Reminders and timers: `scheduler/reminders.py`, tools `reminder_set`,
+  `reminders_list`, `reminder_clear`; on the Today page until ticked off.
 - [x] Phone context API: implement `POST /api/v1/phone/context` and
   `/phone/share` (contract `PhoneContext` exists); an iOS Shortcut and an
   automation pack documented in [api.md](api.md).

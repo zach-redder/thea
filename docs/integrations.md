@@ -60,7 +60,7 @@ change, and some (notably social platforms) restrict or charge for access.
 | **Google Calendar** | Schedule, next-up, free time, conflicts | MCP + sync | OAuth | Read; create/edit with confirm |
 | **Notion** | Notes, docs, the "documentation of life" | MCP | OAuth/token | Read; write with confirm |
 | **Gmail / email** | Inbox awareness, drafts | MCP | OAuth | Read; **send = ask first** |
-| **Tasks / reminders** | To-dos, reminders she can set | native + calendar | n/a | Act, then tell |
+| **Tasks / reminders** | One-time reminders and timers, delivered by Web Push (built) | native (`thea.reminders`) | n/a | Act, then tell |
 | **Habits & routines** | What he's trying to do daily, and whether he did it | native (`identity.routines` + new log table) | n/a | Log on his say-so; Act, then tell |
 | **Plaid** (finance) | Balances, transactions, budget status | native | OAuth (Plaid Link) | **Read-only, live, not persisted** |
 | **Health data** | Sleep, steps, heart rate | Phone export / Apple Health shortcuts / wearables API | token | Read |

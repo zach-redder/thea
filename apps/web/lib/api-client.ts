@@ -173,12 +173,16 @@ export type AgendaItem = {
   location: string | null
 }
 
+export type Reminder = { id: number; text: string; dueAt: string }
+
 export type Today = {
   date: string
   timezone: string
   agenda: { state: 'ok' | 'not_connected' | 'unavailable'; items: AgendaItem[] }
   habits: Habit[]
   news: string[]
+  /** Due today or overdue, until ticked off. */
+  reminders: Reminder[]
 }
 
 export type StatRange = '7d' | '30d' | '90d'
@@ -353,6 +357,8 @@ export const theaApi = {
     ),
 
   today: () => request<Today>('GET', '/api/v1/today'),
+  finishReminder: (id: number) =>
+    request<{ done: boolean }>('POST', `/api/v1/reminders/done?id=${encodeURIComponent(id)}`),
   habits: () =>
     request<{ items: Habit[]; total: number }>('POST', '/api/v1/habits/list', { limit: 200 }),
   createHabit: (name: string, frequency: string) =>

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 
 import { HabitRing, streakText } from '@/components/habit-ring'
 import { LoadGate } from '@/components/load-gate'
+import { ReminderList } from '@/components/reminder-list'
 import { theaApi, type AgendaItem, type Habit, type Today } from '@/lib/api-client'
 import { formatDay, formatTime } from '@/lib/dates'
 import { useHabitLog } from '@/lib/use-habit-log'
@@ -44,6 +45,12 @@ export function TodayBoard() {
             <Agenda agenda={data.agenda} />
           </section>
           <div className="flex flex-col gap-10">
+            <ReminderList
+              reminders={data.reminders}
+              onChange={(change) =>
+                setData((prev) => prev && { ...prev, reminders: change(prev.reminders) })
+              }
+            />
             <section aria-labelledby="habits" className="flex flex-col gap-3">
               <h2 id="habits" className="text-lg font-semibold">
                 Habits

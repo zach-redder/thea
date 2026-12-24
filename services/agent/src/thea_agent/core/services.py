@@ -38,6 +38,7 @@ from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.loop import LLM, TurnRunner
 from thea_agent.scheduler.jobs.daily_synthesis import DailySynthesis
+from thea_agent.scheduler.reminders import ReminderBook, reminder_tools
 from thea_agent.stats.collectors import CalendarLoad, GitHubActivity
 from thea_agent.stats.habits import HabitBook, habit_tools
 from thea_agent.stats.numbers import StatsBook, stats_tool
@@ -75,6 +76,7 @@ class AppServices:
     phone: PhoneStore
     writer: MemoryWriter
     notifier: Notifier
+    reminders: ReminderBook
     syncs: list[Sync]  # background awareness jobs, one per connected integration
 
 
@@ -141,11 +143,12 @@ def assemble_services(
     )
     links = SessionLinks(LinkStore(redis), store)
     habits, stats, phone = HabitBook(session_factory), StatsBook(session_factory), PhoneStore(redis)
-    own = [*habit_tools(habits), stats_tool(stats)]
+    notifier = Notifier(session_factory, vapid, send=push_send)
+    reminders = ReminderBook(session_factory, notifier)
+    own = [*habit_tools(habits), stats_tool(stats), *reminder_tools(reminders)]
     registry = build_registry(http, keys=keys, tokens=accounts, links=links, bank=bank, own=own)
     writer = MemoryWriter(embedder)
     github, calendar = GitHub(keys.github, http), GoogleCalendar(accounts, http)
-    notifier = Notifier(session_factory, vapid, send=push_send)
     tools = ToolExecutor(
         registry, session_factory, control, clock=clock, on_waiting=lambda a: notifier.nudge(a, control)
     )
@@ -181,11 +184,12 @@ def assemble_services(
         bank=bank,
         awareness=awareness,
         habits=habits,
-        today=TodayView(session_factory, calendar, habits, awareness),
+        today=TodayView(session_factory, calendar, habits, awareness, reminders),
         stats=stats,
         phone=phone,
         writer=writer,
         notifier=notifier,
+        reminders=reminders,
         syncs=[
             GitHubSync(github, awareness, session_factory),
             CalendarSync(calendar, awareness, session_factory),

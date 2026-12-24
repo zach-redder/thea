@@ -140,6 +140,15 @@ Rooms, devices, items, collections
 | `environment.locations` | Frequented places including coffee shops, gym, work and favourite spots | `id`, `name`, `category`, `address`, `neighborhood`, `city`, `visit_frequency`, `favorite`, `notes`, `embedding`, `updated_at` |
 | `environment.vehicles` | Car info, service history, oil changes, tire rotations and upcoming maintenance | `id`, `make`, `model`, `year`, `vin`, `license_plate`, `mileage`, `last_oil_change`, `last_tire_rotation`, `next_service_due`, `insurance_provider`, `insurance_policy`, `notes`, `updated_at` |
 
+## Notifications and reminders
+
+- `thea.push_subscriptions`: one row per browser or installed app that turned
+  notifications on. A device that's gone is deleted the next time a push to it
+  fails for good.
+- `thea.reminders`: `due_at` is when it's for; `notify_at` is when to next try
+  telling Zach, and empties once a device took it (or after an hour of trying);
+  `done_at` is set when it's ticked off or cancelled.
+
 ## Planned schema additions
 
 The [vision](vision.md) needs tables that aren't in `THEA DB.xlsx` yet. Add

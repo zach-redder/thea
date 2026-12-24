@@ -13,11 +13,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.integrations.google_calendar import GROUP, GoogleCalendar
 from thea_agent.runtime.loop import news_lines
+from thea_agent.scheduler.reminders import ReminderBook
 from thea_agent.stats.habits import Habit, HabitBook, zone
 from thea_agent.tools.registry import ToolFailure
 from thea_db.awareness_store import AwarenessStore
 from thea_db.db import transaction
 from thea_db.repositories import tool_repo
+from thea_db.repositories.reminder_repo import Reminder
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +46,7 @@ class Today:
     agenda: Agenda
     habits: list[Habit]
     news: list[str]
+    reminders: list[Reminder]  # due by midnight, or overdue
 
 
 async def agenda(
@@ -79,11 +82,13 @@ class TodayView:
         calendar: GoogleCalendar,
         habits: HabitBook,
         awareness: AwarenessStore,
+        reminders: ReminderBook,
     ) -> None:
         self._factory = session_factory
         self._calendar = calendar
         self._habits = habits
         self._awareness = awareness
+        self._reminders = reminders
 
     async def _news(self) -> list[str]:
         def groups() -> dict[str, tool_repo.ToolGroup]:
@@ -100,8 +105,10 @@ class TodayView:
                 return zone(session)
 
         tz = await asyncio.to_thread(timezone)
-        plan, habits, news = await asyncio.gather(
-            agenda(self._calendar, self._factory, now, tz), self._habits.all(now), self._news()
+        plan, habits, news, reminders = await asyncio.gather(
+            agenda(self._calendar, self._factory, now, tz), self._habits.all(now), self._news(), self._reminders.open()
         )
         shown = [h for h in habits if h.stats.due or h.stats.today]
-        return Today(now.astimezone(tz).date(), tz.key, plan, shown, news)
+        today = now.astimezone(tz).date()
+        due = [r for r in reminders if r.due_at.astimezone(tz).date() <= today]
+        return Today(today, tz.key, plan, shown, news, due)

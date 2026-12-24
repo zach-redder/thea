@@ -107,6 +107,7 @@ notification on the phone once that's built.
 | POST | `/api/v1/phone/context` | `PhoneContext` (place, movement, battery, focus mode, now playing) | The phone pushes context on events (arriving home, focus changed). Only the fields sent change; null clears one. `{kept: false}` while privacy mode is on |
 | POST | `/api/v1/phone/share` | `{kind, content, title?}` | Share sheet -> "remember this". `kind`: link, note or text, up to 400 characters. 409 while privacy mode is on |
 | POST | `/api/v1/metrics/log` | `{samples: [{area, name, value, day?}]}` | Health numbers, one per local day; sending a day again replaces it |
+| POST | `/api/v1/reminders/done?id=` | — | Tick off a reminder or cancel a timer → `{done}`; false if it wasn't open. THEA sets them; `/today` lists them |
 | GET | `/api/v1/push/key` | — | `{public_key}` a browser needs to turn notifications on; null without VAPID keys |
 | POST | `/api/v1/push/subscribe` | `{endpoint, keys: {p256dh, auth}, device?}` | Notify this device. Only the browser vendors' push services are accepted |
 | POST | `/api/v1/push/unsubscribe` | `{endpoint}` | Stop |

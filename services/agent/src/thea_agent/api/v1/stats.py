@@ -21,6 +21,8 @@ from thea_agent.api.v1.schemas import (
     ListRequest,
     MetricLogRequest,
     MetricLogResponse,
+    ReminderDone,
+    ReminderItem,
     StatPoint,
     StatSeries,
     StatsSeriesResponse,
@@ -80,7 +82,14 @@ async def today(services: Services) -> TodayResponse:
         ),
         habits=[_habit(h) for h in view.habits],
         news=view.news,
+        reminders=[ReminderItem(id=r.id, text=r.text, due_at=r.due_at) for r in view.reminders],
     )
+
+
+@router.post("/reminders/done")
+async def reminder_done(id: int, services: Services) -> ReminderDone:
+    """Tick off a reminder or cancel a timer. False if it wasn't open."""
+    return ReminderDone(done=await services.reminders.clear(id, utc_now()))
 
 
 Range = Literal["7d", "30d", "90d", "365d"]

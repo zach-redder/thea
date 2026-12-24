@@ -6,7 +6,7 @@ from typing import Any
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
-from thea_agent.scheduler.proactive import CONSOLIDATION_JOB, SWEEP_JOB, build_scheduler
+from thea_agent.scheduler.proactive import CONSOLIDATION_JOB, REMINDER_JOB, SWEEP_JOB, build_scheduler
 
 
 class Recorder:
@@ -40,6 +40,20 @@ async def test_jobs_call_through_with_utc_now() -> None:
     await scheduler.get_job(CONSOLIDATION_JOB).func()
     assert [name for name, _ in rec.calls] == ["sweep", "consolidate"]
     assert all(when.tzinfo is UTC for _, when in rec.calls)
+
+
+async def test_reminders_are_checked_every_few_seconds() -> None:
+    fired: list[datetime] = []
+
+    class Reminders:
+        async def fire(self, now: datetime) -> None:
+            fired.append(now)
+
+    scheduler = build_scheduler(closer=Recorder(), nightly=Recorder(), timezone=None, reminders=Reminders())
+    job = scheduler.get_job(REMINDER_JOB)
+    assert job.trigger.interval.total_seconds() <= 10
+    await job.func()
+    assert fired[0].tzinfo is UTC
 
 
 async def test_a_failing_job_is_logged_not_raised() -> None:
