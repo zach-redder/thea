@@ -115,7 +115,8 @@ async def test_sync_publishes_when_on_and_clears_when_off(
 
     db_session.execute(insert(Tools).values(name="github_manage", enabled=True))
     redis = AsyncRedis.from_url(redis_url, decode_responses=True)
-    store, seen = AwarenessStore(redis), []
+    store = AwarenessStore(redis)
+    seen: list[httpx.Request] = []
     sync = GitHubSync(GitHub("t", client(seen)), store, db_session_factory)
     await sync.run(CTX.now)
     assert [a.source for a in await store.current()] == ["github"]
