@@ -32,7 +32,7 @@ def test_api_fails_closed_when_no_token_is_configured() -> None:
 
 
 def test_unbuilt_endpoints_report_501() -> None:
-    response = make_client(TOKEN).get("/api/v1/integrations", headers={"Authorization": f"Bearer {TOKEN}"})
+    response = make_client(TOKEN).get("/api/v1/today", headers={"Authorization": f"Bearer {TOKEN}"})
 
     assert response.status_code == 501
 

@@ -231,3 +231,28 @@ class SessionEndResponse(BaseModel):
     ended: bool
     summary: str | None
     remembered: int = Field(description="Memories added, merged or corrected")
+
+
+class IntegrationOut(BaseModel):
+    name: str
+    enabled: bool
+    status: str = Field(description="connected, not_configured or expired (sign in again)")
+    can_connect: bool = Field(description="A sign-in can be started from the web app right now")
+
+
+class IntegrationList(BaseModel):
+    items: list[IntegrationOut]
+
+
+class ConnectStarted(BaseModel):
+    authorize_url: str
+
+
+class GoogleFinishRequest(BaseModel):
+    state: str = Field(min_length=1, max_length=200)
+    code: str = Field(min_length=1, max_length=2000)
+
+
+class DisconnectResponse(BaseModel):
+    disconnected: bool
+    revoked: bool = Field(description="False if Google couldn't be told; remove access in the Google account too")

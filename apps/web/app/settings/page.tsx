@@ -1,3 +1,4 @@
+import { ConnectedAccounts } from '@/components/connected-accounts'
 import { PairingCard } from '@/components/pairing-card'
 import { SoundToggle } from '@/components/sound-toggle'
 
@@ -7,11 +8,11 @@ export default function SettingsPage() {
       <div className="flex flex-col gap-2">
         <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
         <p className="max-w-prose text-muted">
-          Pair this device first. Connected accounts, how much THEA can do on her own, and privacy
-          switches come later.
+          Pair this device, then connect the accounts THEA should know about.
         </p>
       </div>
       <PairingCard />
+      <ConnectedAccounts />
       <SoundToggle />
     </section>
   )

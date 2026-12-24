@@ -29,6 +29,7 @@ class ToolGroup:
     enabled: bool  # this row and its integration (if any) are both enabled
     requires_confirm: bool
     integration: str | None
+    connected: bool = False  # its integration has a signed-in account
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,7 @@ def tool_groups(session: Session) -> dict[str, ToolGroup]:
             _tools.c.requires_confirm,
             _integrations.c.name.label("integration"),
             _integrations.c.enabled.label("integration_enabled"),
+            _integrations.c.status.label("integration_status"),
         )
         .select_from(_tools.outerjoin(_integrations, _integrations.c.id == _tools.c.integration_id))
         .order_by(_tools.c.id)
@@ -59,7 +61,8 @@ def tool_groups(session: Session) -> dict[str, ToolGroup]:
     groups: dict[str, ToolGroup] = {}
     for r in rows:
         on = bool(r["enabled"]) and (r["integration"] is None or bool(r["integration_enabled"]))
-        groups[r["name"]] = ToolGroup(r["id"], r["name"], on, bool(r["requires_confirm"]), r["integration"])
+        connected = r["integration_status"] == "connected"
+        groups[r["name"]] = ToolGroup(r["id"], r["name"], on, bool(r["requires_confirm"]), r["integration"], connected)
     return groups
 
 

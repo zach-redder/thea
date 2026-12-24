@@ -52,7 +52,7 @@ DEEP_REPLY_WORDS = 60
 # Tool rounds per turn before she stops and says so; a runaway loop costs money on every round.
 MAX_TOOL_ROUNDS = 6
 # Which thea.tools group gates each awareness source; a source not listed here is never shown.
-AWARENESS_GROUPS = {"github": "github_manage"}
+AWARENESS_GROUPS = {"github": "github_manage", "calendar": "calendar_manage"}
 FALLBACK_REPLY = "I'm having trouble thinking right now. Give me a minute and try again."
 STOPPED_REPLY = "Okay, stopped."
 GAVE_UP_REPLY = "I couldn't get that finished; it was taking too many steps."

@@ -8,7 +8,6 @@ import re
 
 from fastapi import APIRouter, HTTPException, status
 
-from thea_agent.api.v1._not_implemented import not_implemented
 from thea_agent.api.v1.schemas import DeleteResponse, MemoryItem, MemoryListRequest, MemoryListResponse
 from thea_agent.core.services import Services
 from thea_db.db import transaction
@@ -88,9 +87,3 @@ async def delete_memory(id: int, services: Services) -> DeleteResponse:
     if not await asyncio.to_thread(run):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such memory")
     return DeleteResponse(deleted=True)
-
-
-@router.get("/integrations")
-async def list_integrations() -> None:
-    """thea.integrations connection status, for the dashboard's health page."""
-    not_implemented("integration status")

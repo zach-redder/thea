@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
     github_token: SecretStr | None = None
+    # Where the web app is reached; Google sends sign-ins back here (HTTPS unless it's localhost).
+    web_base_url: str = "http://localhost:3000"
 
     voice_service_url: str = "http://localhost:8010"
     home_service_url: str = "http://localhost:8030"

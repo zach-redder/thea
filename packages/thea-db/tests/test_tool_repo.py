@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import insert
+from sqlalchemy import insert, update
 from sqlalchemy.orm import Session
 
 from thea_db.models.thea import Integrations, Tools
@@ -46,6 +46,13 @@ def test_groups_reflect_both_the_tool_row_and_its_integration(db_session: Sessio
     assert groups["spotify_control"].enabled is False  # its integration is off
     assert groups["get_weather"].enabled is True and groups["get_weather"].integration is None
     assert groups["amazon_order_lookup"].enabled is False
+
+
+def test_a_group_knows_whether_its_account_is_signed_in(db_session: Session) -> None:
+    _seed(db_session)
+    assert tool_repo.tool_groups(db_session)["calendar_manage"].connected is False
+    db_session.execute(update(Integrations).where(Integrations.name == "google_calendar").values(status="connected"))
+    assert tool_repo.tool_groups(db_session)["calendar_manage"].connected is True
 
 
 def test_a_call_is_logged_then_finished(db_session: Session) -> None:

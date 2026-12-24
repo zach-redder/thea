@@ -81,7 +81,6 @@ through the house speakers.
 | POST | `/api/v1/memories/list` | `{search?, status?, offset, limit}` | Browse `thea.memories`, newest first. `search` is a literal, case-insensitive substring; `status` is `active`, `superseded` or `forgotten` (default all). Each item carries `conversation_id` (provenance: "why do you remember this?") and `related_name` |
 | POST | `/api/v1/memories/forget` | `?id=` | Stop using a memory: status `forgotten`, vector cleared, row kept so the log still explains itself → the item |
 | POST | `/api/v1/memories/delete` | `?id=` | Erase a memory entirely → `{deleted: true}` |
-| GET | `/api/v1/integrations` | — | `thea.integrations` connection status |
 
 ### Approvals
 
@@ -91,6 +90,15 @@ through the house speakers.
 
 Pending approvals are pushed over the WebSocket, and appear as a push
 notification on the phone once that's built.
+
+### Connected accounts
+
+| Method | Path | Body | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/integrations` | — | `{items: [{name, enabled, status, can_connect}]}`; `status` is `connected`, `not_configured` or `expired` |
+| POST | `/api/v1/integrations/google/connect` | — | Start a Google sign-in → `{authorize_url}`. 409 names the missing setting |
+| POST | `/api/v1/integrations/google/finish` | `{state, code}` | Finish it with what Google sent back to `WEB_BASE_URL/settings/google`. 400 if the sign-in expired, was used, or lacks the calendar permission |
+| POST | `/api/v1/integrations/google/disconnect` | — | Revoke and delete the tokens → `{disconnected, revoked}` |
 
 ### Phone, stats and control
 

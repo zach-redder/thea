@@ -332,10 +332,12 @@ prefix test. Don't add retrieval yet; it's Phase 2.
 - [ ] `integrations/base.py` `Integration` ABC (exists as skeleton) +
   `integrations/google_calendar.py` and `integrations/github.py` (read first;
   webhook receiver for GitHub).
+  *GitHub and Google Calendar built and tested against mocks (sign-in from
+  Settings, read, create with approval). Left: real accounts, GitHub webhook.*
 - [ ] `scheduler/proactive.py` + a sync job per integration; notable events →
   memories.
   *Sync jobs every 15 min publish awareness lines (Redis) into the live block;
-  GitHub done. Events → memories still to do.*
+  GitHub and calendar done. Events → memories still to do.*
 - [ ] Tier 0 reflexes in the intent router (timers, simple commands).
   *Deferred to Phase 4: a timer needs push to reach him.*
 - [x] Audit log: every tool call into `thea.tool_calls`; shown on the Logs
@@ -344,6 +346,8 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   injected text can't trigger a `requires_confirm` tool without approval.
 - [ ] Native: `tools/native/weather.py`, `maps.py`. *Weather done (Open-Meteo,
   no key); maps needs a Google Maps key.*
+- [ ] Web search + page reading (needs a search API key), then Google Drive /
+  Docs / Sheets and Contacts on the same Google sign-in.
 - *Accept:* "what's on tomorrow?" answers from the real calendar; a write tool
   pauses for approval and is denied on timeout; GitHub PR status is known
   without being asked; every write tool has `requires_confirm` (test).
@@ -369,6 +373,8 @@ status), and an approval round-trips on web.
 - [ ] Schema: `identity.habit_logs`, `stats.metrics` (workbook).
 - [ ] `stats/collectors/*` (calendar load, GitHub activity, habits, THEA
   usage, phone context) and `stats/aggregators.py`.
+- [ ] Vercel, Supabase and Render status (read-only tokens) as awareness
+  sources and dashboard tiles.
 - [ ] Implement `GET /api/v1/today`, `/stats/summary`, `/stats/series`,
   `POST /habits/list`, `/habits/log`, `/life/list`.
 - [ ] Agent tool `get_stats` backed by the same aggregators.
@@ -463,6 +469,8 @@ then room mics.
   window → screenshot → shell command (always confirmed, verbatim) → computer
   use.
 - [ ] Per-action confirmation UI in the window; deny list; audit log.
+- [ ] Claude Code dispatch through the bridge: start a coding session
+  (always confirmed), report back when it finishes.
 - *Accept:* THEA opens a file after a confirmation; closing the app removes
   desktop tools from the next session; nothing listens on non-loopback.
 
@@ -504,6 +512,9 @@ all work in the real house.
 ### Tasks
 - [ ] Twitch adapter (EventSub, stream stats), YouTube, then social platforms
   one by one (check API terms first; read-only by default).
+- [ ] Gmail read, then package tracking and Amazon orders from its emails.
+- [ ] Microsoft 365 (Outlook mail and calendar, OneDrive).
+- [ ] Discord mentions and DMs; Steam activity.
 - [ ] Per-device API tokens with revocation; rotate `THEA_API_TOKEN`.
 - [ ] Backups (`pg_dump` nightly, restore drill), monitoring/alerting,
   cost and latency dashboards (agent's own stats).

@@ -55,6 +55,7 @@ class ToolSpec:
     activity: str = "Working on it"  # shown while it runs ("Checking the weather")
     summarize: Callable[[dict[str, Any]], str] = _default_summary  # the approval card's one line
     is_available: Callable[[], bool] = _always_available
+    needs_connection: bool = False  # offered only while its integration's account is signed in
 
     def requires_confirm(self, group: ToolGroup | None) -> bool:
         if not self.writes:
@@ -86,7 +87,14 @@ class ToolRegistry:
 
     def offerable(self, groups: dict[str, ToolGroup]) -> list[str]:
         """Names of tools that may be offered now, sorted so the list is byte-stable."""
-        return [s.name for s in self.all() if (g := groups.get(s.group)) is not None and g.enabled and s.is_available()]
+        return [
+            s.name
+            for s in self.all()
+            if (g := groups.get(s.group)) is not None
+            and g.enabled
+            and (g.connected or not s.needs_connection)
+            and s.is_available()
+        ]
 
     def definitions(self, names: Iterable[str]) -> list[dict[str, Any]]:
         wanted = set(names)

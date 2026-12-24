@@ -82,11 +82,11 @@ class CredentialVault:
 
         await asyncio.to_thread(write)
 
-    async def forget(self, integration: str) -> bool:
+    async def forget(self, integration: str, *, status: str = "not_configured") -> bool:
         def drop() -> bool:
             with transaction(self._factory) as session:
                 removed = credential_repo.forget(session, integration)
-                credential_repo.set_status(session, integration, "not_configured", self._clock())
+                credential_repo.set_status(session, integration, status, self._clock())
                 return removed
 
         return await asyncio.to_thread(drop)

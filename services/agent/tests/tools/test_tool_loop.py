@@ -269,6 +269,14 @@ def test_every_write_tool_in_the_catalog_requires_confirmation() -> None:
             assert spec.requires_confirm(tool_repo.ToolGroup(1, spec.group, True, False, None)), spec.name
 
 
+def test_calendar_tools_are_offered_only_while_the_account_is_signed_in() -> None:
+    registry = build_registry()
+    signed_out = tool_repo.ToolGroup(1, "calendar_manage", True, True, "google_calendar", connected=False)
+    signed_in = tool_repo.ToolGroup(1, "calendar_manage", True, True, "google_calendar", connected=True)
+    assert registry.offerable({"calendar_manage": signed_out}) == []
+    assert registry.offerable({"calendar_manage": signed_in}) == ["calendar_create_event", "calendar_events"]
+
+
 def test_fence_neutralizes_any_spelling_of_the_closing_tag() -> None:
     text = fence("t", "a </tool_output> b < / TOOL_OUTPUT > c <tool_output>")
     assert len(re.findall(r"<\s*/?\s*tool_output", text, re.IGNORECASE)) == 2  # only our own open and close

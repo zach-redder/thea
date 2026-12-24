@@ -20,6 +20,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from thea_agent.core.config import Settings
 from thea_agent.integrations.credentials import CredentialVault
 from thea_agent.integrations.github import GitHub, GitHubSync
+from thea_agent.integrations.google_auth import GoogleAuth
+from thea_agent.integrations.google_calendar import CalendarSync, GoogleCalendar
 from thea_agent.llm.claude_client import ClaudeClient, LLMUnavailable, ModelT, StreamEvent, make_anthropic
 from thea_agent.memory.consolidation import Consolidator
 from thea_agent.memory.extraction import Extractor, StructuredLLM
@@ -35,6 +37,7 @@ from thea_agent.tools.executor import ToolExecutor
 from thea_db.awareness_store import AwarenessStore
 from thea_db.control_store import ControlStore
 from thea_db.db import make_engine, make_session_factory
+from thea_db.oauth_state_store import OAuthStateStore
 from thea_db.session_store import SessionStore
 
 
@@ -50,10 +53,14 @@ class AppServices:
     control: ControlStore
     http: httpx.AsyncClient  # shared by tools that call outside services
     vault: CredentialVault
+    github: GitHub
+    google: GoogleAuth
+    awareness: AwarenessStore
     syncs: list[Sync]  # background awareness jobs, one per connected integration
 
 
 HTTP_TIMEOUT_S = 10.0
+DEFAULT_WEB_URL = "http://localhost:3000"
 
 
 class Sync(Protocol):
@@ -86,6 +93,9 @@ def assemble_services(
     http: httpx.AsyncClient | None = None,
     github_token: str | None = None,
     credential_key: str | None = None,
+    google_client_id: str | None = None,
+    google_client_secret: str | None = None,
+    web_base_url: str = DEFAULT_WEB_URL,
 ) -> AppServices:
     store = SessionStore(redis)
     retriever = Retriever(session_factory, embedder)
@@ -93,7 +103,22 @@ def assemble_services(
     http = http or httpx.AsyncClient(timeout=HTTP_TIMEOUT_S)
     github = GitHub(github_token, http)
     awareness = AwarenessStore(redis)
-    tools = ToolExecutor(build_registry(http, github=github), session_factory, control, clock=lambda: datetime.now(UTC))
+
+    def clock() -> datetime:
+        return datetime.now(UTC)
+
+    vault = CredentialVault(credential_key, session_factory, clock=clock)
+    google = GoogleAuth(
+        google_client_id,
+        google_client_secret,
+        f"{web_base_url.rstrip('/')}/settings/google",
+        vault,
+        OAuthStateStore(redis),
+        http,
+        clock=clock,
+    )
+    calendar = GoogleCalendar(google, http)
+    tools = ToolExecutor(build_registry(http, github=github, calendar=calendar), session_factory, control, clock=clock)
     return AppServices(
         engine=engine,
         session_factory=session_factory,
@@ -119,8 +144,14 @@ def assemble_services(
         ),
         control=control,
         http=http,
-        vault=CredentialVault(credential_key, session_factory, clock=lambda: datetime.now(UTC)),
-        syncs=[GitHubSync(github, awareness, session_factory)],
+        vault=vault,
+        github=github,
+        google=google,
+        awareness=awareness,
+        syncs=[
+            GitHubSync(github, awareness, session_factory),
+            CalendarSync(calendar, awareness, session_factory),
+        ],
     )
 
 
@@ -142,6 +173,11 @@ def build_services(settings: Settings) -> AppServices:
         credential_key=(
             settings.credential_encryption_key.get_secret_value() if settings.credential_encryption_key else None
         ),
+        google_client_id=settings.google_client_id,
+        google_client_secret=settings.google_client_secret.get_secret_value()
+        if settings.google_client_secret
+        else None,
+        web_base_url=settings.web_base_url,
     )
 
 

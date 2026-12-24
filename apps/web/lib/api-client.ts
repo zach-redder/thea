@@ -135,6 +135,14 @@ export type SessionEnd = {
   remembered: number
 }
 
+export type Integration = {
+  name: string
+  enabled: boolean
+  /** `expired` means it was connected, but he has to sign in again. */
+  status: 'connected' | 'not_configured' | 'expired' | (string & {})
+  canConnect: boolean
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -261,6 +269,18 @@ export const theaApi = {
     }),
   /** Emergency stop: ends whatever she's doing at the next step and declines anything waiting. */
   stop: () => request<{ stopped: boolean; approvalsCancelled: number }>('POST', '/api/v1/stop'),
+
+  integrations: () => request<{ items: Integration[] }>('GET', '/api/v1/integrations'),
+  /** Starts a Google sign-in; send the browser to the returned page. */
+  connectGoogle: () =>
+    request<{ authorizeUrl: string }>('POST', '/api/v1/integrations/google/connect'),
+  finishGoogle: (state: string, code: string) =>
+    request<Integration>('POST', '/api/v1/integrations/google/finish', { state, code }),
+  disconnectGoogle: () =>
+    request<{ disconnected: boolean; revoked: boolean }>(
+      'POST',
+      '/api/v1/integrations/google/disconnect',
+    ),
 
   /** The conversation a reloaded client should resume, or null when there isn't one. */
   async currentSession(): Promise<SessionDetail | null> {

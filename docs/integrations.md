@@ -83,6 +83,25 @@ Anything that automates posting or engagement should be low-volume and
 human-confirmed, both to respect platform rules and because it's *his*
 reputation.
 
+### Setting up Google
+
+One Google OAuth app covers Calendar now, and Drive and Contacts later.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a
+   project and enable the **Google Calendar API**.
+2. Set up the OAuth consent screen with user type **External**, then set its
+   publishing status to **In production**. While it says "Testing", Google
+   expires the sign-in every 7 days.
+3. Create an OAuth client of type **Web application** with the redirect URI
+   `http://localhost:3000/settings/google` (it must equal `WEB_BASE_URL` plus
+   `/settings/google`; anything but localhost needs HTTPS).
+4. Put the client ID and secret in `.env` as `GOOGLE_CLIENT_ID` and
+   `GOOGLE_CLIENT_SECRET`, and restart the agent.
+5. In the web app: Settings → Connected accounts → Google Calendar → Connect.
+
+She reads the primary calendar only. A conversation keeps the tools it started
+with, so the calendar is available from the next one.
+
 ### Confirmed additions (Zach approved all, 2026-12-24)
 
 Picked from the accounts Zach already connects to Claude and the tool rows in
