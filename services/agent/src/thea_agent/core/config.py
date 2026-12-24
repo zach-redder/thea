@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     voyage_api_key: SecretStr | None = None
 
+    # Integrations (ADR 0008/0009): static secrets here; OAuth tokens go encrypted into the database.
+    credential_encryption_key: SecretStr | None = None
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
+    github_token: SecretStr | None = None
+
     voice_service_url: str = "http://localhost:8010"
     home_service_url: str = "http://localhost:8030"
 

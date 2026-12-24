@@ -142,3 +142,16 @@ class ToolCalls(Base):
     approved_by = Column(Text)
     created_at = Column(DateTime(timezone=True))
     updated_at = Column(DateTime(timezone=True))
+
+
+class IntegrationCredentials(Base):
+    __tablename__ = "integration_credentials"
+    __table_args__ = {"schema": "thea"}
+
+    id = Column(Integer, primary_key=True)
+    integration_id = Column(Integer, nullable=False)
+    token = Column(Text, nullable=False)
+    expires_at = Column(DateTime(timezone=True))
+    scopes = Column(Text)
+    created_at = Column(DateTime(timezone=True))
+    updated_at = Column(DateTime(timezone=True))

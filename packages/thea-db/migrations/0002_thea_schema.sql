@@ -123,3 +123,15 @@ CREATE TABLE thea.tool_calls (
     FOREIGN KEY (conversation_id) REFERENCES thea.conversations(id),
     FOREIGN KEY (tool_id) REFERENCES thea.tools(id)
 );
+
+-- Encrypted OAuth tokens for connected accounts, one row per integration (ADR 0009)
+CREATE TABLE thea.integration_credentials (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    integration_id INTEGER NOT NULL,
+    token TEXT NOT NULL,
+    expires_at TIMESTAMPTZ,
+    scopes TEXT,
+    created_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ,
+    FOREIGN KEY (integration_id) REFERENCES thea.integrations(id)
+);

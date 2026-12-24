@@ -315,8 +315,9 @@ prefix test. Don't add retrieval yet; it's Phase 2.
 (calendar, GitHub). [integrations.md](integrations.md) is the design.
 
 ### Tasks
-- [ ] Credential store: `thea.integration_credentials` (workbook), encryption
+- [x] Credential store: `thea.integration_credentials` (workbook), encryption
   helper, [ADR 0009](decisions/0009-integration-credentials.md).
+  *`integrations/credentials.py` (Fernet); key generated into `.env`.*
 - [x] `tools/registry.py`: load `thea.tools` ⨝ `thea.integrations`; honor
   `enabled`, `requires_confirm`; stable tool list per session.
   *Rows are group switches; code defines the tools and decides confirmation
