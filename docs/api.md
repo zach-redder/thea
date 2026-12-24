@@ -104,11 +104,12 @@ notification on the phone once that's built.
 
 | Method | Path | Body / query | Purpose |
 |---|---|---|---|
-| POST | `/api/v1/phone/context` | `PhoneContext` (place, movement, battery, focus mode, now playing) | The phone pushes context on events (arriving home, focus changed) |
-| POST | `/api/v1/phone/share` | `{kind, content, title?}` | Share sheet -> "remember this" |
+| POST | `/api/v1/phone/context` | `PhoneContext` (place, movement, battery, focus mode, now playing) | The phone pushes context on events (arriving home, focus changed). Only the fields sent change; null clears one. `{kept: false}` while privacy mode is on |
+| POST | `/api/v1/phone/share` | `{kind, content, title?}` | Share sheet -> "remember this". `kind`: link, note or text, up to 400 characters. 409 while privacy mode is on |
+| POST | `/api/v1/metrics/log` | `{samples: [{area, name, value, day?}]}` | Health numbers, one per local day; sending a day again replaces it |
 | GET | `/api/v1/today` | — | Agenda, habits due, news from connected accounts |
-| GET | `/api/v1/stats/summary` | `?range=7d` | Headline numbers across every area |
-| GET | `/api/v1/stats/series` | `?area=sleep&range=30d` | One area as a time series |
+| GET | `/api/v1/stats/summary` | `?range=7d` | Every measure with data (`7d`, `30d`, `90d`, `365d`), with the period before for comparison |
+| GET | `/api/v1/stats/series` | `?area=sleep&range=30d` | One area: sleep, activity, body, habits, calendar, github or thea |
 | POST | `/api/v1/habits/list` | `{search?, offset, limit}` | Habits with streaks and today's status |
 | POST | `/api/v1/habits/create` | `{name, frequency, category?}` | Start a habit. `frequency`: daily, weekdays, weekends, weekly, 3 times a week, days like `mon, wed, fri`, or anytime |
 | POST | `/api/v1/habits/log` | `{habit_id, status, day?, notes?}` | `done`, `skipped` (excused), `missed` or `clear` (undo); today or the last week |
@@ -150,6 +151,47 @@ curl -X POST http://localhost:8000/api/v1/chat \
    - headers `Authorization: Bearer <token>`, `Content-Type: application/json`
    - JSON body `{"message": Message, "channel": "phone"}`
 3. **Get Dictionary Value** `reply` → **Speak Text**.
+
+### iOS automations: what the phone tells her
+
+Each is a Shortcuts **Automation** with one **Get Contents of URL** action:
+POST, the same two headers as above, and a JSON body. Turn off "Ask Before
+Running". Send only the fields that changed.
+
+| When (Automation trigger) | URL | JSON body |
+|---|---|---|
+| Arrive at a place | `/api/v1/phone/context` | `{"place": "home", "movement": "arriving"}` |
+| Leave a place | `/api/v1/phone/context` | `{"place": "home", "movement": "leaving"}` |
+| A Focus turns on | `/api/v1/phone/context` | `{"focus_mode": "work"}` |
+| A Focus turns off | `/api/v1/phone/context` | `{"focus_mode": null}` |
+| Battery falls below 20% | `/api/v1/phone/context` | `{"battery_percent": 20, "charging": false}` |
+| Charger connected | `/api/v1/phone/context` | `{"charging": true}` |
+
+Places are names you pick; coordinates are never sent. Shortcuts can't enter
+`null` in a dictionary: use a **Text** action with the JSON and send it as the
+request body (File).
+
+### iOS Shortcut: health numbers every morning
+
+A **Time of Day** automation. For each number, **Find Health Samples** (or
+**Calculate Statistics** for a sum), then one POST to `/api/v1/metrics/log`:
+
+```json
+{"samples": [
+  {"area": "sleep", "name": "hours", "value": 7.4},
+  {"area": "activity", "name": "steps", "value": 8200, "day": "2026-12-23"}
+]}
+```
+
+`day` defaults to today; a night's sleep belongs to the day you woke up, and
+yesterday's steps need yesterday's date. Accepted: `sleep/hours`,
+`activity/steps`, `activity/exercise_minutes`, `body/weight` (any unit, always
+the same one) and `body/resting_heart_rate`.
+
+### iOS Shortcut: "Remember this" in the share sheet
+
+Turn on **Show in Share Sheet** for URLs and text, then POST
+`{"kind": "link", "content": Shortcut Input}` to `/api/v1/phone/share`.
 
 Android works the same way with Tasker's HTTP Request action. Reaching the
 server from outside the house: [remote-access.md](remote-access.md).

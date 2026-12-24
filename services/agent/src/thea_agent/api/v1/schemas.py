@@ -1,9 +1,10 @@
 """Request/response models for the public API. JSON is snake_case and timestamps are UTC."""
 
+import re
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from thea_agent.channels.base import ChannelKind
 from thea_agent.integrations.oauth import Revocation
@@ -175,8 +176,80 @@ class ShareRequest(BaseModel):
     """Something the phone's share sheet sends to THEA ("remember this")."""
 
     kind: Literal["link", "note", "text"]
-    content: str = Field(min_length=1)
-    title: str | None = None
+    content: str = Field(min_length=1, max_length=400)
+    title: str | None = Field(default=None, max_length=300)
+
+    @model_validator(mode="after")
+    def _links_are_web_links(self) -> "ShareRequest":
+        if self.kind == "link" and not re.match(r"https?://\S+$", self.content.strip()):
+            raise ValueError("a link has to start with http:// or https://")
+        return self
+
+
+class ShareResponse(BaseModel):
+    remembered: bool
+
+
+class PhoneContextResponse(BaseModel):
+    kept: bool  # false while privacy mode is on
+
+
+class MetricSample(BaseModel):
+    area: str = Field(max_length=40)
+    name: str = Field(max_length=40)
+    value: float = Field(allow_inf_nan=False)
+    day: date | None = None  # local day; default today. A night's sleep belongs to the day he woke up
+
+
+class MetricLogRequest(BaseModel):
+    samples: list[MetricSample] = Field(min_length=1, max_length=400)
+
+
+class MetricLogResponse(BaseModel):
+    saved: int
+
+
+class StatPoint(BaseModel):
+    day: date
+    value: float | None  # null = no data for that day
+
+
+class StatSeries(BaseModel):
+    area: str
+    name: str
+    label: str
+    unit: str | None
+    how: Literal["average", "total", "latest"]  # what `value` is over the range
+    value: float
+    previous: float | None  # the same for the period before
+    points: list[StatPoint]  # oldest first, ending today
+
+
+class StatsSummaryResponse(BaseModel):
+    range_days: int
+    items: list[StatSeries]
+
+
+class StatsSeriesResponse(BaseModel):
+    area: str
+    range_days: int
+    series: list[StatSeries]
+
+
+class LifeItem(BaseModel):
+    id: int
+    content: str
+    occurred_at: datetime
+    kind: str  # conversation, phone, or the account it came from
+    conversation_id: int | None
+
+
+class LifeListResponse(BaseModel):
+    items: list[LifeItem]
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
 
 
 class HabitLogRequest(BaseModel):

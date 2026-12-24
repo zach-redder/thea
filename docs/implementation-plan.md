@@ -374,21 +374,22 @@ status), and an approval round-trips on web.
   ([infra/deploy/README.md](../infra/deploy/README.md)); fix CORS origins.
 - [ ] PWA hardening: install flow, offline shell, **Web Push** (VAPID keys;
   service worker; subscribe endpoint) for approvals and reminders.
-- [ ] Phone context API: implement `POST /api/v1/phone/context` and
+- [x] Phone context API: implement `POST /api/v1/phone/context` and
   `/phone/share` (contract `PhoneContext` exists); an iOS Shortcut and an
   automation pack documented in [api.md](api.md).
 - [x] Schema: `identity.habit_logs`, `stats.metrics` (workbook).
-- [ ] `stats/collectors/*` (calendar load, GitHub activity, habits, THEA
-  usage, phone context) and `stats/aggregators.py`.
+- [x] `stats/collectors/*` (calendar load, GitHub activity) and
+  `stats/numbers.py`; habits and THEA usage are counted live. *Left out: time at
+  places, which would mean keeping a location history.*
 - [ ] Vercel, Supabase and Render status (read-only tokens) as awareness
   sources and dashboard tiles.
-- [ ] Implement `GET /api/v1/today`, `/stats/summary`, `/stats/series`,
+- [x] Implement `GET /api/v1/today`, `/stats/summary`, `/stats/series`,
   `POST /habits/list`, `/habits/log`, `/life/list`.
-- [ ] Agent tool `get_stats` backed by the same aggregators.
+- [x] Agent tool `get_stats` backed by the same aggregators.
 - [ ] Web: Today, Stats, Habits, Life log, Settings pages; nav revamp (5 tabs);
   mini orb in the header.
-- [ ] Health data path (Apple Health export via Shortcut → `phone/context` or
-  a `metrics` batch endpoint).
+- [x] Health data path: `POST /api/v1/metrics/log`, with the Shortcut in
+  [api.md](api.md).
 - *Accept:* installed on the phone via Tailscale; a Shortcut can talk to her;
   habits can be checked off with one tap and the streak updates; asking "how
   did I sleep?" and the Sleep card agree.

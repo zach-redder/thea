@@ -80,3 +80,13 @@ def set_log(session: Session, habit_id: int, day: date, status: str | None, note
     session.execute(delete(_logs).where(_logs.c.routine_id == habit_id, _logs.c.day == day))
     if status is not None:
         session.execute(insert(_logs).values(routine_id=habit_id, day=day, status=status, notes=notes, logged_at=at))
+
+
+def daily_done(session: Session, first: date, last: date) -> dict[date, float]:
+    """How many habits were done each day."""
+    rows = session.execute(
+        select(_logs.c.day, func.count())
+        .where(_logs.c.status == "done", _logs.c.day.between(first, last))
+        .group_by(_logs.c.day)
+    )
+    return {day: float(n) for day, n in rows}

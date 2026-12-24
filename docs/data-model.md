@@ -157,8 +157,6 @@ proposed columns, in generator types.
 | `thea.integration_credentials` | Phase 3 | `id`, `integration_id` (references thea.integrations.id), `encrypted_token` TEXT, `expires_at` TIMESTAMPTZ, `scopes` TEXT[], `updated_at` TIMESTAMPTZ ([ADR 0009](decisions/0009-integration-credentials.md)) |
 | `thea.tools` + `autonomy` | Phase 8 | add `autonomy` INTEGER (0-4, see [agent-runtime.md](agent-runtime.md#autonomy-levels)) |
 | `thea.preferences` | Phase 8 | `id`, `key` TEXT, `value` JSONB, `context` TEXT, `source` TEXT, `updated_at` TIMESTAMPTZ (learned addressee thresholds, per-context behavior) |
-| `identity.habit_logs` | Phase 4 | `id`, `routine_id` (references identity.routines.id), `logged_at` TIMESTAMPTZ, `status` TEXT (`done`/`skipped`/`missed`), `notes` TEXT |
-| `stats` schema + `stats.metrics` | Phase 4 | `id`, `area` TEXT (sleep, steps, commits, ...), `name` TEXT, `value` NUMERIC, `unit` TEXT, `occurred_at` TIMESTAMPTZ, `source` TEXT |
 
 Notes for whoever adds these:
 - Follow the existing conventions: INTEGER identity keys, `TIMESTAMPTZ`,

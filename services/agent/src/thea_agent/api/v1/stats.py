@@ -1,11 +1,12 @@
 """Read-only life stats for the dashboard, plus habit check-offs. Design: docs/stats-and-dashboard.md."""
 
+import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, status
 
-from thea_agent.api.v1._not_implemented import not_implemented
 from thea_agent.api.v1.schemas import (
     AgendaEntry,
     AgendaResponse,
@@ -15,11 +16,23 @@ from thea_agent.api.v1.schemas import (
     HabitItem,
     HabitListResponse,
     HabitLogRequest,
+    LifeItem,
+    LifeListResponse,
     ListRequest,
+    MetricLogRequest,
+    MetricLogResponse,
+    StatPoint,
+    StatSeries,
+    StatsSeriesResponse,
+    StatsSummaryResponse,
     TodayResponse,
 )
 from thea_agent.core.services import Services
 from thea_agent.stats.habits import Habit, HabitError, UnknownHabit, utc_now
+from thea_agent.stats.numbers import Area, Sample, Series
+from thea_agent.tools.registry import ToolFailure
+from thea_db.db import transaction
+from thea_db.repositories import memory_repo
 
 router = APIRouter(tags=["stats"])
 
@@ -70,15 +83,47 @@ async def today(services: Services) -> TodayResponse:
     )
 
 
+Range = Literal["7d", "30d", "90d", "365d"]
+
+
+def _series(s: Series) -> StatSeries:
+    m = s.measure
+    return StatSeries(
+        area=m.area.value,
+        name=m.name,
+        label=m.label,
+        unit=m.unit,
+        how=m.how,
+        value=s.value,
+        previous=s.previous,
+        points=[StatPoint(day=d, value=v) for d, v in s.points],
+    )
+
+
 @router.get("/stats/summary")
-async def stats_summary(range: str = "7d") -> None:
-    not_implemented("stats summary")
+async def stats_summary(services: Services, range: Range = "7d") -> StatsSummaryResponse:
+    """Every measure that has data in the range."""
+    days = int(range[:-1])
+    found = await services.stats.series(days, utc_now())
+    return StatsSummaryResponse(range_days=days, items=[_series(s) for s in found])
 
 
 @router.get("/stats/series")
-async def stats_series(area: str, range: str = "30d") -> None:
-    """Time series for one area (sleep, steps, commits, ...) for a chart."""
-    not_implemented("stats series")
+async def stats_series(services: Services, area: Area, range: Range = "30d") -> StatsSeriesResponse:
+    """One area, day by day."""
+    days = int(range[:-1])
+    found = await services.stats.series(days, utc_now(), area)
+    return StatsSeriesResponse(area=area.value, range_days=days, series=[_series(s) for s in found])
+
+
+@router.post("/metrics/log")
+async def log_metrics(request: MetricLogRequest, services: Services) -> MetricLogResponse:
+    """Health numbers from the phone, one per day; sending a day again replaces it."""
+    samples = [Sample(s.area, s.name, s.value, s.day) for s in request.samples]
+    try:
+        return MetricLogResponse(saved=await services.stats.log(samples, utc_now()))
+    except ToolFailure as err:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
 
 
 @router.post("/habits/list")
@@ -120,7 +165,42 @@ async def archive_habit(id: int, services: Services) -> HabitArchiveResponse:
     return HabitArchiveResponse(archived=True)
 
 
+def _life_kind(source: str | None) -> tuple[str, int | None]:
+    """'conversation:12' -> conversation 12; 'integration:github' -> github; 'phone:share' -> phone."""
+    kind, _, rest = (source or "").partition(":")
+    if kind == "integration":
+        return rest, None
+    return kind or "conversation", int(rest) if kind == "conversation" and rest.isdigit() else None
+
+
 @router.post("/life/list")
-async def list_life_log(request: ListRequest) -> None:
+async def list_life_log(request: ListRequest, services: Services) -> LifeListResponse:
     """The documentation of life: a searchable timeline of events and memories."""
-    not_implemented("life log")
+
+    def query() -> LifeListResponse:
+        with transaction(services.session_factory) as session:
+            rows, total = memory_repo.life_log(
+                session, offset=request.offset, limit=request.limit, search=request.search
+            )
+        items = []
+        for row in rows:
+            assert row.occurred_at is not None  # the query leaves undated ones out
+            kind, conversation = _life_kind(row.source)
+            items.append(
+                LifeItem(
+                    id=row.id,
+                    content=row.content,
+                    occurred_at=row.occurred_at,
+                    kind=kind,
+                    conversation_id=conversation,
+                )
+            )
+        return LifeListResponse(
+            items=items,
+            total=total,
+            offset=request.offset,
+            limit=request.limit,
+            has_more=request.offset + len(rows) < total,
+        )
+
+    return await asyncio.to_thread(query)

@@ -37,7 +37,9 @@ from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.loop import LLM, TurnRunner
 from thea_agent.scheduler.jobs.daily_synthesis import DailySynthesis
+from thea_agent.stats.collectors import CalendarLoad, GitHubActivity
 from thea_agent.stats.habits import HabitBook, habit_tools
+from thea_agent.stats.numbers import StatsBook, stats_tool
 from thea_agent.stats.today import TodayView
 from thea_agent.tools.catalog import build_registry, make_platforms
 from thea_agent.tools.executor import ToolExecutor
@@ -46,6 +48,7 @@ from thea_db.control_store import ControlStore
 from thea_db.db import make_engine, make_session_factory
 from thea_db.link_store import LinkStore
 from thea_db.oauth_state_store import OAuthStateStore
+from thea_db.phone_store import PhoneStore
 from thea_db.session_store import SessionStore
 
 
@@ -67,6 +70,9 @@ class AppServices:
     awareness: AwarenessStore
     habits: HabitBook
     today: TodayView
+    stats: StatsBook
+    phone: PhoneStore
+    writer: MemoryWriter
     syncs: list[Sync]  # background awareness jobs, one per connected integration
 
 
@@ -130,8 +136,9 @@ def assemble_services(
         base_url=keys.plaid_url or PRODUCTION,
     )
     links = SessionLinks(LinkStore(redis), store)
-    habits = HabitBook(session_factory)
-    registry = build_registry(http, keys=keys, tokens=accounts, links=links, bank=bank, own=habit_tools(habits))
+    habits, stats, phone = HabitBook(session_factory), StatsBook(session_factory), PhoneStore(redis)
+    own = [*habit_tools(habits), stats_tool(stats)]
+    registry = build_registry(http, keys=keys, tokens=accounts, links=links, bank=bank, own=own)
     writer = MemoryWriter(embedder)
     github, calendar = GitHub(keys.github, http), GoogleCalendar(accounts, http)
     tools = ToolExecutor(registry, session_factory, control, clock=clock)
@@ -147,6 +154,7 @@ def assemble_services(
             retriever=retriever,
             tools=tools,
             awareness=awareness,
+            phone=phone,
         ),
         closer=SessionCloser(
             session_factory=session_factory,
@@ -167,11 +175,16 @@ def assemble_services(
         awareness=awareness,
         habits=habits,
         today=TodayView(session_factory, calendar, habits, awareness),
+        stats=stats,
+        phone=phone,
+        writer=writer,
         syncs=[
             GitHubSync(github, awareness, session_factory),
             CalendarSync(calendar, awareness, session_factory),
             EventSync(MergedPullRequests(github), writer, session_factory, awareness),
             EventSync(OwnEvents(calendar), writer, session_factory, awareness),
+            GitHubActivity(github, session_factory),
+            CalendarLoad(calendar, session_factory),
             *(PlatformSync(p, awareness, session_factory) for p in make_platforms(http, keys)),
         ],
     )

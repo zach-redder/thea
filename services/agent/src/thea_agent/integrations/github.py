@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -62,6 +62,15 @@ query($query: String!) {
           nodes { ... on RenamedTitleEvent { actor { login } } }
         }
       }
+    }
+  }
+}
+"""
+_CONTRIBUTIONS_QUERY = """
+query($from: DateTime!, $to: DateTime!) {
+  viewer {
+    contributionsCollection(from: $from, to: $to) {
+      contributionCalendar { weeks { contributionDays { date contributionCount } } }
     }
   }
 }
@@ -187,6 +196,19 @@ class GitHub:
             title = f' "{str(node["title"])[:MAX_TITLE_CHARS]}"' if own else ""
             found.append(f"{node['repository']['nameWithOwner']}#{node['number']}{title}")
         return found, int(data["merged"]["issueCount"])
+
+    async def contributions(self, begin: datetime, end: datetime) -> dict[date, int]:
+        """Contributions by day. Private ones are only counted when the token may read them."""
+        window = {k: f"{t.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}" for k, t in (("from", begin), ("to", end))}
+        answer = await self._send("POST", "/graphql", {"query": _CONTRIBUTIONS_QUERY, "variables": window})
+        if answer.get("errors") or not answer.get("data"):
+            raise ToolFailure("GitHub couldn't answer that query.")
+        weeks = answer["data"]["viewer"]["contributionsCollection"]["contributionCalendar"]["weeks"]
+        return {
+            date.fromisoformat(d["date"]): int(d["contributionCount"])
+            for week in weeks
+            for d in week["contributionDays"]
+        }
 
     async def comment(self, repo: str, number: int, body: str) -> str:
         if not _REPO.fullmatch(repo):  # it becomes part of a URL path: nothing but a real owner/name

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import Table, Text, and_, func, insert, literal, literal_column, select, text, true, tuple_, update
+from sqlalchemy import Table, Text, and_, func, insert, literal, literal_column, or_, select, text, true, tuple_, update
 from sqlalchemy import delete as sql_delete
 from sqlalchemy.orm import Session
 
@@ -28,6 +28,7 @@ STATUSES = (ACTIVE, SUPERSEDED, FORGOTTEN)
 _TS_CONFIG = "english"
 # `source` prefix of memories written from a connected account rather than a conversation.
 ACCOUNT_SOURCE = "integration:"
+LIFE_SALIENCE = 3  # the life log leaves out passing details
 
 
 @dataclass(frozen=True)
@@ -305,6 +306,26 @@ def list_memories(
         .offset(offset)
         .limit(limit)
     ).mappings()
+    return [_row(r) for r in rows], int(total)
+
+
+def life_log(session: Session, *, offset: int, limit: int, search: str | None = None) -> tuple[list[MemoryRow], int]:
+    """What mattered or happened, by when it happened: useful memories and up, account days, things he shared."""
+    source = _memories.c.source
+    condition = and_(
+        _active(),
+        _memories.c.occurred_at.is_not(None),
+        or_(
+            _memories.c.salience >= LIFE_SALIENCE,
+            source.startswith(ACCOUNT_SOURCE, autoescape=True),
+            source.startswith("phone:", autoescape=True),
+        ),
+    )
+    if search:
+        condition = and_(condition, _memories.c.content.icontains(search, autoescape=True))
+    total = session.execute(select(func.count()).select_from(_memories).where(condition)).scalar_one()
+    newest = (_memories.c.occurred_at.desc(), _memories.c.id.desc())
+    rows = session.execute(_select().where(condition).order_by(*newest).offset(offset).limit(limit)).mappings()
     return [_row(r) for r in rows], int(total)
 
 

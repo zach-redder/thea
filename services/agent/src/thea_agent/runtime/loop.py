@@ -27,11 +27,13 @@ from thea_agent.runtime import context_builder
 from thea_agent.runtime.context_builder import ClaudeRequest, LiveContext, MemoryNote, PromptLayers, Turn
 from thea_agent.runtime.intent_router import route
 from thea_agent.runtime.persona_guard import find_banned
+from thea_agent.runtime.phone import phone_lines
 from thea_agent.runtime.prompt_loader import load_layers
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolFinished, ToolOutcome, ToolStarted
 from thea_agent.tools.registry import ToolContext
 from thea_db.awareness_store import Awareness, AwarenessStore
 from thea_db.db import transaction
+from thea_db.phone_store import PhoneStore
 from thea_db.repositories import config_repo, conversation_repo, memory_repo, tool_repo
 from thea_db.repositories.config_repo import ConfigSnapshot
 from thea_db.repositories.tool_repo import ToolGroup
@@ -143,7 +145,9 @@ class TurnRunner:
         retriever: Recaller | None = None,
         tools: ToolExecutor | None = None,
         awareness: AwarenessStore | None = None,
+        phone: PhoneStore | None = None,
     ) -> None:
+        self._phone = phone
         self._awareness = awareness
         self._retriever = retriever
         self._tools = tools
@@ -182,7 +186,7 @@ class TurnRunner:
             timezone=config.timezone,
             location=config.location,
             room=room,
-            awareness=await self._news(prepared.groups),
+            awareness=(*await self._phone_news(config, now), *await self._news(prepared.groups)),
         )
         notes = [MemoryNote(r.memory.occurred_at, r.memory.content) for r in recalled]
         offered = await self._offered_tools(sid, prepared.groups)
@@ -295,6 +299,15 @@ class TurnRunner:
         except Exception as err:  # awareness is a nicety; a Redis hiccup must not cost the reply
             logger.warning("couldn't read awareness (%s)", type(err).__name__)
             return ()
+
+    async def _phone_news(self, config: ConfigSnapshot, now: datetime) -> list[str]:
+        if self._phone is None or config.privacy_mode:
+            return []
+        try:
+            return phone_lines(await self._phone.read(), now)
+        except Exception as err:  # same as the account news: never worth losing the reply over
+            logger.warning("couldn't read the phone's context (%s)", type(err).__name__)
+            return []
 
     async def _offered_tools(self, session_id: int, groups: dict[str, ToolGroup]) -> list[str]:
         """The conversation's tool list: chosen on its first turn and then kept, so the prefix stays cached."""
