@@ -6,7 +6,7 @@ Creating them doesn't connect anywhere; the first query or command does.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Protocol
@@ -20,9 +20,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from thea_agent.core.config import Settings
 from thea_agent.integrations.credentials import CredentialVault
 from thea_agent.integrations.github import GitHub, GitHubSync
-from thea_agent.integrations.google_auth import GoogleAuth
 from thea_agent.integrations.google_calendar import CalendarSync, GoogleCalendar
 from thea_agent.integrations.keys import ConnectorKeys
+from thea_agent.integrations.oauth import AppKeys, OAuthAccounts
 from thea_agent.integrations.platforms import PlatformSync
 from thea_agent.integrations.web import SessionLinks
 from thea_agent.llm.claude_client import ClaudeClient, LLMUnavailable, ModelT, StreamEvent, make_anthropic
@@ -58,7 +58,7 @@ class AppServices:
     http: httpx.AsyncClient  # shared by tools that call outside services
     vault: CredentialVault
     connected_by_key: frozenset[str]  # integrations whose key is in .env; nothing writes their rows
-    google: GoogleAuth
+    accounts: OAuthAccounts
     awareness: AwarenessStore
     syncs: list[Sync]  # background awareness jobs, one per connected integration
 
@@ -97,8 +97,7 @@ def assemble_services(
     http: httpx.AsyncClient | None = None,
     keys: ConnectorKeys | None = None,
     credential_key: str | None = None,
-    google_client_id: str | None = None,
-    google_client_secret: str | None = None,
+    oauth_apps: Mapping[str, AppKeys] | None = None,
     web_base_url: str = DEFAULT_WEB_URL,
 ) -> AppServices:
     store = SessionStore(redis)
@@ -112,17 +111,9 @@ def assemble_services(
         return datetime.now(UTC)
 
     vault = CredentialVault(credential_key, session_factory, clock=clock)
-    google = GoogleAuth(
-        google_client_id,
-        google_client_secret,
-        f"{web_base_url.rstrip('/')}/settings/google",
-        vault,
-        OAuthStateStore(redis),
-        http,
-        clock=clock,
-    )
+    accounts = OAuthAccounts(oauth_apps or {}, web_base_url, vault, OAuthStateStore(redis), http, clock=clock)
     links = SessionLinks(LinkStore(redis), store)
-    registry = build_registry(http, keys=keys, tokens=google, links=links)
+    registry = build_registry(http, keys=keys, tokens=accounts, links=links)
     tools = ToolExecutor(registry, session_factory, control, clock=clock)
     return AppServices(
         engine=engine,
@@ -151,11 +142,11 @@ def assemble_services(
         http=http,
         vault=vault,
         connected_by_key=keys.connected(),
-        google=google,
+        accounts=accounts,
         awareness=awareness,
         syncs=[
             GitHubSync(GitHub(keys.github, http), awareness, session_factory),
-            CalendarSync(GoogleCalendar(google, http), awareness, session_factory),
+            CalendarSync(GoogleCalendar(accounts, http), awareness, session_factory),
             *(PlatformSync(p, awareness, session_factory) for p in make_platforms(http, keys)),
         ],
     )
@@ -179,10 +170,7 @@ def build_services(settings: Settings) -> AppServices:
         credential_key=(
             settings.credential_encryption_key.get_secret_value() if settings.credential_encryption_key else None
         ),
-        google_client_id=settings.google_client_id,
-        google_client_secret=settings.google_client_secret.get_secret_value()
-        if settings.google_client_secret
-        else None,
+        oauth_apps=settings.oauth_apps(),
         web_base_url=settings.web_base_url,
     )
 

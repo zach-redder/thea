@@ -1,7 +1,7 @@
-"""Connected accounts: their status, and signing in to Google.
+"""Connected accounts: their status, and signing in.
 
-Google redirects the browser to the web app (WEB_BASE_URL/settings/google), which posts the code here
-with the bearer token. That keeps every agent route behind auth, callbacks included.
+The provider redirects the browser to the web app (WEB_BASE_URL/settings/<provider>), which posts the code
+here with the bearer token. That keeps every agent route behind auth, callbacks included.
 """
 
 import asyncio
@@ -9,62 +9,70 @@ import asyncio
 from fastapi import APIRouter, HTTPException, status
 
 from thea_agent.api.v1.schemas import (
+    AccountRequest,
     ConnectStarted,
     DisconnectResponse,
-    GoogleFinishRequest,
+    FinishSignInRequest,
     IntegrationList,
     IntegrationOut,
 )
-from thea_agent.core.services import Services
-from thea_agent.integrations.google_auth import CALENDAR, GoogleAuthError
+from thea_agent.core.services import AppServices, Services
 from thea_agent.integrations.google_calendar import CalendarSync
+from thea_agent.integrations.oauth import CALENDAR, SignInError
 from thea_db.db import transaction
 from thea_db.repositories import integration_repo
 
 router = APIRouter(prefix="/integrations", tags=["integrations"])
 
 
-@router.get("")
-async def list_integrations(services: Services) -> IntegrationList:
+async def _rows(services: AppServices) -> list[integration_repo.IntegrationRow]:
     def read() -> list[integration_repo.IntegrationRow]:
         with transaction(services.session_factory) as session:
             return integration_repo.list_integrations(session)
 
-    def state(row: integration_repo.IntegrationRow) -> str:
-        return "connected" if row.name in services.connected_by_key else row.status
+    return await asyncio.to_thread(read)
 
+
+@router.get("")
+async def list_integrations(services: Services) -> IntegrationList:
     return IntegrationList(
         items=[
             IntegrationOut(
                 name=row.name,
                 enabled=row.enabled,
-                status=state(row),
-                can_connect=row.name == CALENDAR and row.enabled and services.google.configured,
+                status="connected" if row.name in services.connected_by_key else row.status,
+                can_connect=row.enabled and services.accounts.configured(row.name),
             )
-            for row in await asyncio.to_thread(read)
+            for row in await _rows(services)
         ]
     )
 
 
-@router.post("/google/connect")
-async def connect_google(services: Services) -> ConnectStarted:
+@router.post("/connect")
+async def connect(body: AccountRequest, services: Services) -> ConnectStarted:
+    if not any(row.name == body.name and row.enabled for row in await _rows(services)):
+        raise HTTPException(status.HTTP_409_CONFLICT, "That account is switched off in THEA's database.")
     try:
-        return ConnectStarted(authorize_url=await services.google.start())
-    except GoogleAuthError as err:
+        return ConnectStarted(authorize_url=await services.accounts.start(body.name))
+    except SignInError as err:
         raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
 
 
-@router.post("/google/finish")
-async def finish_google(body: GoogleFinishRequest, services: Services) -> IntegrationOut:
+@router.post("/finish")
+async def finish(body: FinishSignInRequest, services: Services) -> IntegrationOut:
     try:
-        await services.google.finish(body.state, body.code)
-    except GoogleAuthError as err:
+        name = await services.accounts.finish(body.provider, body.state, body.code)
+    except SignInError as err:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
-    return IntegrationOut(name=CALENDAR, enabled=True, status="connected", can_connect=True)
+    return IntegrationOut(name=name, enabled=True, status="connected", can_connect=True)
 
 
-@router.post("/google/disconnect")
-async def disconnect_google(services: Services) -> DisconnectResponse:
-    revoked = await services.google.disconnect(CALENDAR)
-    await services.awareness.clear(CalendarSync.source)  # she stops knowing his schedule now, not at the next sync
-    return DisconnectResponse(disconnected=True, revoked=revoked)
+@router.post("/disconnect")
+async def disconnect(body: AccountRequest, services: Services) -> DisconnectResponse:
+    try:
+        revocation = await services.accounts.disconnect(body.name)
+    except SignInError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
+    if body.name == CALENDAR:
+        await services.awareness.clear(CalendarSync.source)  # she stops knowing his schedule now, not at the next sync
+    return DisconnectResponse(disconnected=True, revocation=revocation)

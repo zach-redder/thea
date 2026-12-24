@@ -1,5 +1,8 @@
 """Web search and page reading: only pages she was shown, never a private address. No network."""
 
+import asyncio
+import gzip
+import time
 from typing import Any
 
 import httpx
@@ -42,7 +45,7 @@ def reader(handle: Any, ips: dict[str, list[str]] | None = None) -> PageReader:
     async def resolve(host: str) -> list[str]:
         return (ips or {}).get(host, [PUBLIC])
 
-    return PageReader(httpx.AsyncClient(transport=httpx.MockTransport(handle)), resolve=resolve)
+    return PageReader(httpx.MockTransport(handle), resolve=resolve)
 
 
 def page(request: httpx.Request) -> httpx.Response:
@@ -138,3 +141,46 @@ async def test_a_huge_page_is_cut_off_while_downloading() -> None:
 
 def test_html_keeps_words_and_paragraphs() -> None:
     assert html_to_text("<nav>menu</nav><h1>A</h1><p>b&nbsp;c</p><style>x{}</style><li>d</li>") == ("", "A\nb c\nd")
+
+
+async def test_a_compressed_page_is_refused_rather_than_unpacked() -> None:
+    """2 MB of gzip can unpack to gigabytes before any size check sees it."""
+    seen: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        bomb = gzip.compress(b"a" * 50_000_000)
+        return httpx.Response(200, content=bomb, headers={"content-type": "text/html", "content-encoding": "gzip"})
+
+    with pytest.raises(ToolFailure, match="compressed"):
+        await reader(handle).read("https://example.com/")
+    assert seen[0].headers["Accept-Encoding"] == "identity"
+
+
+def test_a_flood_of_unclosed_tags_parses_quickly() -> None:
+    started = time.perf_counter()
+    html_to_text("<nav>" * 40_000 + "</svg>" * 40_000)
+    assert time.perf_counter() - started < 2
+
+
+async def test_two_sites_on_one_address_never_share_a_connection() -> None:
+    """The certificate is checked per connection, so reusing one would skip the check for the second name."""
+    connections = 0
+
+    async def serve(incoming: asyncio.StreamReader, outgoing: asyncio.StreamWriter) -> None:
+        nonlocal connections
+        connections += 1
+        while (await incoming.readline()).strip():  # one request, then keep the connection open
+            pass
+        outgoing.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nhi")
+        await outgoing.drain()
+        await incoming.read()
+        outgoing.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    http = PageReader().http
+    for host in ("a.example", "b.example"):
+        await http.get(f"http://127.0.0.1:{port}/", headers={"Host": host})
+    server.close()
+    assert connections == 2

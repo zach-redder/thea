@@ -1,4 +1,4 @@
-"""Connected accounts over HTTP: status list, Google connect/finish/disconnect. Google is mocked."""
+"""Connected accounts over HTTP: status list, connect/finish/disconnect. Google is mocked."""
 
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -15,12 +15,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import _NoKeyLLM, assemble_services
-from thea_agent.integrations.google_auth import CALENDAR_SCOPE
+from thea_agent.integrations.oauth import AppKeys
 from thea_agent.main import create_app
 from thea_db.models.thea import Integrations, Tools
 
 pytestmark = pytest.mark.integration
 
+CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events"
+FINISH = {"provider": "google", "code": "c"}
 AUTH = {"Authorization": "Bearer test-token"}
 
 
@@ -61,8 +63,7 @@ def make(
             embedder=None,
             http=httpx.AsyncClient(transport=httpx.MockTransport(google)),
             credential_key=Fernet.generate_key().decode(),
-            google_client_id=client_id,
-            google_client_secret="client-secret",
+            oauth_apps={"google": AppKeys(client_id, "client-secret")} if client_id else {},
         )
         settings = Settings(thea_api_token=SecretStr("test-token"), environment="test")
         app = create_app(settings, services=services)
@@ -93,27 +94,36 @@ def test_connect_finish_and_disconnect(make: Callable[..., TestClient]) -> None:
     }
     assert before["spotify"]["can_connect"] is False
 
-    url = client.post("/api/v1/integrations/google/connect", headers=AUTH).json()["authorize_url"]
+    url = client.post("/api/v1/integrations/connect", json={"name": "google_calendar"}, headers=AUTH).json()[
+        "authorize_url"
+    ]
     state = parse_qs(urlsplit(url).query)["state"][0]
-    done = client.post("/api/v1/integrations/google/finish", json={"state": state, "code": "c"}, headers=AUTH)
+    done = client.post("/api/v1/integrations/finish", json={**FINISH, "state": state}, headers=AUTH)
     assert done.status_code == 200 and "synthetic" not in done.text
     assert listed(client)["google_calendar"]["status"] == "connected"
 
-    replay = client.post("/api/v1/integrations/google/finish", json={"state": state, "code": "c"}, headers=AUTH)
+    replay = client.post("/api/v1/integrations/finish", json={**FINISH, "state": state}, headers=AUTH)
     assert replay.status_code == 400 and "expired" in replay.json()["detail"]
 
-    assert client.post("/api/v1/integrations/google/disconnect", headers=AUTH).status_code == 200
+    gone = client.post("/api/v1/integrations/disconnect", json={"name": "google_calendar"}, headers=AUTH)
+    assert gone.json() == {"disconnected": True, "revocation": "revoked"}
     assert listed(client)["google_calendar"]["status"] == "not_configured"
 
 
 def test_connecting_without_app_credentials_says_what_is_missing(make: Callable[..., TestClient]) -> None:
     client = make(client_id=None)
     assert listed(client)["google_calendar"]["can_connect"] is False
-    response = client.post("/api/v1/integrations/google/connect", headers=AUTH)
+    response = client.post("/api/v1/integrations/connect", json={"name": "google_calendar"}, headers=AUTH)
     assert response.status_code == 409 and "GOOGLE_CLIENT_ID" in response.json()["detail"]
 
 
 @pytest.mark.parametrize("action", ["connect", "finish", "disconnect"])
 def test_every_step_needs_the_token(make: Callable[..., TestClient], action: str) -> None:
-    body = {"state": "s", "code": "c"}
-    assert make().post(f"/api/v1/integrations/google/{action}", json=body).status_code == 401
+    body = {**FINISH, "name": "google_calendar", "state": "s"}
+    assert make().post(f"/api/v1/integrations/{action}", json=body).status_code == 401
+
+
+@pytest.mark.parametrize("name", ["github", "spotify", "made_up"])
+def test_only_enabled_accounts_with_a_sign_in_can_be_connected(make: Callable[..., TestClient], name: str) -> None:
+    response = make().post("/api/v1/integrations/connect", json={"name": name}, headers=AUTH)
+    assert response.status_code == 409  # github uses a key; spotify is switched off

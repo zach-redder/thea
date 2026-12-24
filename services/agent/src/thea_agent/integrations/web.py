@@ -13,6 +13,7 @@ import asyncio
 import html
 import re
 import socket
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from html.parser import HTMLParser
 from ipaddress import IPv4Address, IPv6Address, IPv6Network, ip_address
@@ -29,7 +30,7 @@ SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
 GROUP = "web_search"
 RESULTS = 8
 MAX_REDIRECTS = 5
-MAX_BYTES = 2_000_000
+MAX_BYTES = 500_000  # she sees at most 8,000 characters of it
 READABLE = ("text/html", "application/xhtml+xml", "text/plain", "text/markdown", "application/json")
 FRESHNESS = {"day": "pd", "week": "pw", "month": "pm", "year": "py"}
 _GLOBAL_V6 = IPv6Network("2000::/3")
@@ -42,7 +43,7 @@ class Links(Protocol):
     async def allowed(self, session_id: int, url: str) -> bool: ...
 
 
-_LINK = re.compile(r"(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/[^\s<>\"']*)?", re.IGNORECASE)
+_LINK = re.compile(r"(?<![\w-])(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/[^\s<>\"']*)?", re.IGNORECASE)
 
 
 def _typed_links(text: str) -> set[str]:
@@ -72,7 +73,7 @@ class SessionLinks:
 
 
 def _plain(text: object) -> str:
-    return html.unescape(re.sub(r"<[^>]+>", "", str(text or ""))).strip()
+    return html.unescape(re.sub(r"<[^>]+>", "", str(text or "")[:1000])).strip()
 
 
 class WebSearch:
@@ -108,23 +109,27 @@ class _Text(HTMLParser):
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.title = ""
+        self.title: list[str] = []
         self.parts: list[str] = []
         self._skipping: list[str] = []
+        self._open: Counter[str] = Counter()  # what is in _skipping, without searching it
         self._in_title = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in self.SKIP:
             self._skipping.append(tag)
+            self._open[tag] += 1
         elif tag == "title" and not self._skipping:
             self._in_title = True
         elif tag in self.BREAK:
             self.parts.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in self._skipping:
-            while self._skipping.pop() != tag:  # an unclosed inner tag ends with its parent
-                pass
+        if self._open[tag]:
+            inner = ""
+            while inner != tag:  # an unclosed inner tag ends with its parent
+                inner = self._skipping.pop()
+                self._open[inner] -= 1
         elif tag == "title":
             self._in_title = False
         elif tag in self.BREAK:
@@ -134,7 +139,7 @@ class _Text(HTMLParser):
         if self._skipping:
             return
         if self._in_title:
-            self.title += data
+            self.title.append(data)
         else:
             self.parts.append(data)
 
@@ -145,7 +150,7 @@ def html_to_text(source: str) -> tuple[str, str]:
     parser.feed(source)
     parser.close()
     lines = (" ".join(line.split()) for line in "".join(parser.parts).split("\n"))
-    return " ".join(parser.title.split()), "\n".join(line for line in lines if line)
+    return " ".join("".join(parser.title).split()), "\n".join(line for line in lines if line)
 
 
 async def resolve_host(host: str) -> list[str]:
@@ -163,8 +168,11 @@ def _is_public(address: str) -> bool:
 
 
 class PageReader:
-    def __init__(self, http: httpx.AsyncClient, *, resolve: Resolve = resolve_host) -> None:
-        self._http = http
+    def __init__(self, transport: httpx.AsyncBaseTransport | None = None, *, resolve: Resolve = resolve_host) -> None:
+        # Its own client, and never a reused connection: connections are pooled by address, and the
+        # certificate is only checked when one opens, so a second site on the same address would go unchecked.
+        transport = transport or httpx.AsyncHTTPTransport(limits=httpx.Limits(max_keepalive_connections=0))
+        self.http = httpx.AsyncClient(transport=transport, trust_env=False)
         self._resolve = resolve
 
     async def _public_address(self, host: str) -> str:
@@ -197,14 +205,18 @@ class PageReader:
         if url.scheme not in ("http", "https") or not url.host or url.port is not None or url.userinfo:
             raise ToolFailure("Only ordinary web addresses can be read.")
         ip = await self._public_address(url.host)
-        request = self._http.build_request(
+        request = self.http.build_request(
             "GET",
             url.copy_with(host=ip),
-            headers={"Host": url.netloc.decode(), "User-Agent": "Mozilla/5.0 (compatible; page-reader)"},
+            headers={
+                "Host": url.netloc.decode(),
+                "User-Agent": "Mozilla/5.0 (compatible; page-reader)",
+                "Accept-Encoding": "identity",  # a small compressed page can unpack to gigabytes
+            },
             timeout=TIMEOUT_S,
             extensions={"sni_hostname": url.raw_host.decode()},  # TLS still verifies the real name
         )
-        response = await self._http.send(request, stream=True, follow_redirects=False)
+        response = await self.http.send(request, stream=True, follow_redirects=False)
         try:
             if response.is_redirect:
                 return url.join(response.headers["location"])
@@ -213,19 +225,22 @@ class PageReader:
             kind = response.headers.get("content-type", "").split(";")[0].strip().lower()
             if kind not in READABLE:
                 raise ToolFailure("That isn't a page she can read as text.")
+            if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
+                raise ToolFailure("That site only sends compressed pages, which she doesn't open.")
             body = bytearray()
-            async for chunk in response.aiter_bytes():
+            async for chunk in response.aiter_bytes():  # nothing to unpack: see above
                 body += chunk
                 if len(body) >= MAX_BYTES:
                     break
         finally:
             await response.aclose()
-            self._http.cookies.clear()  # no site gets to recognize the next visit
+            self.http.cookies.clear()  # no site gets to recognize the next visit
         try:
             text = bytes(body[:MAX_BYTES]).decode(response.charset_encoding or "utf-8", errors="replace")
         except LookupError:
             text = bytes(body[:MAX_BYTES]).decode("utf-8", errors="replace")
-        return html_to_text(text) if "html" in kind else ("", text)
+        # In a thread: a hostile page must not hold up everything else while it's parsed.
+        return await asyncio.to_thread(html_to_text, text) if "html" in kind else ("", text)
 
 
 SEARCH_SCHEMA: dict[str, Any] = {

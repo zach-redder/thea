@@ -135,6 +135,9 @@ export type SessionEnd = {
   remembered: number
 }
 
+/** What happened to THEA's permission at the provider when an account was disconnected. */
+export type Revocation = 'revoked' | 'unconfirmed' | 'kept' | 'unsupported'
+
 export type Integration = {
   name: string
   enabled: boolean
@@ -271,15 +274,16 @@ export const theaApi = {
   stop: () => request<{ stopped: boolean; approvalsCancelled: number }>('POST', '/api/v1/stop'),
 
   integrations: () => request<{ items: Integration[] }>('GET', '/api/v1/integrations'),
-  /** Starts a Google sign-in; send the browser to the returned page. */
-  connectGoogle: () =>
-    request<{ authorizeUrl: string }>('POST', '/api/v1/integrations/google/connect'),
-  finishGoogle: (state: string, code: string) =>
-    request<Integration>('POST', '/api/v1/integrations/google/finish', { state, code }),
-  disconnectGoogle: () =>
-    request<{ disconnected: boolean; revoked: boolean }>(
+  /** Starts a sign-in; send the browser to the returned page. */
+  connectAccount: (name: string) =>
+    request<{ authorizeUrl: string }>('POST', '/api/v1/integrations/connect', { name }),
+  finishSignIn: (provider: string, state: string, code: string) =>
+    request<Integration>('POST', '/api/v1/integrations/finish', { provider, state, code }),
+  disconnectAccount: (name: string) =>
+    request<{ disconnected: boolean; revocation: Revocation }>(
       'POST',
-      '/api/v1/integrations/google/disconnect',
+      '/api/v1/integrations/disconnect',
+      { name },
     ),
 
   /** The conversation a reloaded client should resume, or null when there isn't one. */

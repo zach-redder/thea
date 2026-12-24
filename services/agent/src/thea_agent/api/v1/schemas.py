@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from thea_agent.channels.base import ChannelKind
+from thea_agent.integrations.oauth import Revocation
 
 
 class HealthResponse(BaseModel):
@@ -248,11 +249,19 @@ class ConnectStarted(BaseModel):
     authorize_url: str
 
 
-class GoogleFinishRequest(BaseModel):
+class AccountRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=50, description="A thea.integrations name")
+
+
+class FinishSignInRequest(BaseModel):
+    provider: str = Field(min_length=1, max_length=50, description="google, microsoft, spotify, twitch or plaid")
     state: str = Field(min_length=1, max_length=200)
     code: str = Field(min_length=1, max_length=2000)
 
 
 class DisconnectResponse(BaseModel):
     disconnected: bool
-    revoked: bool = Field(description="False if Google couldn't be told; remove access in the Google account too")
+    revocation: Revocation = Field(
+        description="revoked; unconfirmed or unsupported (remove THEA in the account's own settings too); "
+        "kept (another connected account shares the permission)"
+    )

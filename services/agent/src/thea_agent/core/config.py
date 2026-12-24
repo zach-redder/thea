@@ -13,6 +13,7 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from thea_agent.integrations.keys import ConnectorKeys
+from thea_agent.integrations.oauth import AppKeys
 
 # services/agent/src/thea_agent/core/config.py -> repo root
 REPO_ROOT = Path(__file__).resolve().parents[5]
@@ -40,6 +41,11 @@ class Settings(BaseSettings):
     credential_encryption_key: SecretStr | None = None
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
+    microsoft_client_id: str | None = None
+    microsoft_client_secret: SecretStr | None = None
+    spotify_client_id: str | None = None
+    twitch_client_id: str | None = None
+    twitch_client_secret: SecretStr | None = None
     github_token: SecretStr | None = None
     brave_search_api_key: SecretStr | None = None
     google_maps_api_key: SecretStr | None = None
@@ -51,7 +57,7 @@ class Settings(BaseSettings):
     discord_bot_token: SecretStr | None = None
     steam_api_key: SecretStr | None = None
     steam_id: str | None = None
-    # Where the web app is reached; Google sends sign-ins back here (HTTPS unless it's localhost).
+    # Where the web app is reached; sign-ins come back here (HTTPS unless it's localhost).
     web_base_url: str = "http://localhost:3000"
 
     voice_service_url: str = "http://localhost:8010"
@@ -74,6 +80,19 @@ class Settings(BaseSettings):
             steam=reveal(self.steam_api_key),
             steam_id=self.steam_id or None,
         )
+
+    def oauth_apps(self) -> dict[str, AppKeys]:
+        apps = {
+            "google": (self.google_client_id, self.google_client_secret),
+            "microsoft": (self.microsoft_client_id, self.microsoft_client_secret),
+            "spotify": (self.spotify_client_id, None),
+            "twitch": (self.twitch_client_id, self.twitch_client_secret),
+        }
+        return {
+            name: AppKeys(client_id, secret.get_secret_value() if secret else None)
+            for name, (client_id, secret) in apps.items()
+            if client_id
+        }
 
 
 @lru_cache

@@ -7,10 +7,10 @@ import httpx
 from thea_agent.integrations.directions import directions_tool
 from thea_agent.integrations.discord import Discord, discord_tools
 from thea_agent.integrations.github import GitHub, github_tools
-from thea_agent.integrations.google_auth import GoogleAuthError
 from thea_agent.integrations.google_calendar import GoogleCalendar, Tokens, calendar_tools
 from thea_agent.integrations.keys import ConnectorKeys
 from thea_agent.integrations.notion import Notion, notion_tools
+from thea_agent.integrations.oauth import SignInError
 from thea_agent.integrations.platforms import Platform, Render, Supabase, Vercel, platform_tools
 from thea_agent.integrations.steam import Steam, steam_tool
 from thea_agent.integrations.web import Links, PageReader, WebSearch, web_tools
@@ -20,7 +20,7 @@ from thea_agent.tools.registry import ToolRegistry
 
 class _NotSignedIn:
     async def access_token(self, integration: str) -> str:
-        raise GoogleAuthError("Google isn't connected.")
+        raise SignInError("That account isn't connected.")
 
 
 class _NoLinks:
@@ -49,7 +49,7 @@ def build_registry(
             weather_tool(http),
             *github_tools(GitHub(keys.github, http)),
             *calendar_tools(GoogleCalendar(tokens, http)),
-            *web_tools(WebSearch(keys.brave, http), PageReader(http), links or _NoLinks()),
+            *web_tools(WebSearch(keys.brave, http), PageReader(), links or _NoLinks()),
             directions_tool(keys.google_maps, http),
             *platform_tools(make_platforms(http, keys)),
             *notion_tools(Notion(keys.notion, http)),

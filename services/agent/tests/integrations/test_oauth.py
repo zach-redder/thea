@@ -1,4 +1,4 @@
-"""Google sign-in against a mocked Google: state and PKCE, token storage, refresh, revocation. Synthetic tokens."""
+"""Signing in to accounts against mocked providers: state and PKCE, storage, refresh, revocation. Synthetic tokens."""
 
 import asyncio
 import base64
@@ -16,7 +16,7 @@ from sqlalchemy import insert, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.integrations.credentials import CredentialVault
-from thea_agent.integrations.google_auth import CALENDAR, CALENDAR_SCOPE, GoogleAuth, GoogleAuthError
+from thea_agent.integrations.oauth import CALENDAR, AppKeys, OAuthAccounts, SignInError
 from thea_db.models.thea import Integrations
 from thea_db.oauth_state_store import OAuthStateStore
 
@@ -24,6 +24,9 @@ pytestmark = pytest.mark.integration
 
 NOW = datetime(2026, 12, 24, 12, tzinfo=UTC)
 REDIRECT = "http://localhost:3000/settings/google"
+CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events"
+KEYS = {n: AppKeys(f"{n}-client-id", f"{n}-client-secret") for n in ("google", "microsoft", "spotify", "twitch")}
+WEB = "http://localhost:3000/"
 
 
 class FakeGoogle:
@@ -66,17 +69,18 @@ def clock() -> Clock:
 
 @pytest.fixture
 def vault(db_session: Session, db_session_factory: sessionmaker[Session], clock: Clock) -> CredentialVault:
-    db_session.execute(insert(Integrations).values(name=CALENDAR, enabled=True, status="not_configured"))
+    for name in (CALENDAR, "gmail", "outlook", "spotify", "twitch"):
+        db_session.execute(insert(Integrations).values(name=name, enabled=True, status="not_configured"))
     return CredentialVault(Fernet.generate_key().decode(), db_session_factory, clock=clock)
 
 
 @pytest.fixture
 async def auth(
     vault: CredentialVault, google: FakeGoogle, clock: Clock, redis_url: str, redis_client: Any
-) -> AsyncIterator[GoogleAuth]:
+) -> AsyncIterator[OAuthAccounts]:
     redis = AsyncRedis.from_url(redis_url, decode_responses=True)
     http = httpx.AsyncClient(transport=httpx.MockTransport(google.handle))
-    yield GoogleAuth("client-id", "client-secret", REDIRECT, vault, OAuthStateStore(redis), http, clock=clock)
+    yield OAuthAccounts(KEYS, WEB, vault, OAuthStateStore(redis), http, clock=clock)
     await http.aclose()
     await redis.aclose()
 
@@ -85,28 +89,28 @@ def query(url: str) -> dict[str, str]:
     return {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
 
 
-async def connect(auth: GoogleAuth) -> None:
-    await auth.finish(query(await auth.start())["state"], "code-1")
+async def connect(auth: OAuthAccounts) -> None:
+    await auth.finish("google", query(await auth.start(CALENDAR))["state"], "code-1")
 
 
 def status(db_session: Session) -> str | None:
     return db_session.execute(select(Integrations.status).where(Integrations.name == CALENDAR)).scalar_one()
 
 
-async def test_start_asks_for_offline_calendar_access_with_pkce(auth: GoogleAuth) -> None:
-    url = await auth.start()
+async def test_start_asks_for_offline_calendar_access_with_pkce(auth: OAuthAccounts) -> None:
+    url = await auth.start(CALENDAR)
     assert url.startswith("https://accounts.google.com/o/oauth2/v2/auth?")
     q = query(url)
     assert q["scope"] == CALENDAR_SCOPE and q["redirect_uri"] == REDIRECT
     assert (q["access_type"], q["prompt"], q["code_challenge_method"]) == ("offline", "consent", "S256")
-    assert "client-secret" not in url
+    assert "client-secret" not in url and q["client_id"] == "google-client-id"
 
 
 async def test_finish_exchanges_the_code_and_stores_the_tokens(
-    auth: GoogleAuth, google: FakeGoogle, vault: CredentialVault, db_session: Session
+    auth: OAuthAccounts, google: FakeGoogle, vault: CredentialVault, db_session: Session
 ) -> None:
-    q = query(await auth.start())
-    await auth.finish(q["state"], "code-1")
+    q = query(await auth.start(CALENDAR))
+    await auth.finish("google", q["state"], "code-1")
 
     path, form = google.forms[0]
     assert path == "/token" and form["code"] == "code-1" and form["redirect_uri"] == REDIRECT
@@ -118,26 +122,26 @@ async def test_finish_exchanges_the_code_and_stores_the_tokens(
     assert status(db_session) == "connected"
 
 
-async def test_a_state_works_once_and_a_made_up_one_never_does(auth: GoogleAuth, google: FakeGoogle) -> None:
-    state = query(await auth.start())["state"]
-    await auth.finish(state, "code-1")
+async def test_a_state_works_once_and_a_made_up_one_never_does(auth: OAuthAccounts, google: FakeGoogle) -> None:
+    state = query(await auth.start(CALENDAR))["state"]
+    await auth.finish("google", state, "code-1")
     for bad in (state, "made-up"):
-        with pytest.raises(GoogleAuthError, match="expired"):
-            await auth.finish(bad, "code-2")
+        with pytest.raises(SignInError, match="expired"):
+            await auth.finish("google", bad, "code-2")
     assert len(google.forms) == 1  # Google is never asked to honour a sign-in we didn't start
 
 
 async def test_unticking_the_calendar_permission_does_not_count_as_connected(
-    auth: GoogleAuth, google: FakeGoogle, db_session: Session
+    auth: OAuthAccounts, google: FakeGoogle, db_session: Session
 ) -> None:
     google.token_body["scope"] = "openid"
-    with pytest.raises(GoogleAuthError, match="calendar permission"):
+    with pytest.raises(SignInError, match="calendar permission"):
         await connect(auth)
     assert status(db_session) == "not_configured"
 
 
 async def test_a_fresh_token_is_reused_and_an_old_one_refreshed_once(
-    auth: GoogleAuth, google: FakeGoogle, clock: Clock, vault: CredentialVault
+    auth: OAuthAccounts, google: FakeGoogle, clock: Clock, vault: CredentialVault
 ) -> None:
     await connect(auth)
     assert await auth.access_token(CALENDAR) == "synthetic-access-1"
@@ -153,43 +157,100 @@ async def test_a_fresh_token_is_reused_and_an_old_one_refreshed_once(
 
 
 async def test_a_dead_refresh_token_asks_for_a_reconnect(
-    auth: GoogleAuth, google: FakeGoogle, clock: Clock, vault: CredentialVault, db_session: Session
+    auth: OAuthAccounts, google: FakeGoogle, clock: Clock, vault: CredentialVault, db_session: Session
 ) -> None:
     await connect(auth)
     clock.now = NOW + timedelta(hours=2)
     google.token_status, google.token_body = 400, {"error": "invalid_grant"}
-    with pytest.raises(GoogleAuthError, match="reconnect"):
+    with pytest.raises(SignInError, match="reconnect"):
         await auth.access_token(CALENDAR)
     assert await vault.load(CALENDAR) is None
     assert status(db_session) == "expired"
 
 
 async def test_a_google_outage_keeps_the_connection(
-    auth: GoogleAuth, google: FakeGoogle, clock: Clock, vault: CredentialVault
+    auth: OAuthAccounts, google: FakeGoogle, clock: Clock, vault: CredentialVault
 ) -> None:
     await connect(auth)
     clock.now = NOW + timedelta(hours=2)
     google.token_status, google.token_body = 503, {}
-    with pytest.raises(GoogleAuthError, match="didn't answer"):
+    with pytest.raises(SignInError, match="didn't answer"):
         await auth.access_token(CALENDAR)
     assert await vault.load(CALENDAR) is not None
 
 
 async def test_disconnect_revokes_and_forgets(
-    auth: GoogleAuth, google: FakeGoogle, vault: CredentialVault, db_session: Session
+    auth: OAuthAccounts, google: FakeGoogle, vault: CredentialVault, db_session: Session
 ) -> None:
     await connect(auth)
-    await auth.disconnect(CALENDAR)
+    assert await auth.disconnect(CALENDAR) == "revoked"
     assert google.forms[-1] == ("/revoke", {"token": "synthetic-refresh-1"})
     assert await vault.load(CALENDAR) is None and status(db_session) == "not_configured"
-    with pytest.raises(GoogleAuthError, match="isn't connected"):
+    with pytest.raises(SignInError, match="isn't connected"):
         await auth.access_token(CALENDAR)
 
 
 async def test_start_says_what_is_missing(vault: CredentialVault, redis_url: str) -> None:
     redis = AsyncRedis.from_url(redis_url, decode_responses=True)
-    auth = GoogleAuth(None, None, REDIRECT, vault, OAuthStateStore(redis), httpx.AsyncClient(), clock=lambda: NOW)
-    assert not auth.configured
-    with pytest.raises(GoogleAuthError, match="GOOGLE_CLIENT_ID"):
-        await auth.start()
+    auth = OAuthAccounts({}, WEB, vault, OAuthStateStore(redis), httpx.AsyncClient(), clock=lambda: NOW)
+    assert not auth.configured(CALENDAR)
+    with pytest.raises(SignInError, match="GOOGLE_CLIENT_ID"):
+        await auth.start(CALENDAR)
     await redis.aclose()
+
+
+async def test_each_google_product_asks_only_for_its_own_permissions(auth: OAuthAccounts) -> None:
+    scope = query(await auth.start("gmail"))["scope"]
+    assert "gmail.readonly" in scope and "calendar" not in scope
+
+
+async def test_disconnecting_one_google_product_does_not_revoke_the_others(
+    auth: OAuthAccounts, google: FakeGoogle, vault: CredentialVault
+) -> None:
+    """Google revokes every permission THEA has at once, so it's only asked to when nothing else is connected."""
+    await connect(auth)
+    q = query(await auth.start("gmail"))
+    google.token_body = {**google.token_body, "refresh_token": "synthetic-refresh-2", "scope": q["scope"]}
+    assert await auth.finish("google", q["state"], "code-2") == "gmail"
+
+    assert await auth.disconnect(CALENDAR) == "kept"
+    assert await vault.load(CALENDAR) is None and await vault.load("gmail") is not None
+    assert await auth.disconnect("gmail") == "revoked"
+    assert [p for p, _ in google.forms].count("/revoke") == 1
+
+
+async def test_a_sign_in_cannot_be_finished_as_another_provider(auth: OAuthAccounts, google: FakeGoogle) -> None:
+    state = query(await auth.start("spotify"))["state"]
+    with pytest.raises(SignInError, match="expired"):
+        await auth.finish("google", state, "code-1")
+    assert google.forms == []
+
+
+async def test_spotify_uses_the_loopback_address_and_no_secret(auth: OAuthAccounts, google: FakeGoogle) -> None:
+    q = query(await auth.start("spotify"))
+    assert q["redirect_uri"] == "http://127.0.0.1:3000/settings/spotify"  # Spotify refuses "localhost"
+    google.token_body["scope"] = q["scope"]
+    await auth.finish("spotify", q["state"], "code-1")
+    form = google.forms[0][1]
+    assert form["redirect_uri"] == q["redirect_uri"] and "client_secret" not in form
+    assert await auth.disconnect("spotify") == "unsupported"  # it has no way to revoke
+
+
+async def test_microsoft_permissions_come_back_spelled_differently(auth: OAuthAccounts, google: FakeGoogle) -> None:
+    q = query(await auth.start("outlook"))
+    assert "offline_access" in q["scope"]
+    google.token_body["scope"] = "https://graph.microsoft.com/Mail.Read mail.send Calendars.Read"
+    assert await auth.finish("microsoft", q["state"], "code-1") == "outlook"
+
+
+async def test_twitch_lists_scopes_and_words_a_dead_token_its_own_way(
+    auth: OAuthAccounts, google: FakeGoogle, clock: Clock, vault: CredentialVault
+) -> None:
+    q = query(await auth.start("twitch"))
+    google.token_body["scope"] = ["user:read:follows"]
+    await auth.finish("twitch", q["state"], "code-1")
+    clock.now = NOW + timedelta(hours=5)
+    google.token_status, google.token_body = 400, {"status": 400, "message": "Invalid refresh token"}
+    with pytest.raises(SignInError, match="reconnect"):
+        await auth.access_token("twitch")
+    assert await vault.load("twitch") is None

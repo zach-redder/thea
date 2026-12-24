@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from sqlalchemy.orm import Session, sessionmaker
 
-from thea_agent.integrations.google_auth import CALENDAR
+from thea_agent.integrations.oauth import CALENDAR
 from thea_agent.tools.registry import ToolContext, ToolFailure, ToolSpec
 from thea_db.awareness_store import AwarenessStore
 from thea_db.db import transaction
