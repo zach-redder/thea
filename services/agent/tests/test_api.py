@@ -32,7 +32,7 @@ def test_api_fails_closed_when_no_token_is_configured() -> None:
 
 
 def test_unbuilt_endpoints_report_501() -> None:
-    response = make_client(TOKEN).get("/api/v1/today", headers={"Authorization": f"Bearer {TOKEN}"})
+    response = make_client(TOKEN).get("/api/v1/stats/summary", headers={"Authorization": f"Bearer {TOKEN}"})
 
     assert response.status_code == 501
 
@@ -63,11 +63,8 @@ def test_websocket_accepts_a_good_token() -> None:
 
 
 PLANNED_ROUTES = [
-    ("GET", "/api/v1/today", None),
     ("GET", "/api/v1/stats/summary", None),
     ("GET", "/api/v1/stats/series?area=sleep", None),
-    ("POST", "/api/v1/habits/list", {}),
-    ("POST", "/api/v1/habits/log", {"habit_id": 1}),
     ("POST", "/api/v1/life/list", {}),
     ("POST", "/api/v1/phone/context", {"place": "home", "movement": "arriving"}),
     ("POST", "/api/v1/phone/share", {"kind": "link", "content": "https://example.com"}),

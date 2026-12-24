@@ -1,6 +1,6 @@
 """Request/response models for the public API. JSON is snake_case and timestamps are UTC."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -181,8 +181,68 @@ class ShareRequest(BaseModel):
 
 class HabitLogRequest(BaseModel):
     habit_id: int
-    status: Literal["done", "skipped", "missed"] = "done"
-    notes: str | None = None
+    status: Literal["done", "skipped", "missed", "clear"] = "done"  # clear = undo
+    day: date | None = None  # local day; default today, up to a week back
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class HabitCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=100, pattern=r"\S")
+    frequency: str = Field(max_length=60)
+    category: str | None = Field(default=None, max_length=60)
+
+
+class HabitDay(BaseModel):
+    day: date
+    status: str | None
+    due: bool
+
+
+class HabitItem(BaseModel):
+    id: int
+    name: str
+    category: str | None
+    frequency: str | None
+    due: bool  # one of its days, whether or not it's done yet
+    today: str | None
+    streak: int
+    best: int
+    streak_unit: Literal["day", "week"]
+    done_30: int
+    recent: list[HabitDay]  # the last two weeks, oldest first
+
+
+class HabitListResponse(BaseModel):
+    items: list[HabitItem]
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
+
+
+class HabitArchiveResponse(BaseModel):
+    archived: bool
+
+
+class AgendaEntry(BaseModel):
+    title: str
+    start: datetime | date  # a plain date for all-day events
+    end: datetime | date
+    all_day: bool
+    location: str | None
+
+
+class AgendaResponse(BaseModel):
+    state: Literal["ok", "not_connected", "unavailable"]
+    items: list[AgendaEntry]
+
+
+class TodayResponse(BaseModel):
+    date: date
+    timezone: str
+    agenda: AgendaResponse
+    habits: list[HabitItem]  # due today, or already logged today
+    news: list[str]
 
 
 MemoryStatus = Literal["active", "superseded", "forgotten"]

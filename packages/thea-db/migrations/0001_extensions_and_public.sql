@@ -5,6 +5,7 @@ CREATE SCHEMA IF NOT EXISTS thea;
 CREATE SCHEMA IF NOT EXISTS identity;
 CREATE SCHEMA IF NOT EXISTS wardrobe;
 CREATE SCHEMA IF NOT EXISTS environment;
+CREATE SCHEMA IF NOT EXISTS stats;
 
 -- Registry of all schemas in the THEA database
 CREATE TABLE public.schema_registry (

@@ -177,3 +177,14 @@ CREATE TABLE identity.health (
     notes TEXT,
     updated_at TIMESTAMPTZ
 );
+
+-- Habit check-offs: at most one row per habit per local day
+CREATE TABLE identity.habit_logs (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    routine_id INTEGER NOT NULL,
+    day DATE NOT NULL,
+    status TEXT NOT NULL,
+    notes TEXT,
+    logged_at TIMESTAMPTZ NOT NULL,
+    FOREIGN KEY (routine_id) REFERENCES identity.routines(id)
+);

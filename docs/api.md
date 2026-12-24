@@ -106,11 +106,13 @@ notification on the phone once that's built.
 |---|---|---|---|
 | POST | `/api/v1/phone/context` | `PhoneContext` (place, movement, battery, focus mode, now playing) | The phone pushes context on events (arriving home, focus changed) |
 | POST | `/api/v1/phone/share` | `{kind, content, title?}` | Share sheet -> "remember this" |
-| GET | `/api/v1/today` | — | Agenda, habits due, overnight changes, THEA's one-liner |
+| GET | `/api/v1/today` | — | Agenda, habits due, news from connected accounts |
 | GET | `/api/v1/stats/summary` | `?range=7d` | Headline numbers across every area |
 | GET | `/api/v1/stats/series` | `?area=sleep&range=30d` | One area as a time series |
 | POST | `/api/v1/habits/list` | `{search?, offset, limit}` | Habits with streaks and today's status |
-| POST | `/api/v1/habits/log` | `{habit_id, status, notes?}` | Check a habit on or off |
+| POST | `/api/v1/habits/create` | `{name, frequency, category?}` | Start a habit. `frequency`: daily, weekdays, weekends, weekly, 3 times a week, days like `mon, wed, fri`, or anytime |
+| POST | `/api/v1/habits/log` | `{habit_id, status, day?, notes?}` | `done`, `skipped` (excused), `missed` or `clear` (undo); today or the last week |
+| POST | `/api/v1/habits/archive` | `?id=` | Stop tracking it; its history stays |
 | POST | `/api/v1/life/list` | `{search?, offset, limit}` | The life-log timeline |
 | POST | `/api/v1/stop` | — | Emergency stop: cancel in-flight turns and queued actions |
 

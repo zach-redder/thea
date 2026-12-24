@@ -209,3 +209,15 @@ class Health(Base):
     body_fat_percent = Column(Text)
     notes = Column(Text)
     updated_at = Column(DateTime(timezone=True))
+
+
+class HabitLogs(Base):
+    __tablename__ = "habit_logs"
+    __table_args__ = {"schema": "identity"}
+
+    id = Column(Integer, primary_key=True)
+    routine_id = Column(Integer, nullable=False)
+    day = Column(Date, nullable=False)
+    status = Column(Text, nullable=False)
+    notes = Column(Text)
+    logged_at = Column(DateTime(timezone=True), nullable=False)

@@ -377,7 +377,7 @@ status), and an approval round-trips on web.
 - [ ] Phone context API: implement `POST /api/v1/phone/context` and
   `/phone/share` (contract `PhoneContext` exists); an iOS Shortcut and an
   automation pack documented in [api.md](api.md).
-- [ ] Schema: `identity.habit_logs`, `stats.metrics` (workbook).
+- [x] Schema: `identity.habit_logs`, `stats.metrics` (workbook).
 - [ ] `stats/collectors/*` (calendar load, GitHub activity, habits, THEA
   usage, phone context) and `stats/aggregators.py`.
 - [ ] Vercel, Supabase and Render status (read-only tokens) as awareness

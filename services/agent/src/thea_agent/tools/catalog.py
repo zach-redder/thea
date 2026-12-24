@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import httpx
 
 from thea_agent.integrations.contacts import contacts_tool
@@ -24,7 +26,7 @@ from thea_agent.integrations.twitch import twitch_tool
 from thea_agent.integrations.web import Links, PageReader, WebSearch, web_tools
 from thea_agent.integrations.youtube import youtube_tool
 from thea_agent.tools.native.weather import weather_tool
-from thea_agent.tools.registry import ToolRegistry
+from thea_agent.tools.registry import ToolRegistry, ToolSpec
 
 
 class _NotSignedIn:
@@ -53,6 +55,7 @@ def build_registry(
     tokens: AppTokens | None = None,
     links: Links | None = None,
     bank: Bank | None = None,
+    own: Iterable[ToolSpec] = (),  # tools over THEA's own data, which need the database
 ) -> ToolRegistry:
     http = http or httpx.AsyncClient()
     keys = keys or ConnectorKeys()
@@ -77,5 +80,6 @@ def build_registry(
             twitch_tool(tokens, http),
             *home_tools(HomeAssistant(keys.home_assistant_url, keys.home_assistant, http)),
             finance_tool(bank or NoBank()),
+            *own,
         ]
     )

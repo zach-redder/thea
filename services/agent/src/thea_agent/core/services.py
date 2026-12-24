@@ -37,6 +37,8 @@ from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.loop import LLM, TurnRunner
 from thea_agent.scheduler.jobs.daily_synthesis import DailySynthesis
+from thea_agent.stats.habits import HabitBook, habit_tools
+from thea_agent.stats.today import TodayView
 from thea_agent.tools.catalog import build_registry, make_platforms
 from thea_agent.tools.executor import ToolExecutor
 from thea_db.awareness_store import AwarenessStore
@@ -63,6 +65,8 @@ class AppServices:
     accounts: OAuthAccounts
     bank: PlaidAccounts
     awareness: AwarenessStore
+    habits: HabitBook
+    today: TodayView
     syncs: list[Sync]  # background awareness jobs, one per connected integration
 
 
@@ -126,7 +130,8 @@ def assemble_services(
         base_url=keys.plaid_url or PRODUCTION,
     )
     links = SessionLinks(LinkStore(redis), store)
-    registry = build_registry(http, keys=keys, tokens=accounts, links=links, bank=bank)
+    habits = HabitBook(session_factory)
+    registry = build_registry(http, keys=keys, tokens=accounts, links=links, bank=bank, own=habit_tools(habits))
     writer = MemoryWriter(embedder)
     github, calendar = GitHub(keys.github, http), GoogleCalendar(accounts, http)
     tools = ToolExecutor(registry, session_factory, control, clock=clock)
@@ -160,6 +165,8 @@ def assemble_services(
         accounts=accounts,
         bank=bank,
         awareness=awareness,
+        habits=habits,
+        today=TodayView(session_factory, calendar, habits, awareness),
         syncs=[
             GitHubSync(github, awareness, session_factory),
             CalendarSync(calendar, awareness, session_factory),

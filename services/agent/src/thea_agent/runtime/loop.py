@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -30,7 +30,7 @@ from thea_agent.runtime.persona_guard import find_banned
 from thea_agent.runtime.prompt_loader import load_layers
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolFinished, ToolOutcome, ToolStarted
 from thea_agent.tools.registry import ToolContext
-from thea_db.awareness_store import AwarenessStore
+from thea_db.awareness_store import Awareness, AwarenessStore
 from thea_db.db import transaction
 from thea_db.repositories import config_repo, conversation_repo, memory_repo, tool_repo
 from thea_db.repositories.config_repo import ConfigSnapshot
@@ -59,6 +59,18 @@ AWARENESS_GROUPS = {
     "render": "render_status",
     "supabase": "supabase_status",
 }
+
+
+def news_lines(items: Sequence[Awareness], groups: Mapping[str, ToolGroup]) -> tuple[str, ...]:
+    """Lines from syncs whose switch is on right now, so turning one off takes effect immediately."""
+    return tuple(
+        line
+        for item in items
+        if (g := groups.get(AWARENESS_GROUPS.get(item.source, ""))) is not None and g.enabled
+        for line in item.lines
+    )
+
+
 FALLBACK_REPLY = "I'm having trouble thinking right now. Give me a minute and try again."
 STOPPED_REPLY = "Okay, stopped."
 GAVE_UP_REPLY = "I couldn't get that finished; it was taking too many steps."
@@ -279,12 +291,7 @@ class TurnRunner:
             return ()
         try:
             items = await self._awareness.current()
-            return tuple(
-                line
-                for item in items
-                if (g := groups.get(AWARENESS_GROUPS.get(item.source, ""))) is not None and g.enabled
-                for line in item.lines
-            )
+            return news_lines(items, groups)
         except Exception as err:  # awareness is a nicety; a Redis hiccup must not cost the reply
             logger.warning("couldn't read awareness (%s)", type(err).__name__)
             return ()
