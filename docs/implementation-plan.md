@@ -334,6 +334,8 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   webhook receiver for GitHub).
 - [ ] `scheduler/proactive.py` + a sync job per integration; notable events →
   memories.
+  *Sync jobs every 15 min publish awareness lines (Redis) into the live block;
+  GitHub done. Events → memories still to do.*
 - [ ] Tier 0 reflexes in the intent router (timers, simple commands).
   *Deferred to Phase 4: a timer needs push to reach him.*
 - [x] Audit log: every tool call into `thea.tool_calls`; shown on the Logs

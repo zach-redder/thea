@@ -45,7 +45,9 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
             yield
             return
         app.state.services = built = build_services(settings)
-        scheduler = build_scheduler(closer=built.closer, nightly=built.nightly, timezone=await _owner_timezone(built))
+        scheduler = build_scheduler(
+            closer=built.closer, nightly=built.nightly, timezone=await _owner_timezone(built), syncs=built.syncs
+        )
         scheduler.start()
         try:
             yield

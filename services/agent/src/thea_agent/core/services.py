@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Protocol
 
 import httpx
 from fastapi import Depends, HTTPException, Request, status
@@ -18,6 +18,8 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.core.config import Settings
+from thea_agent.integrations.credentials import CredentialVault
+from thea_agent.integrations.github import GitHub, GitHubSync
 from thea_agent.llm.claude_client import ClaudeClient, LLMUnavailable, ModelT, StreamEvent, make_anthropic
 from thea_agent.memory.consolidation import Consolidator
 from thea_agent.memory.extraction import Extractor, StructuredLLM
@@ -30,6 +32,7 @@ from thea_agent.runtime.loop import LLM, TurnRunner
 from thea_agent.scheduler.jobs.daily_synthesis import DailySynthesis
 from thea_agent.tools.catalog import build_registry
 from thea_agent.tools.executor import ToolExecutor
+from thea_db.awareness_store import AwarenessStore
 from thea_db.control_store import ControlStore
 from thea_db.db import make_engine, make_session_factory
 from thea_db.session_store import SessionStore
@@ -46,9 +49,15 @@ class AppServices:
     nightly: DailySynthesis
     control: ControlStore
     http: httpx.AsyncClient  # shared by tools that call outside services
+    vault: CredentialVault
+    syncs: list[Sync]  # background awareness jobs, one per connected integration
 
 
 HTTP_TIMEOUT_S = 10.0
+
+
+class Sync(Protocol):
+    async def run(self, now: datetime) -> None: ...
 
 
 class _NoKeyLLM:
@@ -75,18 +84,29 @@ def assemble_services(
     extraction_llm: StructuredLLM,
     embedder: Embedder | None,
     http: httpx.AsyncClient | None = None,
+    github_token: str | None = None,
+    credential_key: str | None = None,
 ) -> AppServices:
     store = SessionStore(redis)
     retriever = Retriever(session_factory, embedder)
     control = ControlStore(redis)
     http = http or httpx.AsyncClient(timeout=HTTP_TIMEOUT_S)
-    tools = ToolExecutor(build_registry(http), session_factory, control, clock=lambda: datetime.now(UTC))
+    github = GitHub(github_token, http)
+    awareness = AwarenessStore(redis)
+    tools = ToolExecutor(build_registry(http, github=github), session_factory, control, clock=lambda: datetime.now(UTC))
     return AppServices(
         engine=engine,
         session_factory=session_factory,
         redis=redis,
         store=store,
-        runner=TurnRunner(session_factory=session_factory, store=store, llm=llm, retriever=retriever, tools=tools),
+        runner=TurnRunner(
+            session_factory=session_factory,
+            store=store,
+            llm=llm,
+            retriever=retriever,
+            tools=tools,
+            awareness=awareness,
+        ),
         closer=SessionCloser(
             session_factory=session_factory,
             store=store,
@@ -99,6 +119,8 @@ def assemble_services(
         ),
         control=control,
         http=http,
+        vault=CredentialVault(credential_key, session_factory, clock=lambda: datetime.now(UTC)),
+        syncs=[GitHubSync(github, awareness)],
     )
 
 
@@ -116,6 +138,10 @@ def build_services(settings: Settings) -> AppServices:
         llm=claude,
         extraction_llm=claude,
         embedder=embedder,
+        github_token=settings.github_token.get_secret_value() if settings.github_token else None,
+        credential_key=(
+            settings.credential_encryption_key.get_secret_value() if settings.credential_encryption_key else None
+        ),
     )
 
 

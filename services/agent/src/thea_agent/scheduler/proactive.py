@@ -2,6 +2,7 @@
 
 - every 5 minutes: close conversations idle past the continuity window (extract their memories)
 - 03:30 in the owner's timezone: daily synthesis (consolidate memories, then refresh the narrative)
+- every 15 minutes: integration syncs (GitHub, ...) refresh what she knows without being asked
 
 Proactive jobs (briefs, nudges) arrive in Phase 6 and must respect do_not_disturb; these don't
 speak, so they don't. Started only by the real app lifespan, never in tests.
@@ -10,7 +11,7 @@ speak, so they don't. Started only by the real app lifespan, never in tests.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -24,6 +25,8 @@ SWEEP_JOB = "memory-sweep"
 CONSOLIDATION_JOB = "daily-synthesis"
 SWEEP_EVERY_MINUTES = 5
 CONSOLIDATION_HOUR, CONSOLIDATION_MINUTE = 3, 30
+SYNC_JOB = "sync"
+SYNC_EVERY_MINUTES = 15
 
 
 class Sweeper(Protocol):
@@ -32,6 +35,10 @@ class Sweeper(Protocol):
 
 class Nightly(Protocol):
     async def run(self, *, now: datetime) -> Any: ...
+
+
+class Sync(Protocol):
+    async def run(self, now: datetime) -> None: ...
 
 
 def _guarded(name: str, work: Callable[[], Awaitable[Any]]) -> Callable[[], Awaitable[None]]:
@@ -44,7 +51,13 @@ def _guarded(name: str, work: Callable[[], Awaitable[Any]]) -> Callable[[], Awai
     return job
 
 
-def build_scheduler(*, closer: Sweeper, nightly: Nightly, timezone: str | None) -> AsyncIOScheduler:
+def _runner(sync: Sync) -> Callable[[], Awaitable[None]]:
+    return lambda: sync.run(datetime.now(UTC))
+
+
+def build_scheduler(
+    *, closer: Sweeper, nightly: Nightly, timezone: str | None, syncs: Sequence[Sync] = ()
+) -> AsyncIOScheduler:
     scheduler = AsyncIOScheduler(timezone=UTC)
     scheduler.add_job(
         _guarded(SWEEP_JOB, lambda: closer.sweep(now=datetime.now(UTC))),
@@ -63,4 +76,15 @@ def build_scheduler(*, closer: Sweeper, nightly: Nightly, timezone: str | None) 
         coalesce=True,
         misfire_grace_time=3600,  # a laptop asleep at 03:30 still consolidates when it wakes
     )
+    for i, sync in enumerate(syncs):
+        job = f"{SYNC_JOB}-{type(sync).__name__.lower()}-{i}"
+        scheduler.add_job(
+            _guarded(job, _runner(sync)),
+            IntervalTrigger(minutes=SYNC_EVERY_MINUTES, timezone=UTC),
+            id=job,
+            name=job,
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now(UTC),  # know the state at startup, not 15 minutes later
+        )
     return scheduler

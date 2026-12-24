@@ -30,6 +30,7 @@ from thea_agent.runtime.persona_guard import find_banned
 from thea_agent.runtime.prompt_loader import load_layers
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolFinished, ToolOutcome, ToolStarted
 from thea_agent.tools.registry import ToolContext
+from thea_db.awareness_store import AwarenessStore
 from thea_db.db import transaction
 from thea_db.repositories import config_repo, conversation_repo, memory_repo, tool_repo
 from thea_db.repositories.config_repo import ConfigSnapshot
@@ -121,7 +122,9 @@ class TurnRunner:
         clock: Callable[[], datetime] = _utc_now,
         retriever: Recaller | None = None,
         tools: ToolExecutor | None = None,
+        awareness: AwarenessStore | None = None,
     ) -> None:
+        self._awareness = awareness
         self._retriever = retriever
         self._tools = tools
         self._factory = session_factory
@@ -154,7 +157,13 @@ class TurnRunner:
             fast_model=config.fast_model,
             deep_thread=len(last_reply.split()) >= DEEP_REPLY_WORDS,
         )
-        live = LiveContext(now=now, timezone=config.timezone, location=config.location, room=room)
+        live = LiveContext(
+            now=now,
+            timezone=config.timezone,
+            location=config.location,
+            room=room,
+            awareness=await self._news(),
+        )
         notes = [MemoryNote(r.memory.occurred_at, r.memory.content) for r in recalled]
         offered = await self._offered_tools(sid, prepared.groups)
         request = context_builder.build_request(
@@ -255,6 +264,15 @@ class TurnRunner:
             done.latency_ms,
         )
         yield TurnDone(sid, done.text, replied_at, done.model, flagged)
+
+    async def _news(self) -> tuple[str, ...]:
+        if self._awareness is None:
+            return ()
+        try:
+            return tuple(line for item in await self._awareness.current() for line in item.lines)
+        except Exception as err:  # awareness is a nicety; a Redis hiccup must not cost the reply
+            logger.warning("couldn't read awareness (%s)", type(err).__name__)
+            return ()
 
     async def _offered_tools(self, session_id: int, groups: dict[str, ToolGroup]) -> list[str]:
         """The conversation's tool list: chosen on its first turn and then kept, so the prefix stays cached."""
