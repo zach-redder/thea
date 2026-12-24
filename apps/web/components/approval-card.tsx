@@ -17,8 +17,7 @@ function secondsLeft(expiresAt: string): number {
 function preview(args: Record<string, unknown>): [string, string][] {
   return (
     Object.entries(args)
-      // Every field, never a subset: he approves exactly what will run.
-      .filter(([, v]) => v !== null && v !== undefined && v !== '')
+      // Every field, empty ones included, never a subset: he approves exactly what will run.
       .map(([k, v]) => [
         k.replace(/([A-Z])/g, ' $1').toLowerCase(),
         v === null || v === undefined || v === ''
