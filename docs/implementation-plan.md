@@ -44,7 +44,7 @@ Do this at the start of every session:
 |---|---|---|
 | 0 | Foundation | ✅ done |
 | 1 | She talks (text, persona, sessions) | ✅ done (1a acceptance waits on the workbook paste) |
-| 2 | She remembers | ⬜ next |
+| 2 | She remembers | 🟡 built; waits on the workbook paste and the `identity.context` rewrite decision |
 | 3 | She can do things (tools, approvals, calendar, GitHub) | ⬜ |
 | 4 | She's on your phone and you can see your life (dashboard, stats, habits) | ⬜ |
 | 5 | She speaks and hears (ElevenLabs, STT, wake word) | ⬜ |
@@ -230,18 +230,18 @@ prefix test. Don't add retrieval yet; it's Phase 2.
 ### Tasks
 - [ ] Schema: `thea.memories` gets `status`, `superseded_by`,
   `last_recalled_at` (workbook).
-- [ ] `memory/writer.py`: Voyage embeddings (1024-d, ADR 0012), insert, dedupe by
+- [x] `memory/writer.py`: Voyage embeddings (1024-d, ADR 0012), insert, dedupe by
   similarity threshold.
-- [ ] `memory/extraction.py`: fast-model pass → structured operations
+- [x] `memory/extraction.py`: fast-model pass → structured operations
   (`remember`, `update_fact`, `link`, `forget`) validated with Pydantic.
-- [ ] Trigger extraction on session idle (Redis TTL event or a scheduler
+- [x] Trigger extraction on session idle (Redis TTL event or a scheduler
   sweep) and via `POST /api/v1/sessions/end`.
-- [ ] `memory_repo.py` + `memory/retrieval.py`: pgvector search, scoring
+- [x] `memory_repo.py` + `memory/retrieval.py`: pgvector search, scoring
   (similarity × recency × salience + entity boost), entity-linked retrieval,
   top ≈ 6.
-- [ ] Wire retrieval into `context_builder.py` (below the cache breakpoint).
-- [ ] "Forget that" flow: explicit user command and the web browser delete.
-- [ ] `POST /api/v1/memories/list` (semantic search when `search` set); web
+- [x] Wire retrieval into `context_builder.py` (below the cache breakpoint).
+- [x] "Forget that" flow: explicit user command and the web browser delete.
+- [x] `POST /api/v1/memories/list` (semantic search when `search` set); web
   Memory page becomes real (search, filter, delete, "why do you remember
   this?" provenance).
 - [ ] `scheduler/jobs/daily_synthesis.py`: nightly consolidation + rewrite of
@@ -253,6 +253,36 @@ prefix test. Don't add retrieval yet; it's Phase 2.
 
 **Definition of done:** the "Mid-thought" and "Across surfaces" scenes in
 [vision.md](vision.md#what-good-feels-like) work in text.
+
+**Notes:**
+
+- *2026-12-24:* Built and tested (synthetic data; the LLM and Voyage are
+  faked in tests, so no credits spent). The acceptance test
+  `test_a_fact_told_one_day_is_used_in_a_new_conversation_the_next_day` runs
+  the real turn loop, closes the session on the idle sweep and recalls the
+  fact in a new conversation on another channel the next day. Corrections
+  supersede (writer tests), near-duplicates merge (per write at 0.90, nightly
+  at 0.92), and privacy mode writes nothing.
+- Still open: the schema box waits on Zach pasting the revised Phase 1 rows
+  (migrations were generated from a patched copy of the workbook).
+  `daily_synthesis.py` does consolidation only: rewriting `identity.context`
+  every night would overwrite hand-entered data, so it needs a decision.
+- Differences from the plan: `/memories/list` search is a literal substring
+  match. That's more predictable for a browser than semantic search, and
+  semantic recall is what she uses herself. A spoken "forget that" takes
+  effect when the conversation closes (extraction emits `forget`), not
+  instantly; the web Forget is instant. Guests and ambient speech get handled
+  with voice (Phase 5); for now privacy mode is the switch.
+- Security review fixes: recalled memories are flattened, capped and fenced
+  as data in the prompt. The extraction input is JSON lines. Operations can
+  only touch memories shown to the model, at most five per conversation.
+  Delete removes every earlier version. A conversation touched in privacy
+  mode is never distilled. That last marker lives in Redis for 7 days; a
+  durable `private` flag on `thea.conversations` needs a workbook row.
+- Web: first screen in the blue direction. Tokens moved from ember to
+  arc/glint blue, soft synthesized interface sounds with a Settings switch,
+  and Memory as a timeline whose node size and glow show salience, with
+  provenance links into Logs.
 
 ---
 

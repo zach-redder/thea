@@ -56,6 +56,20 @@ export function SessionLog() {
       (page) => !cancelled && apply(page, 0),
       (err: unknown) => !cancelled && fail(err, 0),
     )
+    // Deep link from Memory ("from this conversation"): /logs#session-42 opens that conversation.
+    const linked = /^#session-(\d+)$/.exec(window.location.hash)
+    if (linked) {
+      theaApi.session(Number(linked[1])).then(
+        (detail) => {
+          if (cancelled) return
+          setOpen(detail)
+          window.requestAnimationFrame(() =>
+            document.getElementById(`session-${detail.id}`)?.scrollIntoView({ block: 'start' }),
+          )
+        },
+        () => undefined, // gone or unreadable: the list still shows
+      )
+    }
     return () => {
       cancelled = true
     }
@@ -88,7 +102,7 @@ export function SessionLog() {
         This device isn&rsquo;t paired.{' '}
         <Link
           href="/settings"
-          className="font-semibold text-ember underline-offset-4 hover:underline"
+          className="font-semibold text-arc underline-offset-4 hover:underline"
         >
           Pair it in Settings
         </Link>
@@ -103,7 +117,7 @@ export function SessionLog() {
         <button
           type="button"
           onClick={() => load(0)}
-          className="font-semibold text-ember hover:underline"
+          className="font-semibold text-arc hover:underline"
         >
           Try again
         </button>
@@ -114,7 +128,7 @@ export function SessionLog() {
     return (
       <p className="text-muted">
         No conversations yet.{' '}
-        <Link href="/" className="font-semibold text-ember hover:underline">
+        <Link href="/" className="font-semibold text-arc hover:underline">
           Say hi
         </Link>
         .
@@ -124,14 +138,39 @@ export function SessionLog() {
 
   return (
     <div className="flex flex-col gap-4">
+      {open && !items.some((s) => s.id === open.id) && (
+        <section
+          id={`session-${open.id}`}
+          aria-label="Linked conversation"
+          className="scroll-mt-6 rounded-[var(--radius-card)] border border-arc/40 bg-panel px-5 py-4"
+        >
+          <p className="mb-3 text-xs text-muted">
+            {formatWhen(open.lastActiveAt ?? open.startedAt)}
+          </p>
+          <ol className="flex flex-col gap-2">
+            {open.messages.map((m) => (
+              <li key={m.id} className="text-sm leading-relaxed">
+                <span className={`font-semibold ${m.role === 'user' ? 'text-arc' : 'text-glint'}`}>
+                  {m.role === 'user' ? 'You' : 'THEA'}
+                </span>{' '}
+                <span className="whitespace-pre-wrap">{m.content}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       <ul className="flex flex-col gap-3">
         {items.map((s) => (
-          <li key={s.id} className="rounded-[var(--radius-card)] border border-line bg-panel">
+          <li
+            key={s.id}
+            id={`session-${s.id}`}
+            className="scroll-mt-6 rounded-[var(--radius-card)] border border-line bg-panel"
+          >
             <button
               type="button"
               onClick={() => void toggle(s.id)}
               aria-expanded={open?.id === s.id}
-              className="flex w-full flex-col gap-1 px-5 py-4 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember"
+              className="flex w-full flex-col gap-1 px-5 py-4 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-arc"
             >
               <span className="flex items-center justify-between gap-4 text-xs text-muted">
                 <span>{formatWhen(s.lastActiveAt ?? s.startedAt)}</span>
@@ -146,7 +185,7 @@ export function SessionLog() {
                 {open.messages.map((m) => (
                   <li key={m.id} className="text-sm leading-relaxed">
                     <span
-                      className={`font-semibold ${m.role === 'user' ? 'text-ember' : 'text-tide'}`}
+                      className={`font-semibold ${m.role === 'user' ? 'text-arc' : 'text-glint'}`}
                     >
                       {m.role === 'user' ? 'You' : 'THEA'}
                     </span>{' '}
@@ -162,7 +201,7 @@ export function SessionLog() {
         <button
           type="button"
           onClick={() => load(items.length)}
-          className="self-center rounded-full border border-line px-6 py-2 text-sm font-semibold hover:border-ember"
+          className="self-center rounded-full border border-line px-6 py-2 text-sm font-semibold hover:border-arc"
         >
           Load more
         </button>

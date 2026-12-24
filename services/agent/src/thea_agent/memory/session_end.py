@@ -92,7 +92,10 @@ class SessionCloser:
         skipped = None
         if not any(m.role == "user" for m in loaded.messages):
             skipped = "empty"
-        elif loaded.config is not None and loaded.config.privacy_mode:
+        elif (loaded.config is not None and loaded.config.privacy_mode) or await self._store.is_private(
+            conversation_id
+        ):
+            # Privacy on now, or on for any turn of this conversation (marked by the turn loop).
             skipped = "privacy_mode"
         if skipped:
             await asyncio.to_thread(self._end, conversation_id, now, None)

@@ -58,6 +58,47 @@ export type SessionDetail = Omit<SessionSummary, 'messageCount' | 'preview'> & {
   messages: SessionMessage[]
 }
 
+export type MemoryStatus = 'active' | 'superseded' | 'forgotten'
+
+export type MemoryItem = {
+  id: number
+  content: string
+  occurredAt: string | null
+  createdAt: string | null
+  lastRecalledAt: string | null
+  salience: number | null
+  status: MemoryStatus
+  supersededBy: number | null
+  source: string | null
+  /** The conversation it came from ("why do you remember this?"). */
+  conversationId: number | null
+  relatedTable: string | null
+  relatedId: number | null
+  relatedName: string | null
+}
+
+export type MemoryListRequest = {
+  search?: string
+  status?: MemoryStatus
+  offset?: number
+  limit?: number
+}
+
+export type MemoryList = {
+  items: MemoryItem[]
+  total: number
+  offset: number
+  limit: number
+  hasMore: boolean
+}
+
+export type SessionEnd = {
+  sessionId: number
+  ended: boolean
+  summary: string | null
+  remembered: number
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -161,6 +202,20 @@ export const theaApi = {
     request<SessionList>('POST', '/api/v1/sessions/list', { offset, limit }),
   session: (id: number) =>
     request<SessionDetail>('GET', `/api/v1/session?id=${encodeURIComponent(id)}`),
+
+  endSession: (sessionId?: number) =>
+    request<SessionEnd>(
+      'POST',
+      '/api/v1/sessions/end',
+      sessionId === undefined ? {} : { sessionId },
+    ),
+
+  listMemories: (body: MemoryListRequest) =>
+    request<MemoryList>('POST', '/api/v1/memories/list', body),
+  forgetMemory: (id: number) =>
+    request<MemoryItem>('POST', `/api/v1/memories/forget?id=${encodeURIComponent(id)}`),
+  deleteMemory: (id: number) =>
+    request<{ deleted: boolean }>('POST', `/api/v1/memories/delete?id=${encodeURIComponent(id)}`),
 
   /** The conversation a reloaded client should resume, or null when there isn't one. */
   async currentSession(): Promise<SessionDetail | null> {

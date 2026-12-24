@@ -23,7 +23,7 @@ export default function HealthPage() {
         <span
           aria-hidden
           className={`size-3 rounded-full ${
-            status.kind === 'up' ? 'bg-tide' : status.kind === 'down' ? 'bg-alert' : 'animate-pulse bg-muted'
+            status.kind === 'up' ? 'bg-glint' : status.kind === 'down' ? 'bg-alert' : 'animate-pulse bg-muted'
           }`}
         />
         <div>

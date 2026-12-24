@@ -1,4 +1,5 @@
 import { PairingCard } from '@/components/pairing-card'
+import { SoundToggle } from '@/components/sound-toggle'
 
 export default function SettingsPage() {
   return (
@@ -11,6 +12,7 @@ export default function SettingsPage() {
         </p>
       </div>
       <PairingCard />
+      <SoundToggle />
     </section>
   )
 }

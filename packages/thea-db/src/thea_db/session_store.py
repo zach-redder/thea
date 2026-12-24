@@ -16,6 +16,8 @@ from redis.asyncio import Redis
 SESSION_TTL_S = 24 * 60 * 60
 DEFAULT_MAX_TURNS = 40
 _CURRENT_KEY = "session:current"
+# Longer than any idle window: a conversation touched in privacy mode must never be distilled.
+PRIVATE_TTL_S = 7 * 24 * 60 * 60
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,10 @@ def _turns_key(session_id: int) -> str:
 
 def _meta_key(session_id: int) -> str:
     return f"session:{session_id}:meta"
+
+
+def _private_key(session_id: int) -> str:
+    return f"session:{session_id}:private"
 
 
 class SessionStore:
@@ -97,3 +103,10 @@ class SessionStore:
 
     async def get_meta(self, session_id: int) -> dict[str, str]:
         return cast(dict[str, str], await cast(Any, self._redis.hgetall(_meta_key(session_id))))
+
+    async def mark_private(self, session_id: int) -> None:
+        """A turn in this conversation ran in privacy mode: nothing from it may become a memory."""
+        await self._redis.set(_private_key(session_id), "1", ex=PRIVATE_TTL_S)
+
+    async def is_private(self, session_id: int) -> bool:
+        return bool(await self._redis.exists(_private_key(session_id)))

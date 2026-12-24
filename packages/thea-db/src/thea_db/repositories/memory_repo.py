@@ -221,25 +221,44 @@ def merge_into(session: Session, memory_id: int, *, salience: int, occurred_at: 
 
 
 def supersede(session: Session, old_id: int, new_id: int) -> None:
-    session.execute(update(_memories).where(_memories.c.id == old_id).values(status=SUPERSEDED, superseded_by=new_id))
+    # The old version stops being searchable; only the correction is recalled.
+    session.execute(
+        update(_memories)
+        .where(_memories.c.id == old_id)
+        .values(status=SUPERSEDED, superseded_by=new_id, embedding=None)
+    )
+
+
+def _with_history(session: Session, memory_id: int) -> list[int]:
+    """The memory plus every earlier version that was corrected or merged into it, transitively."""
+    chain = select(_memories.c.id).where(_memories.c.id == memory_id).cte("chain", recursive=True)
+    older = _memories.alias("older")
+    chain = chain.union(select(older.c.id).where(older.c.superseded_by == chain.c.id))
+    return [int(r[0]) for r in session.execute(select(chain.c.id))]
 
 
 def forget(session: Session, memory_id: int) -> bool:
-    """Honor "forget that": hide it everywhere and drop its embedding (docs/memory.md#maintenance)."""
-    result = session.execute(
-        update(_memories)
-        .where(_memories.c.id == memory_id)
-        .values(status=FORGOTTEN, embedding=None)
-        .returning(_memories.c.id)
-    )
-    return result.first() is not None
+    """Honor "forget that": hide it and its earlier versions everywhere, dropping embeddings (docs/memory.md)."""
+    ids = _with_history(session, memory_id)
+    if not ids:
+        return False
+    session.execute(update(_memories).where(_memories.c.id.in_(ids)).values(status=FORGOTTEN, embedding=None))
+    return True
 
 
 def delete(session: Session, memory_id: int) -> bool:
-    """Remove the row entirely (the memory browser's delete). References to it are cleared first."""
-    session.execute(update(_memories).where(_memories.c.superseded_by == memory_id).values(superseded_by=None))
-    result = session.execute(sql_delete(_memories).where(_memories.c.id == memory_id).returning(_memories.c.id))
-    return result.first() is not None
+    """Erase it and every earlier version of it (the memory browser's delete), so no copy survives."""
+    ids = _with_history(session, memory_id)
+    if not ids:
+        return False
+    # Anything else pointing into the chain (shouldn't happen, but no dangling references).
+    session.execute(
+        update(_memories)
+        .where(_memories.c.superseded_by.in_(ids), _memories.c.id.not_in(ids))
+        .values(superseded_by=None)
+    )
+    session.execute(sql_delete(_memories).where(_memories.c.id.in_(ids)))
+    return True
 
 
 def link(session: Session, memory_id: int, related_table: str, related_id: int) -> bool:

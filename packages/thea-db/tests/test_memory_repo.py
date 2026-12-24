@@ -103,11 +103,10 @@ def test_forget_clears_the_embedding_and_delete_removes_the_row(db_session: Sess
     assert forgotten is not None
     assert (forgotten.status, forgotten.has_embedding) == ("forgotten", False)
 
-    # Deleting a memory another row points at must not break the reference.
+    # Deleting a memory takes its earlier versions with it: no copy of what was said survives.
     assert memory_repo.delete(db_session, new.id) is True
     assert memory_repo.get_memory(db_session, new.id) is None
-    old_now = memory_repo.get_memory(db_session, old.id)
-    assert old_now is not None and old_now.superseded_by is None
+    assert memory_repo.get_memory(db_session, old.id) is None
     assert memory_repo.delete(db_session, new.id) is False
 
 
@@ -179,3 +178,21 @@ def test_list_memories_searches_text_literally(db_session: Session) -> None:
     assert [r.id for r in rows] == [pct.id]
     rows, _ = memory_repo.list_memories(db_session, status=None, offset=0, limit=10, search="%")
     assert [r.id for r in rows] == [pct.id]  # % is a character here, not a wildcard
+
+
+def test_forget_and_delete_cover_every_earlier_version(db_session: Session) -> None:
+    v1 = add(db_session, "Launch is Wednesday.", vec(1, 0))
+    v2 = add(db_session, "Launch is Thursday.", vec(1, 0))
+    v3 = add(db_session, "Launch is Friday.", vec(1, 0))
+    memory_repo.supersede(db_session, v1.id, v2.id)
+    memory_repo.supersede(db_session, v2.id, v3.id)
+    other = add(db_session, "Unrelated.")
+    old = memory_repo.get_memory(db_session, v1.id)
+    assert old is not None and old.has_embedding is False  # superseded rows stop being searchable
+
+    assert memory_repo.forget(db_session, v3.id)
+    assert {m.status for m in memory_repo.by_ids(db_session, [v1.id, v2.id, v3.id])} == {"forgotten"}
+
+    assert memory_repo.delete(db_session, v3.id)
+    assert memory_repo.by_ids(db_session, [v1.id, v2.id, v3.id]) == []
+    assert memory_repo.get_memory(db_session, other.id) is not None

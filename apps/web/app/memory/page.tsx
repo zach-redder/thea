@@ -1,11 +1,16 @@
-import { PlaceholderPage } from '@/components/placeholder-page'
+import { MemoryBrowser } from '@/components/memory-browser'
 
 export default function MemoryPage() {
   return (
-    <PlaceholderPage
-      title="Memory"
-      description="Everything THEA remembers: episodic memories, plus what she knows about your identity, wardrobe and home."
-      source="POST /api/v1/memories/list"
-    />
+    <section className="flex flex-col gap-6 pt-6">
+      <div className="flex flex-col gap-2">
+        <h1 className="text-3xl font-bold tracking-tight">Memory</h1>
+        <p className="max-w-prose text-muted">
+          What THEA has kept from your conversations. Forget anything she shouldn&rsquo;t use, or
+          delete it entirely. A brighter point means it matters more.
+        </p>
+      </div>
+      <MemoryBrowser />
+    </section>
   )
 }

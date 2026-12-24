@@ -120,7 +120,7 @@ export function TalkPanel() {
         onPointerDown={() => setOrb('listening')}
         onPointerUp={() => setOrb('idle')}
         onPointerLeave={() => orb === 'listening' && setOrb('idle')}
-        className="min-h-14 rounded-full border border-line bg-panel px-8 text-sm font-semibold text-text transition-colors hover:border-tide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tide active:bg-tide/15"
+        className="min-h-14 rounded-full border border-line bg-panel px-8 text-sm font-semibold text-text transition-colors hover:border-glint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glint active:bg-glint/15"
       >
         Hold to talk
       </button>
@@ -133,7 +133,7 @@ export function TalkPanel() {
           This device isn&rsquo;t paired with THEA yet.{' '}
           <Link
             href="/settings"
-            className="font-semibold text-ember underline-offset-4 hover:underline"
+            className="font-semibold text-arc underline-offset-4 hover:underline"
           >
             Add your token in Settings
           </Link>
@@ -156,7 +156,7 @@ export function TalkPanel() {
             key={i}
             className={`max-w-[85%] whitespace-pre-wrap rounded-[var(--radius-card)] px-4 py-3 text-[15px] leading-relaxed ${
               line.from === 'you'
-                ? 'self-end bg-ember/15'
+                ? 'self-end bg-arc/15'
                 : 'self-start border border-line bg-panel'
             }`}
           >
@@ -178,12 +178,12 @@ export function TalkPanel() {
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Ask THEA anything"
           autoComplete="off"
-          className="min-h-12 flex-1 rounded-full border border-line bg-panel px-5 text-text placeholder:text-muted focus-visible:border-ember focus-visible:outline-none"
+          className="min-h-12 flex-1 rounded-full border border-line bg-panel px-5 text-text placeholder:text-muted focus-visible:border-arc focus-visible:outline-none"
         />
         <button
           type="submit"
           disabled={orb === 'thinking'}
-          className="min-h-12 rounded-full bg-ember px-6 font-semibold text-ink transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember disabled:opacity-50"
+          className="min-h-12 rounded-full bg-arc px-6 font-semibold text-ink transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-arc disabled:opacity-50"
         >
           Send
         </button>

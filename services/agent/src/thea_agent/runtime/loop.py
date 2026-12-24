@@ -121,6 +121,8 @@ class TurnRunner:
         await self._store.set_current(sid, channel=channel.value)
 
         config = prepared.config
+        if config is not None and config.privacy_mode:
+            await self._store.mark_private(sid)
         if config is None or not (config.default_model or config.fast_model):
             yield TurnFailed(sid, FALLBACK_REPLY, "no model configured in thea.config")
             return

@@ -197,3 +197,24 @@ async def test_privacy_switched_on_during_extraction_still_writes_nothing(
     result = await closer(db_session_factory, store, llm).close(cid, now=DAY1 + timedelta(hours=3))
     assert result is not None and result.skipped == "privacy_mode"
     assert remembered(db_session_factory) == []
+
+
+async def test_a_conversation_touched_in_privacy_mode_is_never_distilled(
+    config_row: None,
+    db_session_factory: sessionmaker[Session],
+    db_session: Session,
+    store: SessionStore,
+    fake_llm: Any,
+) -> None:
+    # Privacy on for one turn, then switched off before the conversation goes idle.
+    db_session.execute(update(Config).values(privacy_mode=True))
+    runner = TurnRunner(session_factory=db_session_factory, store=store, llm=fake_llm(["ok"]), clock=lambda: DAY1)
+    events = [e async for e in runner.run("Something private.", channel=ChannelKind.WEB)]
+    started = events[0]
+    assert isinstance(started, TurnStarted)
+    db_session.execute(update(Config).values(privacy_mode=False))
+
+    llm = FakeStructured()
+    result = await closer(db_session_factory, store, llm).close(started.session_id, now=DAY1 + timedelta(hours=3))
+    assert result is not None and result.skipped == "privacy_mode"
+    assert llm.calls == []

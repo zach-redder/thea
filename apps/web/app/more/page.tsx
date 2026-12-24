@@ -18,7 +18,7 @@ export default function MorePage() {
           <li key={href}>
             <Link
               href={href}
-              className="flex h-full flex-col gap-1 rounded-[var(--radius-card)] border border-line bg-panel p-5 transition-colors hover:border-ember focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember"
+              className="flex h-full flex-col gap-1 rounded-[var(--radius-card)] border border-line bg-panel p-5 transition-colors hover:border-arc focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-arc"
             >
               <span className="font-semibold">{title}</span>
               <span className="text-sm text-muted">{blurb}</span>

@@ -54,7 +54,7 @@ export function PairingCard() {
           Device pairing
         </h2>
         <span
-          className={`rounded-full px-3 py-1 text-xs font-semibold ${good ? 'bg-tide/15 text-tide' : 'bg-line text-muted'}`}
+          className={`rounded-full px-3 py-1 text-xs font-semibold ${good ? 'bg-glint/15 text-glint' : 'bg-line text-muted'}`}
         >
           {good ? 'Paired' : 'Not paired'}
         </span>
@@ -70,12 +70,12 @@ export function PairingCard() {
           onChange={(e) => setToken(e.target.value)}
           placeholder={good ? 'Paste a new token to replace it' : 'Paste THEA_API_TOKEN'}
           autoComplete="off"
-          className="min-h-12 flex-1 rounded-full border border-line bg-ink px-5 font-mono text-sm text-text placeholder:font-sans placeholder:text-muted focus-visible:border-ember focus-visible:outline-none"
+          className="min-h-12 flex-1 rounded-full border border-line bg-ink px-5 font-mono text-sm text-text placeholder:font-sans placeholder:text-muted focus-visible:border-arc focus-visible:outline-none"
         />
         <button
           type="submit"
           disabled={status === 'checking' || !token.trim()}
-          className="min-h-12 rounded-full bg-ember px-6 font-semibold text-ink transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember disabled:opacity-50"
+          className="min-h-12 rounded-full bg-arc px-6 font-semibold text-ink transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-arc disabled:opacity-50"
         >
           Pair
         </button>

@@ -43,7 +43,8 @@ async def test_backfills_embeddings_then_merges_near_duplicates(
     report = await Consolidator(db_session_factory, fake_embedder()).run(now=NOW)
 
     after = rows(db_session_factory)
-    assert all(after[i].has_embedding for i in (older, newer, other))
+    assert after[older].has_embedding and after[other].has_embedding
+    assert not after[newer].has_embedding  # folded copies stop being searchable
     assert report.embedded == 3
     keeper, folded = after[older], after[newer]  # higher salience wins
     assert (keeper.status, keeper.salience) == ("active", 4)

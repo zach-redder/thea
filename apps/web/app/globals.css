@@ -1,16 +1,17 @@
 @import 'tailwindcss';
 
-/* THEA design tokens. Dark-first: she's meant to sit on a wall tablet or a
-   phone at night as comfortably as on a desktop. */
+/* THEA design tokens: blue, calm, a little futuristic (docs/vision.md: "feels like Jarvis").
+   Dark-first: she sits on a wall tablet or a phone at night as comfortably as on a desktop.
+   Contrast: dim on void ~6:1, arc on void ~8:1 (WCAG AA for body text). */
 @theme {
-  --color-ink: #0d0f12;
-  --color-panel: #161a20;
-  --color-line: #262c35;
-  --color-text: #e8e4dc;
-  --color-muted: #8b919a;
-  --color-ember: #ff8a3d; /* THEA's accent: warm, not neon */
-  --color-tide: #4fd1c5; /* listening / healthy */
-  --color-alert: #ff5d5d;
+  --color-ink: #050b16; /* void: blue-black, never grey-black */
+  --color-panel: #0b1628; /* hull */
+  --color-line: #1a2c47; /* seam */
+  --color-text: #e6f0ff; /* signal */
+  --color-muted: #7d93b5; /* dim */
+  --color-arc: #4fb3ff; /* THEA's accent: arc-reactor blue */
+  --color-glint: #a6e1ff; /* listening / live / healthy */
+  --color-alert: #ff6b7a;
 
   --font-sans: var(--font-grotesk), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, monospace;
@@ -23,8 +24,20 @@ html {
 }
 
 body {
-  background: var(--color-ink);
+  /* A faint light source above the screen, so the surface has depth without decoration. */
+  background:
+    radial-gradient(
+        120% 60% at 50% -10%,
+        color-mix(in oklab, var(--color-arc) 14%, transparent),
+        transparent 70%
+      )
+      fixed,
+    var(--color-ink);
   color: var(--color-text);
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-arc) 35%, transparent);
 }
 
 /* The orb's idle "breathing". Disabled for people who prefer reduced motion. */
@@ -48,6 +61,18 @@ body {
   to {
     transform: scale(1.8);
     opacity: 0;
+  }
+}
+
+/* A memory node settling in as the list arrives: one soft brighten, then still. */
+@keyframes kindle {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 
