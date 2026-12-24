@@ -66,6 +66,17 @@ gen-schema:
 check-schema:
     uv run python packages/thea-db/scripts/generate_migrations.py --check
 
-# Extract personal seed data from THEA DB.xlsx (gitignored output)
-seed:
-    uv run python packages/thea-db/seed/import_from_sheet.py
+# Extract personal seed data from THEA DB.xlsx (gitignored). --skip-invalid-json loads around bad JSON cells.
+seed *flags:
+    uv run python packages/thea-db/seed/import_from_sheet.py {{flags}}
+
+# Check the database holds exactly the workbook's data, value by value (prints locations, never values)
+seed-verify:
+    uv run python packages/thea-db/seed/verify_against_sheet.py
+
+# Rebuild the native `thea` database: migrate, seed from THEA DB.xlsx, verify. Wipes its data.
+db-rebuild *flags:
+    powershell -NoProfile -ExecutionPolicy Bypass -File infra/local/dev-services.ps1 recreate
+    uv run python packages/thea-db/seed/import_from_sheet.py {{flags}}
+    powershell -NoProfile -ExecutionPolicy Bypass -File infra/local/dev-services.ps1 load-seed
+    uv run python packages/thea-db/seed/verify_against_sheet.py

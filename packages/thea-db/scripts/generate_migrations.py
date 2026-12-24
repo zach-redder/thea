@@ -4,19 +4,18 @@
 from __future__ import annotations
 
 import argparse
-import re
 from pathlib import Path
 
 from thea_db.schema_reader import (
     REFERENCES_RE,
-    TYPE_MAP,
-    TYPE_OVERRIDES,
     Column,
     Registry,
     Schema,
     Table,
     load_registry,
+    order_tables,
     require_xlsx_path,
+    sql_type,
 )
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
@@ -43,20 +42,6 @@ CREATE TABLE thea.memories (
 );"""
 
 
-NN_SUFFIX_RE = re.compile(r"\s*:\s*\(NN\)\s*$", re.IGNORECASE)
-
-
-def sql_type(table_name: str, column: Column) -> str:
-    override = TYPE_OVERRIDES.get((table_name, column.name))
-    if override:
-        return override
-    raw = NN_SUFFIX_RE.sub("", column.raw_type).strip().lower()
-    is_array = raw.endswith("[]")
-    base = raw[:-2] if is_array else raw
-    pg_type = base.upper() if base.startswith("vector(") else TYPE_MAP.get(base, base.upper())
-    return f"{pg_type}[]" if is_array else pg_type
-
-
 def column_ddl(table: Table, column: Column) -> tuple[str, str | None]:
     if column.name == "id":
         return "id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY", None
@@ -69,31 +54,6 @@ def column_ddl(table: Table, column: Column) -> tuple[str, str | None]:
         ref_schema, ref_table, ref_col = match.groups()
         fk = f"FOREIGN KEY ({column.name}) REFERENCES {ref_schema}.{ref_table}({ref_col})"
     return ddl, fk
-
-
-def order_tables(tables: list[Table]) -> list[Table]:
-    by_name = {t.name: t for t in tables}
-    deps: dict[str, set[str]] = {t.name: set() for t in tables}
-    for t in tables:
-        for c in t.columns:
-            match = REFERENCES_RE.search(c.description or "")
-            if match and match.group(2) in by_name and match.group(2) != t.name:
-                deps[t.name].add(match.group(2))
-
-    ordered: list[Table] = []
-    seen: set[str] = set()
-
-    def visit(t: Table) -> None:
-        if t.name in seen:
-            return
-        seen.add(t.name)
-        for dep_name in sorted(deps[t.name]):
-            visit(by_name[dep_name])
-        ordered.append(t)
-
-    for t in tables:
-        visit(t)
-    return ordered
 
 
 def render_table(table: Table) -> str:

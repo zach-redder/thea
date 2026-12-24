@@ -28,6 +28,7 @@ TYPE_OVERRIDES: dict[tuple[str, str], str] = {
     ("config", "do_not_disturb_end"): "TIME",
 }
 
+NN_SUFFIX_RE = re.compile(r"\s*:\s*\(NN\)\s*$", re.IGNORECASE)
 REFERENCES_RE = re.compile(r"references\s+(\w+)\.(\w+)\.(\w+)", re.IGNORECASE)
 
 
@@ -119,6 +120,103 @@ def load_registry(xlsx_path: Path) -> Registry:
     return Registry(schemas=sorted(schemas.values(), key=lambda s: s.id))
 
 
+def sql_type(table_name: str, column: Column) -> str:
+    override = TYPE_OVERRIDES.get((table_name, column.name))
+    if override:
+        return override
+    raw = NN_SUFFIX_RE.sub("", column.raw_type).strip().lower()
+    is_array = raw.endswith("[]")
+    base = raw[:-2] if is_array else raw
+    pg_type = base.upper() if base.startswith("vector(") else TYPE_MAP.get(base, base.upper())
+    return f"{pg_type}[]" if is_array else pg_type
+
+
+def is_array_type(pg_type: str) -> bool:
+    return pg_type.endswith("[]")
+
+
+_ARRAY_WRAPPER_RE = re.compile(r"^\s*(?:ARRAY\s*\[(?P<sql>.*)\]|\{(?P<pg>.*)\})\s*$", re.IGNORECASE | re.DOTALL)
+
+
+def split_list_cell(value: Any) -> list[str] | None:
+    """A workbook list cell for a text[]/int[] column, as items.
+
+    The sheet writes lists either as plain comma-separated text (`a, b`) or in
+    SQL array syntax (`ARRAY['a, b', 'c']`, `{x,y}`), where quoted items may
+    contain commas and `''` is an escaped quote.
+    """
+    if value is None or value == "":
+        return None
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    text = str(value)
+    match = _ARRAY_WRAPPER_RE.match(text)
+    if match:
+        text = match.group("sql") if match.group("sql") is not None else match.group("pg")
+    items = [i.strip() if not quoted else i for i, quoted in _split_quoted(text)]
+    return [i for i in items if i] or None
+
+
+def _split_quoted(text: str) -> list[tuple[str, bool]]:
+    """Split on commas outside '...' or "..." quotes; returns (item, was_quoted)."""
+    items: list[tuple[str, bool]] = []
+    buf: list[str] = []
+    quote: str | None = None
+    quoted = False
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == quote and text[i + 1 : i + 2] == quote:  # doubled quote = literal quote
+                buf.append(ch)
+                i += 1
+            elif ch == quote:
+                quote = None
+            else:
+                buf.append(ch)
+        elif ch in "'\"" and not "".join(buf).strip():
+            quote, quoted = ch, True
+            buf = []
+        elif ch == ",":
+            items.append(("".join(buf), quoted))
+            buf, quoted = [], False
+        elif not (quoted and ch.isspace()):
+            buf.append(ch)
+        i += 1
+    items.append(("".join(buf), quoted))
+    return items
+
+
+def order_tables(tables: list[Table]) -> list[Table]:
+    """Parents before children (by `references schema.table.id` markers), else sheet order.
+
+    Used for both CREATE TABLE order (migrations) and INSERT order (seed), so
+    foreign keys are satisfied in each.
+    """
+    by_name = {t.name: t for t in tables}
+    deps: dict[str, set[str]] = {t.name: set() for t in tables}
+    for t in tables:
+        for c in t.columns:
+            match = REFERENCES_RE.search(c.description or "")
+            if match and match.group(2) in by_name and match.group(2) != t.name:
+                deps[t.name].add(match.group(2))
+
+    ordered: list[Table] = []
+    seen: set[str] = set()
+
+    def visit(t: Table) -> None:
+        if t.name in seen:
+            return
+        seen.add(t.name)
+        for dep_name in sorted(deps[t.name]):
+            visit(by_name[dep_name])
+        ordered.append(t)
+
+    for t in tables:
+        visit(t)
+    return ordered
+
+
 def read_table_rows(xlsx_path: Path, sheet_name: str) -> list[dict[str, Any]]:
     wb = load_workbook(xlsx_path, data_only=True, read_only=True)
     ws = wb[sheet_name]
@@ -130,8 +228,20 @@ def read_table_rows(xlsx_path: Path, sheet_name: str) -> list[dict[str, Any]]:
             continue
         if not isinstance(row[0], (int, float)):
             continue
-        data_rows.append(dict(zip(header, row, strict=False)))
+        record = dict(zip(header, row, strict=False))
+        if is_placeholder_row(record):
+            continue
+        data_rows.append(record)
     return data_rows
+
+
+_BOOKKEEPING_COLUMNS = frozenset({"id", "created_at", "updated_at"})
+
+
+def is_placeholder_row(row: dict[Any, Any]) -> bool:
+    """A template row with only an id (and maybe timestamps) filled in. It isn't data,
+    so it's neither seeded nor expected in the database."""
+    return all(v in (None, "") for k, v in row.items() if k is not None and k not in _BOOKKEEPING_COLUMNS)
 
 
 def default_xlsx_path() -> Path:

@@ -10,7 +10,9 @@
     start    start Postgres (localhost:5433) and Garnet (localhost:6379), then migrate
     stop     stop both
     status   show what's running
-    migrate  apply packages/thea-db/migrations/*.sql not yet applied
+    migrate  apply packages/thea-db/migrations/*.sql not yet applied (fails if an applied one changed)
+    recreate drop and recreate the `thea` database, then migrate (DESTROYS ITS DATA)
+    load-seed load packages/thea-db/seed/local_seed.sql into the `thea` database
     reset    stop, delete the database cluster, set it up again (DESTROYS LOCAL DATA)
     psql     open psql against the thea database
 
@@ -20,7 +22,7 @@
 #>
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('setup', 'start', 'stop', 'status', 'migrate', 'reset', 'psql')]
+    [ValidateSet('setup', 'start', 'stop', 'status', 'migrate', 'recreate', 'load-seed', 'reset', 'psql')]
     [string]$Action = 'status'
 )
 
@@ -170,15 +172,47 @@ function Stop-Services {
 
 function Invoke-Migrate {
     # The generated migrations use plain CREATE TABLE, so track what's applied.
+    # `just gen-schema` rewrites files in place: a changed, already-applied file means
+    # the schema moved and the database must be rebuilt (just db-rebuild), not skipped.
     Invoke-Psql @('-c', 'CREATE TABLE IF NOT EXISTS public.schema_migrations (filename TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())')
+    Invoke-Psql @('-c', 'ALTER TABLE public.schema_migrations ADD COLUMN IF NOT EXISTS checksum TEXT')
     $env:PGPASSWORD = $PgPassword
-    $applied = @(& (Join-Path $PgBin 'psql.exe') -h 127.0.0.1 -p $PgPort -U $PgUser -d $PgDb -tAc 'SELECT filename FROM public.schema_migrations')
+    $query = "SELECT filename || '|' || coalesce(checksum, '') FROM public.schema_migrations"
+    $applied = @{}
+    foreach ($line in @(& (Join-Path $PgBin 'psql.exe') -h 127.0.0.1 -p $PgPort -U $PgUser -d $PgDb -tAc $query)) {
+        if ($line) { $parts = $line -split '\|', 2; $applied[$parts[0]] = $parts[1] }
+    }
+    $changed = @()
     foreach ($f in Get-ChildItem $Migrations -Filter '*.sql' | Sort-Object Name) {
-        if ($applied -contains $f.Name) { continue }
+        $sum = (Get-FileHash -Algorithm SHA256 $f.FullName).Hash.ToLower()
+        if ($applied.ContainsKey($f.Name)) {
+            if ($applied[$f.Name] -eq '') {
+                Invoke-Psql @('-c', "UPDATE public.schema_migrations SET checksum = '$sum' WHERE filename = '$($f.Name)'")
+            } elseif ($applied[$f.Name] -ne $sum) { $changed += $f.Name }
+            continue
+        }
         Write-Host "applying $($f.Name)"
         Invoke-Psql @('-1', '-f', $f.FullName)
-        Invoke-Psql @('-c', "INSERT INTO public.schema_migrations (filename) VALUES ('$($f.Name)')")
+        Invoke-Psql @('-c', "INSERT INTO public.schema_migrations (filename, checksum) VALUES ('$($f.Name)', '$sum')")
     }
+    if ($changed.Count -gt 0) {
+        throw "Migrations changed since they were applied: $($changed -join ', '). Rebuild the database: just db-rebuild"
+    }
+}
+
+function Reset-Database {
+    # Drops and recreates only the `thea` database (not the cluster), then migrates.
+    if (-not (Test-Postgres)) { throw 'Postgres is not running. Run: just services-up' }
+    Invoke-Psql @('-c', "DROP DATABASE IF EXISTS $PgDb WITH (FORCE)") 'postgres'
+    Invoke-Psql @('-c', "CREATE DATABASE $PgDb") 'postgres'
+    Invoke-Migrate
+}
+
+function Import-Seed {
+    $seed = Join-Path $RepoRoot 'packages\thea-db\seed\local_seed.sql'
+    if (-not (Test-Path $seed)) { throw 'No seed file. Run: just seed' }
+    Write-Host 'loading local_seed.sql (one transaction)'
+    Invoke-Psql @('-1', '-o', 'NUL', '-f', $seed)
 }
 
 function Show-Status {
@@ -194,6 +228,8 @@ switch ($Action) {
     'stop'    { Stop-Services; Show-Status }
     'status'  { Show-Status }
     'migrate' { Invoke-Migrate }
+    'recreate' { Reset-Database }
+    'load-seed' { Import-Seed }
     'reset'   { Stop-Services; if (Test-Path $PgData) { Remove-Item -Recurse -Force $PgData }; Start-Services }
     'psql'    { $env:PGPASSWORD = $PgPassword; & (Join-Path $PgBin 'psql.exe') -h 127.0.0.1 -p $PgPort -U $PgUser -d $PgDb }
 }
