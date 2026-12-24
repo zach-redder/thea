@@ -12,6 +12,8 @@ from typing import Literal
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from thea_agent.integrations.keys import ConnectorKeys
+
 # services/agent/src/thea_agent/core/config.py -> repo root
 REPO_ROOT = Path(__file__).resolve().parents[5]
 
@@ -39,11 +41,39 @@ class Settings(BaseSettings):
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
     github_token: SecretStr | None = None
+    brave_search_api_key: SecretStr | None = None
+    google_maps_api_key: SecretStr | None = None
+    vercel_token: SecretStr | None = None
+    vercel_team_id: str | None = None
+    supabase_access_token: SecretStr | None = None
+    render_api_key: SecretStr | None = None
+    notion_token: SecretStr | None = None
+    discord_bot_token: SecretStr | None = None
+    steam_api_key: SecretStr | None = None
+    steam_id: str | None = None
     # Where the web app is reached; Google sends sign-ins back here (HTTPS unless it's localhost).
     web_base_url: str = "http://localhost:3000"
 
     voice_service_url: str = "http://localhost:8010"
     home_service_url: str = "http://localhost:8030"
+
+    def connector_keys(self) -> ConnectorKeys:
+        def reveal(secret: SecretStr | None) -> str | None:
+            return secret.get_secret_value() or None if secret else None
+
+        return ConnectorKeys(
+            github=reveal(self.github_token),
+            brave=reveal(self.brave_search_api_key),
+            google_maps=reveal(self.google_maps_api_key),
+            vercel=reveal(self.vercel_token),
+            vercel_team=self.vercel_team_id or None,
+            supabase=reveal(self.supabase_access_token),
+            render=reveal(self.render_api_key),
+            notion=reveal(self.notion_token),
+            discord=reveal(self.discord_bot_token),
+            steam=reveal(self.steam_api_key),
+            steam_id=self.steam_id or None,
+        )
 
 
 @lru_cache

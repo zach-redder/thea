@@ -31,8 +31,7 @@ async def list_integrations(services: Services) -> IntegrationList:
             return integration_repo.list_integrations(session)
 
     def state(row: integration_repo.IntegrationRow) -> str:
-        # GitHub signs in with a token from .env, so nothing ever writes its row.
-        return "connected" if row.name == "github" and services.github.configured else row.status
+        return "connected" if row.name in services.connected_by_key else row.status
 
     return IntegrationList(
         items=[

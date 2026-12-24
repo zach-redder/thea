@@ -43,6 +43,7 @@ ignore_missing_imports = true
 mypy_path = [
   "services/agent/src", "services/voice/src", "services/vision/src",
   "services/home/src", "packages/thea-db/src", "packages/thea-contracts/src",
+  "services/agent/tests",
 ]
 explicit_package_bases = true
 # Generated SQLAlchemy models use classic Column() declarations.
@@ -53,6 +54,7 @@ ignore_errors = true
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["services", "packages"]
+pythonpath = ["services/agent/tests"]  # shared fakes: `from connector_fakes import ...`
 # Live tests hit paid APIs; opt in with `pytest -m live` (a later -m overrides this one).
 addopts = "--import-mode=importlib -p no:anyio -m 'not live'"
 markers = [

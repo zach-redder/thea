@@ -22,6 +22,9 @@ from thea_agent.integrations.credentials import CredentialVault
 from thea_agent.integrations.github import GitHub, GitHubSync
 from thea_agent.integrations.google_auth import GoogleAuth
 from thea_agent.integrations.google_calendar import CalendarSync, GoogleCalendar
+from thea_agent.integrations.keys import ConnectorKeys
+from thea_agent.integrations.platforms import PlatformSync
+from thea_agent.integrations.web import SessionLinks
 from thea_agent.llm.claude_client import ClaudeClient, LLMUnavailable, ModelT, StreamEvent, make_anthropic
 from thea_agent.memory.consolidation import Consolidator
 from thea_agent.memory.extraction import Extractor, StructuredLLM
@@ -32,11 +35,12 @@ from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.loop import LLM, TurnRunner
 from thea_agent.scheduler.jobs.daily_synthesis import DailySynthesis
-from thea_agent.tools.catalog import build_registry
+from thea_agent.tools.catalog import build_registry, make_platforms
 from thea_agent.tools.executor import ToolExecutor
 from thea_db.awareness_store import AwarenessStore
 from thea_db.control_store import ControlStore
 from thea_db.db import make_engine, make_session_factory
+from thea_db.link_store import LinkStore
 from thea_db.oauth_state_store import OAuthStateStore
 from thea_db.session_store import SessionStore
 
@@ -53,7 +57,7 @@ class AppServices:
     control: ControlStore
     http: httpx.AsyncClient  # shared by tools that call outside services
     vault: CredentialVault
-    github: GitHub
+    connected_by_key: frozenset[str]  # integrations whose key is in .env; nothing writes their rows
     google: GoogleAuth
     awareness: AwarenessStore
     syncs: list[Sync]  # background awareness jobs, one per connected integration
@@ -91,7 +95,7 @@ def assemble_services(
     extraction_llm: StructuredLLM,
     embedder: Embedder | None,
     http: httpx.AsyncClient | None = None,
-    github_token: str | None = None,
+    keys: ConnectorKeys | None = None,
     credential_key: str | None = None,
     google_client_id: str | None = None,
     google_client_secret: str | None = None,
@@ -101,7 +105,7 @@ def assemble_services(
     retriever = Retriever(session_factory, embedder)
     control = ControlStore(redis)
     http = http or httpx.AsyncClient(timeout=HTTP_TIMEOUT_S)
-    github = GitHub(github_token, http)
+    keys = keys or ConnectorKeys()
     awareness = AwarenessStore(redis)
 
     def clock() -> datetime:
@@ -117,8 +121,9 @@ def assemble_services(
         http,
         clock=clock,
     )
-    calendar = GoogleCalendar(google, http)
-    tools = ToolExecutor(build_registry(http, github=github, calendar=calendar), session_factory, control, clock=clock)
+    links = SessionLinks(LinkStore(redis), store)
+    registry = build_registry(http, keys=keys, tokens=google, links=links)
+    tools = ToolExecutor(registry, session_factory, control, clock=clock)
     return AppServices(
         engine=engine,
         session_factory=session_factory,
@@ -145,12 +150,13 @@ def assemble_services(
         control=control,
         http=http,
         vault=vault,
-        github=github,
+        connected_by_key=keys.connected(),
         google=google,
         awareness=awareness,
         syncs=[
-            GitHubSync(github, awareness, session_factory),
-            CalendarSync(calendar, awareness, session_factory),
+            GitHubSync(GitHub(keys.github, http), awareness, session_factory),
+            CalendarSync(GoogleCalendar(google, http), awareness, session_factory),
+            *(PlatformSync(p, awareness, session_factory) for p in make_platforms(http, keys)),
         ],
     )
 
@@ -169,7 +175,7 @@ def build_services(settings: Settings) -> AppServices:
         llm=claude,
         extraction_llm=claude,
         embedder=embedder,
-        github_token=settings.github_token.get_secret_value() if settings.github_token else None,
+        keys=settings.connector_keys(),
         credential_key=(
             settings.credential_encryption_key.get_secret_value() if settings.credential_encryption_key else None
         ),
