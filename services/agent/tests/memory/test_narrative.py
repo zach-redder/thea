@@ -69,6 +69,7 @@ NEW_CHAPTER = NarrativeOutput(
 async def test_nothing_new_means_no_call(
     config_row: None, db_session: Session, db_session_factory: sessionmaker[Session]
 ) -> None:
+    db_session.execute(insert(Context).values(current_headspace="steady"))
     remember(db_session, "Billing launch is Friday.", hours_ago=72)  # already considered on an earlier night
     llm = FakeStructured()
     report = await NarrativeRefresher(db_session_factory, llm).run(now=NIGHT)
@@ -174,3 +175,29 @@ async def test_daily_synthesis_runs_both_and_one_failing_doesnt_stop_the_other()
     report = await DailySynthesis(Step("consolidate", fail=True), Step("narrative")).run(now=NIGHT)
     assert order == ["consolidate", "narrative"]
     assert report.consolidation is None and report.narrative == "narrative"
+
+
+async def test_an_empty_narrative_is_rebuilt_even_without_new_memories(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session]
+) -> None:
+    # After a forget clears it, the next night rebuilds from what's still active.
+    remember(db_session, "Training for a half marathon.", hours_ago=72)
+    llm = FakeStructured(NEW_CHAPTER)
+    report = await NarrativeRefresher(db_session_factory, llm).run(now=NIGHT)
+    assert report.updated and len(llm.calls) == 1
+
+
+async def test_a_memory_forgotten_while_the_model_ran_blocks_the_write(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session]
+) -> None:
+    db_session.execute(insert(Context).values(current_headspace="steady"))
+    remember(db_session, "Something he later asks her to forget.", hours_ago=2)
+    [mem] = memory_repo.created_since(db_session, NIGHT - timedelta(days=1), limit=5)
+
+    class ForgetsMidCall(FakeStructured):
+        async def structured(self, request: Any, **kwargs: Any) -> Any:
+            memory_repo.forget(db_session, mem.id)
+            return await super().structured(request, **kwargs)
+
+    report = await NarrativeRefresher(db_session_factory, ForgetsMidCall(NEW_CHAPTER)).run(now=NIGHT)
+    assert not report.updated and report.skipped == "evidence_changed"

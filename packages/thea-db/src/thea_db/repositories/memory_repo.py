@@ -16,6 +16,7 @@ from sqlalchemy import delete as sql_delete
 from sqlalchemy.orm import Session
 
 from thea_db.models.thea import Memories
+from thea_db.repositories import profile_context_repo
 
 _memories = cast(Table, Memories.__table__)
 
@@ -243,6 +244,7 @@ def forget(session: Session, memory_id: int) -> bool:
     if not ids:
         return False
     session.execute(update(_memories).where(_memories.c.id.in_(ids)).values(status=FORGOTTEN, embedding=None))
+    profile_context_repo.clear_living_context(session)  # may summarize what was just forgotten
     return True
 
 
@@ -258,6 +260,7 @@ def delete(session: Session, memory_id: int) -> bool:
         .values(superseded_by=None)
     )
     session.execute(sql_delete(_memories).where(_memories.c.id.in_(ids)))
+    profile_context_repo.clear_living_context(session)
     return True
 
 

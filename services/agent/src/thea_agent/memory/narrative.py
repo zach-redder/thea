@@ -51,7 +51,7 @@ class NarrativeOutput(BaseModel):
 @dataclass(frozen=True)
 class NarrativeReport:
     updated: bool
-    skipped: str | None = None  # "privacy_mode", "no_new_memories", "no_model", "unavailable"
+    skipped: str | None = None  # privacy_mode, no_new_memories, no_model, unavailable, evidence_changed
 
 
 @dataclass(frozen=True)
@@ -106,7 +106,9 @@ class NarrativeRefresher:
         ev = await asyncio.to_thread(self._evidence, now)
         if ev.config is not None and ev.config.privacy_mode:
             return NarrativeReport(False, "privacy_mode")
-        if not any(m.created_at is not None and m.created_at >= now - NEW_SINCE for m in ev.memories):
+        fresh = any(m.created_at is not None and m.created_at >= now - NEW_SINCE for m in ev.memories)
+        empty = all(v in (None, []) for v in ev.current.values())  # never built, or cleared by a forget
+        if not ev.memories or not (fresh or empty):
             return NarrativeReport(False, "no_new_memories")
         model = (ev.config.fast_model or ev.config.default_model) if ev.config else None
         if model is None:
@@ -133,12 +135,18 @@ class NarrativeRefresher:
             "energy_level": _line(out.energy_level, MAX_ITEM_CHARS),
         }
 
-        def write() -> bool:
+        evidence = [m.id for m in ev.memories]
+
+        def write() -> str | None:
             with transaction(self._factory) as session:
                 current = config_repo.get_config(session)
                 if current is not None and current.privacy_mode:  # switched on while the model ran
-                    return False
+                    return "privacy_mode"
+                still = memory_repo.by_ids(session, evidence)
+                if len(still) != len(evidence) or any(m.status != memory_repo.ACTIVE for m in still):
+                    return "evidence_changed"  # forgotten or corrected mid-run: rebuild another night
                 profile_context_repo.set_living_context(session, values, now=now)
-                return True
+                return None
 
-        return NarrativeReport(await asyncio.to_thread(write))
+        skipped = await asyncio.to_thread(write)
+        return NarrativeReport(skipped is None, skipped)
