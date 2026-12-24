@@ -1,8 +1,9 @@
 """Read-only status of the places Zach's projects run: Vercel, Supabase and Render.
 
-Each has the same two views: `report` answers a question, `news` is what's worth knowing unasked (a
-deploy that is currently broken). News goes into the system prompt, so it carries project names only,
-reduced to plain characters; commit messages and branch names stay in the fenced tool output.
+Each has the same two views: `report` answers a question, `projects` is how each one is doing. That
+feeds the dashboard tiles, and any project's `problem` line is news THEA knows unasked. News goes into
+the system prompt, so it carries project names only, reduced to plain characters; commit messages and
+branch names stay in the fenced tool output.
 """
 
 from __future__ import annotations
@@ -10,8 +11,9 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import httpx
 from sqlalchemy.orm import Session, sessionmaker
@@ -26,6 +28,14 @@ SYNC_TTL_S = 45 * 60  # three missed 15-minute syncs and it goes quiet
 MAX_SERVICES = 20
 
 
+@dataclass(frozen=True)
+class Project:
+    name: str
+    state: str
+    health: Literal["ok", "problem", "idle"]  # idle: paused, building, or never deployed
+    problem: str | None = None  # the line THEA should know about
+
+
 class Platform(Protocol):
     # `name` is the thea.integrations row; its thea.tools row is `<name>_status`.
     @property
@@ -36,7 +46,7 @@ class Platform(Protocol):
     @property
     def configured(self) -> bool: ...
     async def report(self, now: datetime) -> str: ...
-    async def news(self) -> list[str]: ...
+    async def projects(self) -> list[Project]: ...
 
 
 def _safe(name: object) -> str:
@@ -104,12 +114,20 @@ class Vercel(_Client):
             lines.append(line)
         return "Latest Vercel deployments:\n" + "\n".join(lines) if lines else "No Vercel deployments."
 
-    async def news(self) -> list[str]:
-        return [
-            f"Vercel: the latest production deploy of {_safe(d['name'])} failed"
-            for d in await self._latest()
-            if d.get("target") == "production" and (d.get("state") or d.get("readyState")) == "ERROR"
-        ]
+    async def projects(self) -> list[Project]:
+        """By production deployment; previews come and go."""
+        found = []
+        for d in await self._latest():
+            if d.get("target") != "production":
+                continue
+            state = str(d.get("state") or d.get("readyState") or "")
+            words = VERCEL_WORDS.get(state, state.lower())
+            if state == "ERROR":
+                problem = f"Vercel: the latest production deploy of {_safe(d['name'])} failed"
+                found.append(Project(str(d["name"]), words, "problem", problem))
+            else:
+                found.append(Project(str(d["name"]), words, "ok" if state == "READY" else "idle"))
+        return found
 
 
 class Render(_Client):
@@ -139,12 +157,22 @@ class Render(_Client):
             lines.append(f"- {service['name']} ({str(service.get('type')).replace('_', ' ')}): {state}")
         return "Render services:\n" + "\n".join(lines) if lines else "No Render services."
 
-    async def news(self) -> list[str]:
-        return [
-            f"Render: the latest deploy of {_safe(service['name'])} failed"
-            for service, deploy in await self._services()
-            if deploy and str(deploy.get("status")).endswith("_failed")
-        ]
+    async def projects(self) -> list[Project]:
+        found = []
+        for service, deploy in await self._services():
+            name = str(service["name"])
+            if deploy is None:
+                state = "suspended" if service.get("suspended") == "suspended" else "never deployed"
+                found.append(Project(name, state, "idle"))
+                continue
+            status = str(deploy.get("status"))
+            words = status.replace("_", " ")
+            if status.endswith("_failed"):
+                problem = f"Render: the latest deploy of {_safe(name)} failed"
+                found.append(Project(name, words, "problem", problem))
+            else:
+                found.append(Project(name, words, "ok" if status == "live" else "idle"))
+        return found
 
 
 class Supabase(_Client):
@@ -164,12 +192,16 @@ class Supabase(_Client):
         ]
         return "Supabase projects:\n" + "\n".join(lines) if lines else "No Supabase projects."
 
-    async def news(self) -> list[str]:
-        return [
-            f"Supabase: {_safe(p['name'])} is {str(p['status']).replace('_', ' ').lower()}"
-            for p in await self._projects()
-            if p.get("status") in self.BROKEN
-        ]
+    async def projects(self) -> list[Project]:
+        found = []
+        for p in await self._projects():
+            name, status = str(p["name"]), str(p.get("status"))
+            words = status.replace("_", " ").lower()
+            if status in self.BROKEN:
+                found.append(Project(name, words, "problem", f"Supabase: {_safe(name)} is {words}"))
+            else:
+                found.append(Project(name, words, "ok" if status == "ACTIVE_HEALTHY" else "idle"))
+        return found
 
 
 class PlatformSync:
@@ -187,8 +219,22 @@ class PlatformSync:
     async def run(self, now: datetime) -> None:
         if not self._platform.configured or not await asyncio.to_thread(self._enabled):
             await self._awareness.clear(self.source)
+            await self._awareness.clear_tiles(self.source)
             return
-        await self._awareness.publish(self.source, await self._platform.news(), at=now, ttl_s=SYNC_TTL_S)
+        projects = await self._platform.projects()
+        news = [p.problem for p in projects if p.problem]
+        await self._awareness.publish(self.source, news, at=now, ttl_s=SYNC_TTL_S)
+        tiles = [
+            {
+                "platform": self._platform.label,
+                "name": p.name,
+                "state": p.state,
+                "health": p.health,
+                "checked_at": now.isoformat(),
+            }
+            for p in projects
+        ]
+        await self._awareness.publish_tiles(self.source, tiles, ttl_s=SYNC_TTL_S)
 
 
 ABOUT = {

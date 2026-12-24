@@ -6,6 +6,11 @@ from connector_fakes import CTX, FakeService, by_name
 from thea_agent.integrations.platforms import Platform, Render, Supabase, Vercel, platform_tools
 from thea_agent.tools.registry import ToolFailure
 
+
+async def news(platform: Platform) -> list[str]:
+    return [p.problem for p in await platform.projects() if p.problem]
+
+
 HOUR = 3_600_000
 NOW_MS = int(CTX.now.timestamp() * 1000)
 
@@ -46,7 +51,7 @@ async def test_vercel_reports_deployments_and_only_current_failures_are_news() -
     text = await vercel.report(CTX.now)
     assert fake.seen[0].headers["Authorization"] == "Bearer t"
     assert "site: failed (production, main), 1 hour ago" in text and "shop: live" in text
-    assert await vercel.news() == ["Vercel: the latest production deploy of site failed"]  # shop has recovered
+    assert await news(vercel) == ["Vercel: the latest production deploy of site failed"]  # shop has recovered
 
 
 async def test_render_checks_the_latest_deploy_of_running_services() -> None:
@@ -55,7 +60,7 @@ async def test_render_checks_the_latest_deploy_of_running_services() -> None:
     text = await render.report(CTX.now)
     assert "api (web service): build failed" in text and "old (web service): suspended" in text
     assert [r.url.path for r in fake.seen] == ["/v1/services", "/v1/services/srv-1/deploys"]
-    assert await render.news() == ["Render: the latest deploy of api failed"]
+    assert await news(render) == ["Render: the latest deploy of api failed"]
 
 
 async def test_supabase_lists_projects() -> None:
@@ -71,3 +76,15 @@ async def test_tools_are_read_only_and_need_a_token() -> None:
     with pytest.raises(ToolFailure, match="refused") as failed:
         await tools["vercel_status"].handler({}, CTX)
     assert "secret detail" not in str(failed.value)
+
+
+async def test_tiles_say_how_each_project_is_doing() -> None:
+    vercel = await Vercel("t", FakeService(VERCEL).http).projects()
+    assert {(p.name, p.state, p.health) for p in vercel} == {("site", "failed", "problem"), ("shop", "live", "ok")}
+    render = await Render("t", FakeService(RENDER).http).projects()
+    assert [(p.name, p.state, p.health) for p in render] == [
+        ("api", "build failed", "problem"),
+        ("old", "suspended", "idle"),
+    ]
+    [db] = await Supabase("t", FakeService(SUPABASE).http).projects()
+    assert (db.name, db.state, db.health) == ("Main DB", "active healthy", "ok")

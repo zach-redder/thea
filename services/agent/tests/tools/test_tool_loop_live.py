@@ -17,10 +17,12 @@ from sqlalchemy import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.base import ChannelKind
+from thea_agent.channels.push import Notifier
 from thea_agent.core.config import get_settings
 from thea_agent.llm.claude_client import ClaudeClient, make_anthropic
 from thea_agent.runtime.loop import TurnDone, TurnRunner
 from thea_agent.runtime.persona_guard import find_banned
+from thea_agent.scheduler.reminders import ReminderBook, reminder_tools
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor
 from thea_agent.tools.registry import ToolContext, ToolRegistry, ToolSpec
 from thea_db.control_store import ControlStore
@@ -118,3 +120,32 @@ async def test_she_uses_a_read_tool_and_leaves_a_declined_write(
     assert note.calls == []  # nobody said yes
     assert find_banned(final.reply) == []
     print("\nREPLY 1:", done.reply, "\nREPLY 2:", final.reply)
+
+
+async def test_she_sets_a_reminder_for_the_right_time(
+    db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    key = get_settings().anthropic_api_key
+    if key is None:
+        pytest.skip("ANTHROPIC_API_KEY not set")
+    now = datetime(2026, 12, 25, 2, 0, tzinfo=UTC)  # still the evening of the 24th in New York
+    db_session.execute(
+        insert(Config).values(name="THEA", default_model=MODEL, fast_model=MODEL, timezone="America/New_York")
+    )
+    db_session.execute(insert(Tools).values(name="reminders", enabled=True, requires_confirm=False))
+    book = ReminderBook(db_session_factory, Notifier(db_session_factory, None))
+    control = ControlStore(redis_async)
+    runner = TurnRunner(
+        session_factory=db_session_factory,
+        store=SessionStore(redis_async),
+        llm=ClaudeClient(make_anthropic(key.get_secret_value())),
+        clock=lambda: now,
+        tools=ToolExecutor(ToolRegistry(reminder_tools(book)), db_session_factory, control, clock=lambda: now),
+    )
+    events = [e async for e in runner.run("Remind me to call the bank tomorrow at 9", channel=ChannelKind.WEB)]
+    done = events[-1]
+    assert isinstance(done, TurnDone), done
+    [reminder] = await book.open()
+    assert reminder.due_at == datetime(2026, 12, 25, 14, 0, tzinfo=UTC)
+    assert "bank" in reminder.text.lower() and find_banned(done.reply) == []
+    print("\nSET:", reminder.text, "\nREPLY:", done.reply)

@@ -173,6 +173,14 @@ export type AgendaItem = {
   location: string | null
 }
 
+export type ProjectTile = {
+  platform: string
+  name: string
+  state: string
+  health: 'ok' | 'problem' | 'idle'
+  checkedAt: string
+}
+
 export type Reminder = { id: number; text: string; dueAt: string }
 
 export type Today = {
@@ -357,6 +365,7 @@ export const theaApi = {
     ),
 
   today: () => request<Today>('GET', '/api/v1/today'),
+  projects: () => request<{ items: ProjectTile[] }>('GET', '/api/v1/projects'),
   finishReminder: (id: number) =>
     request<{ done: boolean }>('POST', `/api/v1/reminders/done?id=${encodeURIComponent(id)}`),
   habits: () =>

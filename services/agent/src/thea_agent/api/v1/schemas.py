@@ -312,6 +312,18 @@ class AgendaResponse(BaseModel):
     items: list[AgendaEntry]
 
 
+class ProjectTile(BaseModel):
+    platform: str
+    name: str
+    state: str
+    health: Literal["ok", "problem", "idle"]
+    checked_at: datetime
+
+
+class ProjectsResponse(BaseModel):
+    items: list[ProjectTile]
+
+
 class ReminderItem(BaseModel):
     id: int
     text: str

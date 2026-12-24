@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 
 import { LoadGate } from '@/components/load-gate'
+import { ProjectTiles } from '@/components/project-tiles'
 import { StatChart } from '@/components/stat-chart'
 import { theaApi, type StatRange } from '@/lib/api-client'
 import { useLoaded } from '@/lib/use-loaded'
@@ -76,6 +77,7 @@ export function StatsBoard() {
           ))}
         </div>
       )}
+      {state !== 'unpaired' && <ProjectTiles />}
     </section>
   )
 }

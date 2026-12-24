@@ -386,8 +386,8 @@ status), and an approval round-trips on web.
 - [x] `stats/collectors/*` (calendar load, GitHub activity) and
   `stats/numbers.py`; habits and THEA usage are counted live. *Left out: time at
   places, which would mean keeping a location history.*
-- [ ] Vercel, Supabase and Render status (read-only tokens) as awareness
-  sources and dashboard tiles.
+- [x] Vercel, Supabase and Render status (read-only tokens) as awareness
+  sources and dashboard tiles (bottom of Stats). *Needs the tokens in `.env`.*
 - [x] Implement `GET /api/v1/today`, `/stats/summary`, `/stats/series`,
   `POST /habits/list`, `/habits/log`, `/life/list`.
 - [x] Agent tool `get_stats` backed by the same aggregators.

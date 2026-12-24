@@ -21,6 +21,8 @@ from thea_agent.api.v1.schemas import (
     ListRequest,
     MetricLogRequest,
     MetricLogResponse,
+    ProjectsResponse,
+    ProjectTile,
     ReminderDone,
     ReminderItem,
     StatPoint,
@@ -90,6 +92,13 @@ async def today(services: Services) -> TodayResponse:
 async def reminder_done(id: int, services: Services) -> ReminderDone:
     """Tick off a reminder or cancel a timer. False if it wasn't open."""
     return ReminderDone(done=await services.reminders.clear(id, utc_now()))
+
+
+@router.get("/projects")
+async def projects(services: Services) -> ProjectsResponse:
+    """How each Vercel, Supabase and Render project was doing at the last sync (every 15 minutes)."""
+    tiles = await services.awareness.tiles(["vercel", "supabase", "render"])
+    return ProjectsResponse(items=[ProjectTile.model_validate(t) for t in tiles])
 
 
 Range = Literal["7d", "30d", "90d", "365d"]
