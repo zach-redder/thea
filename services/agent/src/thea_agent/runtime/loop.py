@@ -201,8 +201,9 @@ class TurnRunner:
             return []
         try:
             return await self._retriever.recall(text, now=now)
-        except Exception:
-            logger.exception("memory recall failed; replying without memories")
+        except Exception as err:
+            # Type only: tracebacks from the DB layer can carry message or memory text.
+            logger.warning("memory recall failed (%s); replying without memories", type(err).__name__)
             return []
 
     async def _history(self, session_id: int) -> list[Turn]:

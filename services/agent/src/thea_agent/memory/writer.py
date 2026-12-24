@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from voyageai.client_async import AsyncClient as VoyageClient
 
 from thea_agent.memory.operations import MemoryOp
+from thea_agent.runtime.context_builder import MAX_MEMORY_CHARS, clean_memory_text
 from thea_db.repositories import entity_repo, memory_repo
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,7 @@ QUERY_MODEL = "voyage-4-lite"  # same embedding space as voyage-4, faster for pe
 # At or above this cosine similarity a new statement is the same memory said again.
 DEDUPE_SIMILARITY = 0.90
 DEFAULT_SALIENCE = 3
+__all__ = ["MAX_MEMORY_CHARS", "EmbeddingUnavailable", "MemoryWriter", "VoyageEmbedder", "make_voyage"]
 VOYAGE_TIMEOUT_S = 10.0
 
 
@@ -91,7 +93,7 @@ def _when(op: MemoryOp, default: datetime) -> datetime:
 
 
 def _text(op: MemoryOp) -> str | None:
-    content = (op.content or "").strip()
+    content = clean_memory_text(op.content or "")
     return content or None
 
 

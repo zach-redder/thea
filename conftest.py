@@ -15,8 +15,10 @@ Isolation:
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
@@ -101,8 +103,34 @@ def db_session(db_engine: Engine) -> Iterator[Session]:
 
 @pytest.fixture
 def db_session_factory(db_session: Session) -> sessionmaker[Session]:
-    """A factory for code that opens its own sessions; everything joins db_session's rolled-back transaction."""
-    return sessionmaker(bind=db_session.connection(), join_transaction_mode="create_savepoint", expire_on_commit=False)
+    """A factory for code that opens its own sessions; everything joins db_session's rolled-back transaction.
+
+    Every session shares one connection here (production has a pool), so code that runs sessions
+    concurrently in threads (asyncio.gather + to_thread) must take turns: a session holds the lock
+    from creation until close.
+    """
+    lock = threading.RLock()
+
+    class TurnTakingSession(Session):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            lock.acquire()
+            self._holds_lock = True
+            super().__init__(*args, **kwargs)
+
+        def close(self) -> None:
+            try:
+                super().close()
+            finally:
+                if getattr(self, "_holds_lock", False):
+                    self._holds_lock = False
+                    lock.release()
+
+    return sessionmaker(
+        bind=db_session.connection(),
+        class_=TurnTakingSession,
+        join_transaction_mode="create_savepoint",
+        expire_on_commit=False,
+    )
 
 
 @pytest.fixture(scope="session")

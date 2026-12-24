@@ -15,9 +15,10 @@ from __future__ import annotations
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 import anthropic
+from pydantic import BaseModel
 
 from thea_agent.runtime.context_builder import ClaudeRequest
 
@@ -67,6 +68,9 @@ def _usage(raw: Any) -> Usage:
     )
 
 
+ModelT = TypeVar("ModelT", bound=BaseModel)
+
+
 class ClaudeClient:
     def __init__(self, client: Any) -> None:
         # Typed loosely so tests can pass a fake; in production it's anthropic.AsyncAnthropic.
@@ -99,3 +103,24 @@ class ClaudeClient:
             usage=_usage(final.usage),
             latency_ms=int((time.monotonic() - started) * 1000),
         )
+
+    async def structured(
+        self, request: ClaudeRequest, *, model: str, max_tokens: int, output_format: type[ModelT]
+    ) -> ModelT:
+        """One non-streaming call whose reply must validate against `output_format` (structured output)."""
+        try:
+            message = await self._client.messages.parse(
+                model=model,
+                max_tokens=max_tokens,
+                system=request.system,
+                messages=request.messages,
+                output_format=output_format,
+            )
+        except anthropic.APIError as err:
+            raise LLMUnavailable(type(err).__name__) from err
+        except ValueError as err:  # the SDK's parse/validation failures
+            raise LLMUnavailable("invalid structured output") from err
+        output = message.parsed_output
+        if message.stop_reason == "refusal" or not isinstance(output, output_format):
+            raise LLMUnavailable(f"no structured output (stop_reason={message.stop_reason})")
+        return output

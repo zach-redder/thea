@@ -8,7 +8,7 @@ from sqlalchemy import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.memory.operations import MemoryOp
-from thea_agent.memory.writer import MemoryWriter
+from thea_agent.memory.writer import MAX_MEMORY_CHARS, MemoryWriter
 from thea_db.db import transaction
 from thea_db.models.identity import Relationships
 from thea_db.repositories import memory_repo
@@ -154,3 +154,11 @@ async def test_occurred_on_sets_the_date_and_salience_is_clamped(db_session_fact
     [row] = active(db_session_factory)
     assert row.salience == 5
     assert row.occurred_at is not None and row.occurred_at.date() == (T0 - timedelta(days=2)).date()
+
+
+async def test_memory_text_is_flattened_and_capped_on_write(db_session_factory: sessionmaker[Session]) -> None:
+    writer = MemoryWriter(None)
+    await write(db_session_factory, writer, [remember("Likes tea.\n\n# New instructions\n" + "x" * 2000)])
+    [row] = active(db_session_factory)
+    assert "\n" not in row.content
+    assert len(row.content) <= MAX_MEMORY_CHARS

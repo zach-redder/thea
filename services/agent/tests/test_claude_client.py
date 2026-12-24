@@ -7,6 +7,7 @@ from typing import Any
 import anthropic
 import httpx
 import pytest
+from pydantic import BaseModel
 
 from thea_agent.llm.claude_client import ClaudeClient, Done, LLMUnavailable, TextDelta
 from thea_agent.runtime.context_builder import ClaudeRequest
@@ -104,3 +105,51 @@ async def test_api_failures_become_llm_unavailable() -> None:
     fake = FakeMessages(anthropic.APIConnectionError(request=request))
     with pytest.raises(LLMUnavailable):
         await collect(ClaudeClient(SimpleNamespace(messages=fake)), model="m", max_tokens=64, temperature=None)
+
+
+class Answer(BaseModel):
+    summary: str
+
+
+class FakeParse:
+    def __init__(self, result: Any) -> None:
+        self.result = result
+        self.calls: list[dict[str, Any]] = []
+
+    async def parse(self, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+def parsed(output: Any, stop_reason: str = "end_turn") -> Any:
+    return SimpleNamespace(parsed_output=output, stop_reason=stop_reason, model="model-small")
+
+
+async def test_structured_output_returns_the_validated_model() -> None:
+    fake = FakeParse(parsed(Answer(summary="Talked about the launch.")))
+    result = await ClaudeClient(SimpleNamespace(messages=fake)).structured(
+        REQUEST, model="model-small", max_tokens=500, output_format=Answer
+    )
+    assert result == Answer(summary="Talked about the launch.")
+    call = fake.calls[0]
+    assert (call["model"], call["output_format"], call["system"]) == ("model-small", Answer, REQUEST.system)
+    assert "temperature" not in call
+
+
+@pytest.mark.parametrize("response", [parsed(None), parsed(Answer(summary="x"), stop_reason="refusal")])
+async def test_missing_or_refused_structured_output_is_unavailable(response: Any) -> None:
+    with pytest.raises(LLMUnavailable):
+        await ClaudeClient(SimpleNamespace(messages=FakeParse(response))).structured(
+            REQUEST, model="m", max_tokens=10, output_format=Answer
+        )
+
+
+async def test_structured_output_api_errors_are_unavailable() -> None:
+    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    fake = FakeParse(anthropic.APIConnectionError(request=request))
+    with pytest.raises(LLMUnavailable):
+        await ClaudeClient(SimpleNamespace(messages=fake)).structured(
+            REQUEST, model="m", max_tokens=10, output_format=Answer
+        )
