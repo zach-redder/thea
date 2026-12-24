@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from jsonschema import Draft202012Validator
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.llm.claude_client import ToolUse
@@ -134,6 +135,18 @@ class ToolExecutor:
             yield ToolOutcome(call.id, "That tool isn't available right now.", is_error=True)
             return
 
+        if await self._control.stopped_since(turn_started):
+            yield ToolFinished(ctx.session_id, call.id, call.name, "stopped")
+            yield ToolOutcome(call.id, DECLINED["stopped"], is_error=True)
+            return
+
+        problem = invalid_arguments(spec, call.input)
+        if problem is not None:
+            # Rejected before any approval: what he approves is exactly what the schema allows, nothing extra.
+            yield ToolFinished(ctx.session_id, call.id, call.name, "error")
+            yield ToolOutcome(call.id, f"Those arguments don't fit the tool: {problem}", is_error=True)
+            return
+
         yield ToolStarted(ctx.session_id, call.id, spec.name, spec.activity)
         call_row = await asyncio.to_thread(self._log, ctx.session_id, group.id, spec.name, call.input)
 
@@ -156,6 +169,11 @@ class ToolExecutor:
                 yield ToolOutcome(call.id, DECLINED[decision], is_error=True)
                 return
             approved_by = "zach"
+            if await self._control.stopped_since(turn_started):  # a stop that landed just after the yes
+                await asyncio.to_thread(self._finish, call_row, "denied", "zach", None)
+                yield ToolFinished(ctx.session_id, call.id, spec.name, "stopped")
+                yield ToolOutcome(call.id, DECLINED["stopped"], is_error=True)
+                return
 
         status, text = await self._execute(spec, call.input, ctx)
         await asyncio.to_thread(self._finish, call_row, status, approved_by, text)
@@ -209,6 +227,13 @@ class ToolExecutor:
             tool_repo.finish_call(
                 session, call_id, status=status, approved_by=approved_by, output=output, at=self._clock()
             )
+
+
+def invalid_arguments(spec: ToolSpec, args: Any) -> str | None:
+    """None if `args` fits the tool's schema; undeclared fields are refused even if the schema forgot to say so."""
+    schema = {**spec.input_schema, "additionalProperties": False}
+    error = next(iter(Draft202012Validator(schema).iter_errors(args)), None)
+    return None if error is None else error.message[:200]
 
 
 def _who(decision: Decision) -> str:

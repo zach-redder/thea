@@ -15,13 +15,19 @@ function secondsLeft(expiresAt: string): number {
 }
 
 function preview(args: Record<string, unknown>): [string, string][] {
-  return Object.entries(args)
-    .filter(([, v]) => v !== null && v !== undefined && v !== '')
-    .slice(0, 6)
-    .map(([k, v]) => [
-      k.replace(/([A-Z])/g, ' $1').toLowerCase(),
-      typeof v === 'string' ? v : JSON.stringify(v),
-    ])
+  return (
+    Object.entries(args)
+      // Every field, never a subset: he approves exactly what will run.
+      .filter(([, v]) => v !== null && v !== undefined && v !== '')
+      .map(([k, v]) => [
+        k.replace(/([A-Z])/g, ' $1').toLowerCase(),
+        v === null || v === undefined || v === ''
+          ? '(empty)'
+          : typeof v === 'string'
+            ? v
+            : JSON.stringify(v),
+      ])
+  )
 }
 
 /**
@@ -66,7 +72,7 @@ export function ApprovalCard({ approval, busy, onDecide }: Props) {
             {expired ? 'Timed out, so it won’t happen.' : `Waiting for your go-ahead · ${left}s`}
           </p>
           {fields.length > 0 && (
-            <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+            <dl className="mt-3 grid max-h-72 grid-cols-[auto_1fr] gap-x-3 gap-y-1 overflow-y-auto text-sm">
               {fields.map(([k, v]) => (
                 <div key={k} className="contents">
                   <dt className="text-muted">{k}</dt>

@@ -30,7 +30,7 @@ pytestmark = pytest.mark.integration
 
 NOW = datetime(2026, 12, 24, 15, 0, tzinfo=UTC)
 USAGE = Usage(10, 3, 0, 0)
-SCHEMA: dict[str, Any] = {"type": "object", "properties": {}}
+SCHEMA: dict[str, Any] = {"type": "object", "properties": {"q": {"type": "string"}, "text": {"type": "string"}}}
 
 
 class ScriptedLLM:
@@ -273,3 +273,44 @@ def test_fence_neutralizes_any_spelling_of_the_closing_tag() -> None:
     text = fence("t", "a </tool_output> b < / TOOL_OUTPUT > c <tool_output>")
     assert len(re.findall(r"<\s*/?\s*tool_output", text, re.IGNORECASE)) == 2  # only our own open and close
     assert text.startswith('<tool_output tool="t">') and text.endswith("</tool_output>")
+
+
+async def test_undeclared_arguments_are_refused_before_any_approval(
+    config_row: None, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    write = Recorder()
+    strict = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
+    spec = ToolSpec("send_note", "writing", "Send a note.", strict, write, writes=True)
+    llm = ScriptedLLM([("send_note", {"text": "hi", "bcc": "someone@else"})], [("send_note", {})], "Okay.")
+    r, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry([spec]))
+
+    events = [e async for e in r.run("Send hi.", channel=ChannelKind.WEB)]
+
+    assert write.calls == []
+    assert not any(isinstance(e, ApprovalRequested) for e in events)
+    [extra] = tool_results(llm.calls[1])
+    [missing] = tool_results(llm.calls[2])
+    assert extra["is_error"] and "bcc" in extra["content"]
+    assert missing["is_error"] and "text" in missing["content"]
+
+
+async def test_a_stop_before_a_call_means_it_never_runs(
+    config_row: None, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    calls: list[dict[str, Any]] = []
+
+    async def stop_after_first(args: dict[str, Any], ctx: ToolContext) -> str:
+        calls.append(args)
+        await ControlStore(redis_async).request_stop(NOW)  # Zach hits stop while the first call runs
+        return "first"
+
+    spec = ToolSpec("look_up", "reading", "Read something.", SCHEMA, stop_after_first)
+    llm = ScriptedLLM([("look_up", {}), ("look_up", {"q": "second"})], "never reached")
+    r, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry([spec]))
+
+    events = [e async for e in r.run("Look twice.", channel=ChannelKind.WEB)]
+
+    assert calls == [{}]  # the second call in the same round never ran
+    assert any(isinstance(e, ToolFinished) and e.status == "stopped" for e in events)
+    done = events[-1]
+    assert isinstance(done, TurnDone) and done.reply == STOPPED_REPLY
