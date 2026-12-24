@@ -33,7 +33,7 @@ REPO_ROOT = Path(__file__).resolve().parent
 MIGRATIONS_DIR = REPO_ROOT / "packages" / "thea-db" / "migrations"
 
 TEST_DATABASE_URL = os.environ.get("THEA_TEST_DATABASE_URL", "postgresql://thea:thea@localhost:5433/thea_test")
-TEST_REDIS_URL = os.environ.get("THEA_TEST_REDIS_URL", "redis://localhost:6379/15")
+TEST_REDIS_URL = os.environ.get("THEA_TEST_REDIS_URL", "redis://127.0.0.1:6379/15")
 CONNECT_TIMEOUT_S = 3
 
 

@@ -102,13 +102,13 @@ seed); `ANTHROPIC_API_KEY` and `THEA_API_TOKEN` in `.env`.
 - *Accept:* `just check-schema` clean; tables exist in Postgres.
 
 **1b. Data access**
-- [ ] `thea_db/repositories/config_repo.py`: `get_config()` (single row).
-- [ ] `prompts_repo.py`: `active_prompts(context)`.
-- [ ] `profile_context_repo.py`: `get_profile_block()` (profile, personality,
+- [x] `thea_db/repositories/config_repo.py`: `get_config()` (single row).
+- [x] `prompts_repo.py`: `active_prompts(context)`.
+- [x] `profile_context_repo.py`: `get_profile_block()` (profile, personality,
   context).
-- [ ] `conversation_repo.py` (new): create/append/list/get conversations and
+- [x] `conversation_repo.py` (new): create/append/list/get conversations and
   messages.
-- [ ] `session_store.py`: Redis working memory (keys and TTLs in
+- [x] `session_store.py`: Redis working memory (keys and TTLs in
   [memory.md](memory.md#redis-working-memory)); session lookup by recency so
   sessions span channels.
 - *Accept:* repository tests against a real Postgres/Redis.
@@ -169,6 +169,20 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   `redis_client` (flushed per test) against a throwaway `thea_test` database.
   Mark such tests `integration`. `live` tests are opt-in (`pytest -m live`).
   CI runs the same tests against service containers. Testcontainers isn't used.
+
+- *2026-12-23:* 1a code side done: migrations and models for `thea.memories`
+  (now from the registry, with `status`, `superseded_by`, `last_recalled_at`),
+  `thea.conversations`, `thea.messages` (plus cache-token columns) and
+  `thea.tool_calls` were generated from a copy of the workbook with the new
+  registry rows added (table ids 33-36). **Still needed from Zach:** paste
+  `THEA DB - Phase 1 rows.xlsx` into `THEA DB.xlsx`, after which
+  `just check-schema` must be clean. Runtime tables need registry rows only,
+  no data tab. `just db-rebuild` recreates, seeds and verifies the local
+  database against the workbook.
+- *2026-12-23:* 1b done. The workbook has no `core` prompt; its global prompt
+  (`system_base`) is treated as part of the situational layer, which always
+  includes `context='global'` prompts. The shipped `core.md` stays the persona
+  unless an active `core` row overrides it.
 
 ---
 
