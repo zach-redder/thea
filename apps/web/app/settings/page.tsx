@@ -12,10 +12,14 @@ export default function SettingsPage() {
           Pair this device, then connect the accounts THEA should know about.
         </p>
       </div>
-      <PairingCard />
-      <ConnectedAccounts />
-      <PushToggle />
-      <SoundToggle />
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <ConnectedAccounts />
+        <div className="flex flex-col gap-5 max-xl:-order-1">
+          <PairingCard />
+          <PushToggle />
+          <SoundToggle />
+        </div>
+      </div>
     </section>
   )
 }

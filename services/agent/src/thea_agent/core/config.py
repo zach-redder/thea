@@ -71,7 +71,7 @@ class Settings(BaseSettings):
     vapid_private_key: SecretStr | None = None
     vapid_subject: str | None = None
 
-    voice_service_url: str = "http://localhost:8010"
+    voice_service_url: str = "http://127.0.0.1:8010"  # not localhost: Windows tries ::1 first and stalls
     home_service_url: str = "http://localhost:8030"
 
     def connector_keys(self) -> ConnectorKeys:

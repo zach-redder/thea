@@ -1,4 +1,69 @@
-"""Voice channel: triggers from services/voice in, SpeakCommand out.
+"""Speech for clients: the agent's side of services/voice.
 
-Not implemented yet. See docs/architecture.md.
+Clients only ever talk to the agent, so recordings and audio pass through here (docs/voice-pipeline.md).
 """
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+
+import httpx
+
+from thea_contracts import SPEECH_SAMPLE_RATE, SynthesizeCommand, Transcript
+
+TIMEOUT_S = 30.0
+# A tenth of a second of 16-bit audio: small enough to start quickly, big enough not to flood the stream.
+CHUNK_BYTES = SPEECH_SAMPLE_RATE * 2 // 10
+OFFLINE = "My voice service isn't running."
+
+
+class VoiceUnavailable(Exception):
+    """She can't hear or speak right now. The message is safe to show."""
+
+    def __init__(self, message: str, status: int = 503) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def _failure(response: httpx.Response) -> VoiceUnavailable:
+    try:
+        detail = response.json().get("detail")
+    except (ValueError, AttributeError):
+        detail = None
+    return VoiceUnavailable(detail if isinstance(detail, str) else "My voice isn't working.", response.status_code)
+
+
+class VoiceClient:
+    def __init__(self, base_url: str, token: str | None, http: httpx.AsyncClient | None = None) -> None:
+        self._url = base_url.rstrip("/")
+        self._headers = {"Authorization": f"Bearer {token}"} if token else {}
+        self._http = http or httpx.AsyncClient(timeout=TIMEOUT_S)
+
+    async def transcribe(self, audio: bytes) -> str:
+        try:
+            response = await self._http.post(f"{self._url}/api/v1/transcribe", content=audio, headers=self._headers)
+        except httpx.HTTPError as err:
+            raise VoiceUnavailable(OFFLINE) from err
+        if not response.is_success:
+            raise _failure(response)
+        return Transcript.model_validate(response.json()).text
+
+    async def synthesize(self, text: str, voice: str, previous_text: str | None) -> AsyncIterator[bytes]:
+        command = SynthesizeCommand(text=text, voice=voice, previous_text=previous_text)
+        try:
+            async with self._http.stream(
+                "POST",
+                f"{self._url}/api/v1/synthesize",
+                json=command.model_dump(mode="json"),
+                headers=self._headers,
+            ) as response:
+                if not response.is_success:
+                    await response.aread()
+                    raise _failure(response)
+                async for chunk in response.aiter_bytes(CHUNK_BYTES):
+                    yield chunk
+        except httpx.HTTPError as err:
+            raise VoiceUnavailable(OFFLINE) from err
+
+    async def aclose(self) -> None:
+        await self._http.aclose()

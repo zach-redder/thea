@@ -89,10 +89,7 @@ export function SessionLog() {
     return (
       <ul className="flex flex-col gap-3" aria-busy="true">
         {[0, 1, 2].map((i) => (
-          <li
-            key={i}
-            className="h-20 animate-pulse rounded-[var(--radius-card)] border border-line bg-panel"
-          />
+          <li key={i} className="h-20 animate-pulse frame" />
         ))}
       </ul>
     )
@@ -163,11 +160,7 @@ export function SessionLog() {
       )}
       <ul className="flex flex-col gap-3">
         {items.map((s) => (
-          <li
-            key={s.id}
-            id={`session-${s.id}`}
-            className="scroll-mt-6 rounded-[var(--radius-card)] border border-line bg-panel"
-          >
+          <li key={s.id} id={`session-${s.id}`} className="scroll-mt-6 frame">
             <button
               type="button"
               onClick={() => void toggle(s.id)}

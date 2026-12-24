@@ -65,7 +65,7 @@ export function StatsBoard() {
       )}
       {data && state !== 'unpaired' && (
         <div
-          className={`grid gap-x-10 gap-y-8 transition-opacity duration-200 sm:grid-cols-2 lg:grid-cols-3 ${busy ? 'opacity-50' : ''}`}
+          className={`grid gap-x-10 gap-y-8 transition-opacity duration-200 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 ${busy ? 'opacity-50' : ''}`}
           aria-busy={busy}
         >
           {data.items.map((s) => (

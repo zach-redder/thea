@@ -45,10 +45,7 @@ export function PairingCard() {
 
   const good = Boolean(stored)
   return (
-    <section
-      className="flex max-w-xl flex-col gap-4 rounded-[var(--radius-card)] border border-line bg-panel p-6"
-      aria-labelledby="pairing"
-    >
+    <section className="flex flex-col gap-4 frame p-6" aria-labelledby="pairing">
       <div className="flex items-center justify-between gap-4">
         <h2 id="pairing" className="text-lg font-semibold">
           Device pairing

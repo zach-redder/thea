@@ -52,6 +52,7 @@ See [security.md](security.md).
 |---|---|---|---|
 | POST | `/api/v1/chat` | `{message, session_id?, channel?, room?, speak?}` | Send a message and get the full reply: `{session_id, reply, created_at, degraded}` |
 | POST | `/api/v1/chat/stream` | same | Same, but the reply streams back as Server-Sent Events |
+| POST | `/api/v1/voice/transcribe` | the recording itself (WebM or MP4, up to 10 MB) | `{text}`; empty when nobody spoke |
 | WS | `/api/v1/ws` | first message `{"type":"auth","token":"..."}` | Live channel: streamed replies now; push-to-talk audio, approvals, proactive pushes later |
 
 - `session_id` is an integer. Leave it out to continue the current
@@ -63,13 +64,18 @@ See [security.md](security.md).
   frames with the same JSON): `session {session_id}`, then `delta {text}`
   repeated, then `done {session_id, reply, created_at}` or
   `error {session_id?, reply?, detail}`. On `error`, show `reply` when present.
+- **Spoken replies (SSE only):** with `speak: true` the stream also carries
+  `audio {data, sample_rate}`: base64 of raw 16-bit little-endian mono samples,
+  to be played in order. Audio can keep arriving after `done`; the stream
+  closes when there's no more. `speech_failed {detail}` means the rest won't be
+  voiced; the written reply isn't affected.
 - **WebSocket:** after auth the server sends `{"type":"ready"}`. Send
   `{"type":"chat", message, session_id?, channel?}` frames; turns run one at a
   time per socket. Unknown frames get an `error` frame and the socket stays open.
 
 `channel` is one of `web`, `phone`, `desktop` and tells THEA how to answer.
-For example, phone replies are shorter. `speak: true` also voices the reply
-through the house speakers.
+For example, phone replies are shorter. `voice` is for messages that were
+spoken: replies are one or two sentences, written for the ear.
 
 ### Sessions and memory (dashboard)
 
@@ -130,7 +136,9 @@ Design: [stats-and-dashboard.md](stats-and-dashboard.md), [integrations.md](inte
 | Method | Path | Called by | Body |
 |---|---|---|---|
 | POST | `/api/v1/triggers` (agent) | voice, vision | `VoiceUtterance`, `VisionEvent` or `PhoneContext` |
-| POST | `/api/v1/speak` (voice, :8010) | agent | `SpeakCommand` |
+| POST | `/api/v1/synthesize` (voice, :8010) | agent | `SynthesizeCommand` → streamed PCM |
+| POST | `/api/v1/transcribe` (voice, :8010) | agent | a recording → `Transcript` |
+| POST | `/api/v1/speak` (voice, :8010) | agent | `SpeakCommand` (501 until there are room speakers) |
 | POST | `/api/v1/commands` (home, :8030) | agent | `DeviceCommand` |
 
 These bodies are defined once, in `packages/thea-contracts`, and use the same

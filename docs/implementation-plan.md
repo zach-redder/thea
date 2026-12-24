@@ -413,16 +413,20 @@ Order matters: **voice out first** (cheap, big payoff), then push-to-talk,
 then room mics.
 
 ### Tasks
-- [ ] `services/voice/output/tts.py`: ElevenLabs streaming TTS; `voice` from
+- [x] `services/voice/output/tts.py`: ElevenLabs streaming TTS; `voice` from
   `thea.config`; sentence-chunked streaming from the agent's token stream.
-- [ ] `POST /api/v1/speak` implemented (auth exists) + `speak: true` in chat;
-  web plays streamed audio (`<audio>`/MediaSource) so THEA speaks in the
-  browser/phone.
-- [ ] Persona for speech: write-for-the-ear rules enforced in the `voice`
+- [x] `speak: true` in chat; the web app plays the streamed audio, so THEA
+  speaks in the browser and on the phone.
+  *Web Audio on the chat stream ([ADR 0014](decisions/0014-voice-in-the-app.md)).*
+- [ ] `POST /api/v1/speak` to room speakers (needs speakers).
+- [x] Persona for speech: write-for-the-ear rules enforced in the `voice`
   channel style; number/date normalization.
-- [ ] Push-to-talk: mic audio over the WebSocket → STT → agent → TTS stream
-  back.
-- [ ] `input/stt.py`: faster-whisper (local), VAD-gated.
+  *The style asks for spoken numbers; `runtime/speech.py` strips what only
+  makes sense on a screen.*
+- [x] Push-to-talk and hands-free in the web app: recording → STT → agent →
+  speech back.
+- [x] `input/stt.py`: faster-whisper (local), VAD-gated.
+  *`large-v3-turbo` on the GPU, 0.4 to 0.8 s a sentence.*
 - [ ] Room hardware: one mic array; `input/vad.py`, `input/wake_word.py`
   (Porcupine "Hey THEA"; see open questions), `buffer.py`, `publisher.py` →
   `POST /api/v1/triggers`.

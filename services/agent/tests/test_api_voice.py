@@ -1,0 +1,166 @@
+"""Spoken replies and push-to-talk through the agent, with a fake voice service."""
+
+import base64
+import json
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from redis.asyncio import Redis as AsyncRedis
+from sqlalchemy import Engine, insert
+from sqlalchemy.orm import Session, sessionmaker
+
+from thea_agent.channels.voice import VoiceClient
+from thea_agent.core.config import Settings, get_settings
+from thea_agent.core.services import _NoKeyLLM, assemble_services
+from thea_agent.main import create_app
+from thea_db.models.thea import Config
+
+pytestmark = pytest.mark.integration
+AUTH = {"Authorization": "Bearer t"}
+
+
+class FakeVoice:
+    def __init__(self) -> None:
+        self.said: list[dict[str, Any]] = []
+        self.heard: list[bytes] = []
+        self.fail: httpx.Response | None = None
+        self.tokens: set[str] = set()
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.tokens.add(request.headers.get("authorization", ""))
+        if self.fail:
+            return self.fail
+        if request.url.path == "/api/v1/transcribe":
+            self.heard.append(request.content)
+            return httpx.Response(200, json={"text": "what's on today"})
+        self.said.append(json.loads(request.content))
+        return httpx.Response(200, content=b"\x01\x02" * 3000)
+
+
+@pytest.fixture
+def voice() -> FakeVoice:
+    return FakeVoice()
+
+
+@pytest.fixture
+def make_client(
+    db_session: Session,
+    db_session_factory: sessionmaker[Session],
+    db_engine: Engine,
+    redis_url: str,
+    redis_client: Any,
+    voice: FakeVoice,
+) -> Iterator[Callable[..., TestClient]]:
+    stack = ExitStack()
+
+    def build(llm: Any, voice_id: str | None = "voice-1") -> TestClient:
+        db_session.execute(insert(Config).values(name="T", default_model="big", fast_model="small", voice=voice_id))
+        services = assemble_services(
+            engine=db_engine,
+            session_factory=db_session_factory,
+            redis=AsyncRedis.from_url(redis_url, decode_responses=True),
+            llm=llm,
+            extraction_llm=_NoKeyLLM(),
+            embedder=None,
+            voice=VoiceClient("http://voice", "t", httpx.AsyncClient(transport=httpx.MockTransport(voice))),
+        )
+        settings = Settings(thea_api_token=SecretStr("t"), environment="test")
+        app = create_app(settings, services=services)
+        app.dependency_overrides[get_settings] = lambda: settings
+        return stack.enter_context(TestClient(app))
+
+    with stack:
+        yield build
+
+
+def stream(client: TestClient, **body: Any) -> list[dict[str, Any]]:
+    text = client.post("/api/v1/chat/stream", json={"message": "hi", **body}, headers=AUTH).text
+    return [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
+
+
+def test_speak_sends_audio_for_each_sentence(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    events = stream(make_client(fake_llm(["You're clear today. Dinner is at seven."])), speak=True)
+
+    assert [(s["text"], s["voice"]) for s in voice.said] == [
+        ("You're clear today.", "voice-1"),
+        ("Dinner is at seven.", "voice-1"),
+    ]
+    assert voice.said[1]["previous_text"] == "You're clear today."
+    audio = [e for e in events if e["type"] == "audio"]
+    assert b"".join(base64.b64decode(e["data"]) for e in audio) == b"\x01\x02" * 6000
+    assert {e["sample_rate"] for e in audio} == {24000}
+    assert all(len(base64.b64decode(e["data"])) % 2 == 0 for e in audio)
+    assert next(e for e in events if e["type"] == "done")["reply"] == "You're clear today. Dinner is at seven."
+    assert voice.tokens == {"Bearer t"}
+
+
+def test_without_speak_nothing_is_voiced(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    events = stream(make_client(fake_llm(["Hello there, you."])))
+    assert voice.said == [] and all(e["type"] != "audio" for e in events)
+
+
+def test_losing_her_voice_never_loses_the_reply(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    voice.fail = httpx.Response(502, json={"detail": "ElevenLabs is out of credits."})
+    events = stream(make_client(fake_llm(["One is done. Two is done."])), speak=True)
+    assert [e["detail"] for e in events if e["type"] == "speech_failed"] == ["ElevenLabs is out of credits."]
+    assert next(e for e in events if e["type"] == "done")["reply"] == "One is done. Two is done."
+
+
+def test_no_voice_chosen_says_so(make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice) -> None:
+    events = stream(make_client(fake_llm(["All good here."]), voice_id=None), speak=True)
+    assert [e["type"] for e in events].count("speech_failed") == 1 and voice.said == []
+
+
+def test_the_fallback_reply_is_spoken_too(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    stream(make_client(fake_llm(fail=True)), speak=True)
+    assert voice.said[0]["text"].startswith("I'm having trouble thinking")
+
+
+def test_a_long_reply_stops_being_read_out(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    reply = " ".join(["This is a sentence of ordinary length."] * 80)
+    events = stream(make_client(fake_llm([reply])), speak=True)
+    assert sum(len(s["text"]) for s in voice.said) <= 1200
+    assert next(e for e in events if e["type"] == "done")["reply"] == reply
+
+
+def test_transcribe_passes_the_recording_on(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    response = make_client(fake_llm()).post(
+        "/api/v1/voice/transcribe", content=b"recording", headers={**AUTH, "Content-Type": "audio/webm"}
+    )
+    assert response.json() == {"text": "what's on today"}
+    assert voice.heard == [b"recording"]
+
+
+def test_transcribe_limits(make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice) -> None:
+    client = make_client(fake_llm())
+    audio = {**AUTH, "Content-Type": "audio/webm"}
+    assert client.post("/api/v1/voice/transcribe", content=b"", headers=audio).status_code == 422
+    assert client.post("/api/v1/voice/transcribe", content=b"0" * 10485761, headers=audio).status_code == 413
+    assert client.post("/api/v1/voice/transcribe", content=b"x").status_code == 401
+    assert voice.heard == []
+
+
+def test_transcribe_when_the_voice_service_is_down(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    client = make_client(fake_llm())
+    voice.fail = httpx.Response(503, json={"detail": "Still loading."})
+    response = client.post("/api/v1/voice/transcribe", content=b"x", headers=AUTH)
+    assert (response.status_code, response.json()["detail"]) == (503, "Still loading.")

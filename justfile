@@ -8,12 +8,16 @@ default:
 
 # Install every Python and JS dependency
 setup:
-    uv sync --all-packages --extra schema
+    uv sync --all-packages --extra schema --extra stt
     corepack pnpm install
 
 # Run the agent API with hot reload (http://localhost:8000/docs)
 agent:
     uv run --package thea-agent uvicorn thea_agent.main:app --reload --port 8000
+
+# Run the voice service: her speech and hearing (first start downloads the ~1.6 GB speech model)
+voice:
+    uv run --package thea-voice uvicorn thea_voice.main:app --port 8010
 
 # Run the web UI (http://localhost:3000)
 web:
@@ -50,6 +54,7 @@ lint:
 # Run every test suite
 test:
     uv run pytest
+    corepack pnpm --filter web test
 
 # Auto-fix formatting
 fmt:

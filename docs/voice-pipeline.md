@@ -4,9 +4,11 @@ Voice is THEA's main interface. The `voice` service owns **both directions**:
 hearing (mic → transcript) and speaking (text → room speakers). The agent
 decides what to say; voice decides nothing.
 
-> **Status:** designed, not built. `services/voice` has the module layout,
-> a `/health` endpoint, and an authenticated `POST /api/v1/speak` that returns 501.
-> The model stack is an opt-in extra: `uv sync --package thea-voice --extra models`.
+> **Status:** talking in the web app works on phone and desktop: hold the
+> microphone, or tap it (or the orb) for hands-free. Room microphones, the wake
+> word, speaker ID and room speakers are designed but not built; they need the
+> hardware. `--extra stt` installs speech recognition, `--extra models` the
+> rest of the room stack.
 
 ## Input: cheapest gate first
 
@@ -47,13 +49,30 @@ agent → POST /api/v1/speak {text, rooms[], voice?} → output/tts.py (ElevenLa
 - While THEA is speaking, input should mute the wake word for that room, so
   she doesn't trigger herself.
 
-## Push-to-talk from a client
+## Talking in the app
 
-The web, phone and desktop apps don't go through this service for typed chat.
-For **held-button voice** they stream mic audio over the agent's WebSocket
-(`/api/v1/ws`), and the agent forwards it for STT. The response comes back as
-text and, optionally, synthesized audio. That keeps one auth boundary (the
-agent) for everything outside the house.
+Clients only ever talk to the agent, which passes audio on in memory
+([ADR 0014](decisions/0014-voice-in-the-app.md)).
+
+```
+mic → POST /api/v1/voice/transcribe → voice :8010 (faster-whisper) → text
+text → POST /api/v1/chat/stream {channel: "voice", speak: true}
+         agent: tokens → SentenceSplitter → speakable() → voice :8010 (ElevenLabs)
+     ← delta, audio, delta, audio, done, audio… on one stream
+```
+
+- **Hold** the microphone button to talk; letting go sends it. Sliding a thumb
+  off the button doesn't cut you off.
+- **Tap** the button or the orb for hands-free: she listens, notices when you
+  stop (`lib/voice-gate.ts`), answers aloud, and listens again. Tapping the orb
+  while she speaks interrupts her. "Stop" or "that's all" ends it, and so do 90
+  quiet seconds.
+- She isn't listening while she speaks, so she can't hear herself.
+- Losing the voice (no key, no credits, service down) never costs the written
+  reply.
+- **Credits:** spoken messages are always answered aloud. Typed ones are silent
+  unless the speaker icon in the message box is on. A reply stops being read
+  out after 1,200 characters.
 
 ## Latency budget
 
@@ -65,6 +84,10 @@ The goal is about 1.5 s from the end of speech to the first audio:
 | STT (faster-whisper, small/medium on CPU, or GPU) | 300–500 ms |
 | Agent: context + first token (Claude, prompt-cached) | 500–700 ms |
 | TTS first chunk (streaming) | 200–300 ms |
+
+Measured in the app on 2026-12-24 with an RTX 3060, first turn after a pause:
+transcription 0.8 s, first words 1.0 s later, first sound 1.3 s after that,
+plus 0.8 s of silence before she decides you've finished. That's over budget.
 
 Ways to stay inside it:
 - Stream everything (LLM tokens into TTS chunks).

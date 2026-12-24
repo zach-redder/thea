@@ -3,8 +3,10 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
+import { DayDial } from '@/components/day-dial'
 import { HabitRing, streakText } from '@/components/habit-ring'
 import { LoadGate } from '@/components/load-gate'
+import { ProjectTiles } from '@/components/project-tiles'
 import { ReminderList } from '@/components/reminder-list'
 import { theaApi, type AgendaItem, type Habit, type Today } from '@/lib/api-client'
 import { formatDay, formatTime } from '@/lib/dates'
@@ -25,7 +27,7 @@ export function TodayBoard() {
 
   return (
     <section className="flex flex-col gap-8 pt-6">
-      <header className="flex min-h-9 flex-col gap-1 pr-14 sm:pr-0">
+      <header className="flex min-h-9 flex-col gap-1 pr-14 lg:pr-0">
         <h1 className="text-3xl font-bold tracking-tight">
           {data
             ? formatDay(data.date, { weekday: 'long', day: 'numeric', month: 'long' })
@@ -37,58 +39,19 @@ export function TodayBoard() {
         <LoadGate state={state} error={error} onRetry={reload} rows={4} />
       )}
       {data && state !== 'unpaired' && (
-        <div className="grid gap-10 sm:grid-cols-[3fr_2fr]">
-          <section aria-labelledby="agenda" className="flex flex-col gap-4">
-            <h2 id="agenda" className="text-lg font-semibold">
-              Agenda
-            </h2>
-            <Agenda agenda={data.agenda} />
-          </section>
-          <div className="flex flex-col gap-10">
-            <ReminderList
-              reminders={data.reminders}
-              onChange={(change) =>
-                setData((prev) => prev && { ...prev, reminders: change(prev.reminders) })
-              }
-            />
-            <section aria-labelledby="habits" className="flex flex-col gap-3">
-              <h2 id="habits" className="text-lg font-semibold">
-                Habits
+        <div className="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-[minmax(20rem,1fr)_minmax(0,1.4fr)_minmax(20rem,1fr)]">
+          <div className="frame p-6">
+            <DayDial items={data.agenda.items} reminders={data.reminders} />
+          </div>
+          <div className="flex min-w-0 flex-col gap-5 xl:row-span-2">
+            <section aria-labelledby="agenda" className="frame flex flex-col gap-4 p-6">
+              <h2 id="agenda" className="text-lg font-semibold">
+                Agenda
               </h2>
-              {notice && (
-                <p role="alert" className="text-sm text-alert">
-                  {notice}
-                </p>
-              )}
-              {data.habits.length === 0 ? (
-                <p className="text-muted">
-                  Nothing due today.{' '}
-                  <Link href="/habits" className={LINK}>
-                    See your habits
-                  </Link>
-                </p>
-              ) : (
-                <ul className="flex flex-col gap-1">
-                  {data.habits.map((h) => (
-                    <li key={h.id} className="flex items-center gap-3">
-                      <HabitRing
-                        label={h.name}
-                        status={h.today}
-                        due={h.due}
-                        celebrate={celebrating === h.id}
-                        onToggle={() => void log(h, h.today === 'done' ? null : 'done')}
-                      />
-                      <div className="min-w-0">
-                        <p className={h.today === 'done' ? 'text-muted' : ''}>{h.name}</p>
-                        <p className="text-xs text-muted">{streakText(h)}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <Agenda agenda={data.agenda} />
             </section>
             {data.news.length > 0 && (
-              <section aria-labelledby="news" className="flex flex-col gap-3">
+              <section aria-labelledby="news" className="frame flex flex-col gap-3 p-6">
                 <h2 id="news" className="text-lg font-semibold">
                   New on your accounts
                 </h2>
@@ -102,6 +65,54 @@ export function TodayBoard() {
               </section>
             )}
           </div>
+          <div className="flex flex-col gap-5 empty:hidden xl:row-span-2">
+            <ReminderList
+              reminders={data.reminders}
+              onChange={(change) =>
+                setData((prev) => prev && { ...prev, reminders: change(prev.reminders) })
+              }
+            />
+            <ProjectTiles className="frame p-6" />
+          </div>
+          <section
+            aria-labelledby="habits"
+            className="frame flex flex-col gap-3 p-6 xl:col-start-1"
+          >
+            <h2 id="habits" className="text-lg font-semibold">
+              Habits
+            </h2>
+            {notice && (
+              <p role="alert" className="text-sm text-alert">
+                {notice}
+              </p>
+            )}
+            {data.habits.length === 0 ? (
+              <p className="text-muted">
+                Nothing due today.{' '}
+                <Link href="/habits" className={LINK}>
+                  See your habits
+                </Link>
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-1">
+                {data.habits.map((h) => (
+                  <li key={h.id} className="flex items-center gap-3">
+                    <HabitRing
+                      label={h.name}
+                      status={h.today}
+                      due={h.due}
+                      celebrate={celebrating === h.id}
+                      onToggle={() => void log(h, h.today === 'done' ? null : 'done')}
+                    />
+                    <div className="min-w-0">
+                      <p className={h.today === 'done' ? 'text-muted' : ''}>{h.name}</p>
+                      <p className="text-xs text-muted">{streakText(h)}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
       )}
     </section>

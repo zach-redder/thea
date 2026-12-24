@@ -1,37 +1,74 @@
-export type OrbState = 'idle' | 'listening' | 'thinking' | 'speaking'
+'use client'
 
-const STATE_STYLES: Record<OrbState, { core: string; label: string }> = {
-  idle: { core: 'from-arc/80 to-arc/20 animate-[breathe_5s_ease-in-out_infinite]', label: 'Here' },
-  listening: { core: 'from-glint to-glint/20 scale-110', label: 'Listening' },
-  thinking: {
-    core: 'from-arc to-glint/40 animate-spin [animation-duration:3s]',
-    label: 'Thinking',
-  },
-  speaking: {
-    core: 'from-arc to-arc/30 animate-[breathe_0.8s_ease-in-out_infinite]',
-    label: 'Speaking',
-  },
-}
+import { useEffect, useRef } from 'react'
 
-/** THEA's face: one glowing presence that changes with what she's doing. */
-export function Orb({ state }: { state: OrbState }) {
-  const { core, label } = STATE_STYLES[state]
+import { conversation, type OrbState } from '@/lib/conversation'
+import { OrbScene } from '@/lib/orb-scene'
+
+/** THEA's face. It moves with real sound: your voice while she listens, hers while she speaks. */
+export function Orb({ state, className = '' }: { state: OrbState; className?: string }) {
+  const hostRef = useRef<HTMLSpanElement>(null)
+  const glowRef = useRef<HTMLSpanElement>(null)
+  const stateRef = useRef(state)
+  useEffect(() => {
+    stateRef.current = state
+  }, [state])
+
+  useEffect(() => {
+    // A canvas can only ever give one context, so each mount makes its own.
+    const canvas = document.createElement('canvas')
+    canvas.className = 'absolute inset-0 size-full'
+    const host = hostRef.current
+    if (!host) return
+    const scene = OrbScene.create(canvas)
+    if (!scene) return
+    host.appendChild(canvas)
+
+    const resize = new ResizeObserver(() => {
+      const density = Math.min(window.devicePixelRatio, 2)
+      canvas.width = Math.round(host.clientWidth * density)
+      canvas.height = Math.round(host.clientHeight * density)
+    })
+    resize.observe(host)
+
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)')
+    let frame = 0
+    let last = performance.now()
+    const draw = (now: number) => {
+      frame = requestAnimationFrame(draw)
+      const seconds = Math.min((now - last) / 1000, 0.05)
+      last = now
+      const mode = stateRef.current
+      const heard = Math.min(1, conversation.level() * 5)
+      // A typed reply has no sound, so she murmurs along instead.
+      const voice = mode === 'speaking' && heard < 0.02 ? 0.14 + 0.1 * Math.sin(now / 160) : heard
+      scene.frame(
+        {
+          voice: mode === 'listening' ? voice * 0.6 : voice,
+          think: mode === 'thinking' ? 1 : 0,
+          listen: mode === 'listening' ? 1 : 0,
+        },
+        // Reduced motion: she still reacts, but nothing drifts or spins by itself.
+        still.matches && mode === 'idle' ? 0 : still.matches ? seconds * 0.25 : seconds,
+      )
+      glowRef.current?.style.setProperty('scale', String(1 + voice * 0.35))
+    }
+    frame = requestAnimationFrame(draw)
+    return () => {
+      cancelAnimationFrame(frame)
+      resize.disconnect()
+      scene.dispose()
+      canvas.remove()
+    }
+  }, [])
 
   return (
-    <div className="flex flex-col items-center gap-4" role="status" aria-live="polite">
-      <div className="relative size-48 sm:size-60">
-        <span className="absolute inset-0 rounded-full bg-arc/10 blur-3xl" />
-        {state === 'listening' && (
-          <span className="absolute inset-6 rounded-full border border-glint/60 animate-[ripple_1.6s_ease-out_infinite]" />
-        )}
-        <span
-          className={`absolute inset-6 rounded-full bg-radial-[at_35%_30%] transition-all duration-500 ${core}`}
-        />
-      </div>
-      <span className="text-xs font-medium uppercase tracking-[0.25em] text-muted">
-        <span className="sr-only">THEA is </span>
-        {label}
-      </span>
-    </div>
+    <span ref={hostRef} aria-hidden className={`relative block aspect-square ${className}`}>
+      <span
+        ref={glowRef}
+        className="absolute inset-[20%] rounded-full bg-arc/30 blur-3xl transition-colors duration-700"
+      />
+      <span className="absolute inset-[34%] rounded-full bg-radial from-arc/60 to-arc/0 to-70%" />
+    </span>
   )
 }

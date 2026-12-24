@@ -40,7 +40,7 @@ export function ReminderList({
 
   if (reminders.length === 0) return null
   return (
-    <section aria-labelledby="reminders" className="flex flex-col gap-3">
+    <section aria-labelledby="reminders" className="frame flex flex-col gap-3 p-6">
       <h2 id="reminders" ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">
         Reminders
       </h2>

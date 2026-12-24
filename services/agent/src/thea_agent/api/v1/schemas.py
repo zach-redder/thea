@@ -37,7 +37,7 @@ class ChatRequest(BaseModel):
     session_id: int | None = None
     channel: ChannelKind = ChannelKind.WEB
     room: str | None = None
-    speak: bool = False  # also say the reply out loud through the voice service
+    speak: bool = False  # streams only: also send the reply as audio, a sentence at a time
 
 
 class ChatResponse(BaseModel):
@@ -99,7 +99,35 @@ class StreamApproval(PendingApprovalOut):
     type: Literal["approval"] = "approval"
 
 
-StreamEvent = StreamSession | StreamDelta | StreamDone | StreamError | StreamTool | StreamApproval
+class StreamAudio(BaseModel):
+    """The next piece of her voice: base64 of raw 16-bit little-endian mono samples. Play them in order."""
+
+    type: Literal["audio"] = "audio"
+    data: str
+    sample_rate: int
+
+
+class StreamSpeechFailed(BaseModel):
+    """She couldn't say the rest out loud. The written reply isn't affected."""
+
+    type: Literal["speech_failed"] = "speech_failed"
+    detail: str
+
+
+StreamEvent = (
+    StreamSession
+    | StreamDelta
+    | StreamDone
+    | StreamError
+    | StreamTool
+    | StreamApproval
+    | StreamAudio
+    | StreamSpeechFailed
+)
+
+
+class TranscribeResponse(BaseModel):
+    text: str
 
 
 class SessionSummary(BaseModel):

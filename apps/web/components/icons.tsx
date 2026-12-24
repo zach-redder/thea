@@ -1,0 +1,43 @@
+import type { SVGProps } from 'react'
+
+// One hand: 24px grid, 1.6 stroke, round ends. Paths only; colour comes from the text around them.
+const PATHS = {
+  talk: 'M12 3v18M7.5 7.5v9M16.5 7.5v9M3 10.5v3M21 10.5v3',
+  today: 'M12 3a9 9 0 1 0 9 9M12 7v5l3.5 2M16.5 3.6a9 9 0 0 1 3.9 3.9',
+  habits: 'M4 12.5l4.5 4.5L20 6M20 12v0a8 8 0 1 1-5-7.4',
+  home: 'M3.5 11.5 12 4l8.5 7.5M6 9.5V20h12V9.5M10 20v-5.5h4V20',
+  stats: 'M4 20V10M9.3 20V4M14.6 20v-7M20 20V8',
+  life: 'M6 3v18M6 7h7M6 12h12M6 17h9',
+  memory: 'M12 4v4M12 16v4M4 12h4M16 12h4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8',
+  logs: 'M5 5h14v10H10l-5 4zM9 9h6M9 12h4',
+  health: 'M3 12h4l2.5-7 5 14 2.5-7h4',
+  settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  mic: 'M12 3.5a3 3 0 0 0-3 3V12a3 3 0 0 0 6 0V6.5a3 3 0 0 0-3-3M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3',
+  send: 'M12 20V5M5.5 11.5 12 5l6.5 6.5',
+  stop: 'M7 7h10v10H7z',
+  bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4',
+  sound: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11',
+  silent: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5',
+  down: 'M12 5v14M5.5 12.5 12 19l6.5-6.5',
+} as const
+
+export type IconName = keyof typeof PATHS
+
+export function Icon({ name, ...rest }: { name: IconName } & SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={name === 'more' ? 3 : 1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className="size-6"
+      {...rest}
+    >
+      <path d={PATHS[name]} />
+    </svg>
+  )
+}

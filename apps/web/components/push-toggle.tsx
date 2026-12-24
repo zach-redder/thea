@@ -78,7 +78,7 @@ export function PushToggle() {
 
   if (!token) return null
   return (
-    <div className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-line bg-panel px-5 py-4">
+    <div className="flex flex-col gap-2 frame px-5 py-4">
       <div className="flex items-center justify-between gap-6">
         <div className="flex flex-col gap-1">
           <span id="push-label" className="font-semibold">

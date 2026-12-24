@@ -19,6 +19,16 @@
   --radius-card: 1.25rem;
 }
 
+/* How much of the bottom the tab bar covers; nothing once it becomes a rail. */
+:root {
+  --dock: calc(4rem + env(safe-area-inset-bottom));
+}
+@media (width >= 64rem) {
+  :root {
+    --dock: 0rem;
+  }
+}
+
 html {
   color-scheme: dark;
 }
@@ -34,6 +44,57 @@ body {
       fixed,
     var(--color-ink);
   color: var(--color-text);
+}
+
+/* A faint field of points behind everything, brightest where the light falls. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(
+      circle,
+      color-mix(in oklab, var(--color-arc) 26%, transparent) 1px,
+      transparent 1.5px
+    )
+    0 0 / 28px 28px;
+  mask-image: radial-gradient(90% 70% at 50% 0%, black, transparent 75%);
+  opacity: 0.45;
+}
+
+/* THEA's surfaces: dark glass with two lit corners, like an instrument set into the wall. */
+@utility frame {
+  position: relative;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: linear-gradient(
+    160deg,
+    color-mix(in oklab, var(--color-panel) 92%, var(--color-arc)),
+    color-mix(in oklab, var(--color-panel) 72%, transparent) 45%
+  );
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    width: 2.25rem;
+    height: 2.25rem;
+    border: 1px solid transparent;
+    pointer-events: none;
+  }
+  &::before {
+    top: -1px;
+    left: -1px;
+    border-top-color: var(--color-arc);
+    border-left-color: var(--color-arc);
+    border-top-left-radius: var(--radius-card);
+  }
+  &::after {
+    right: -1px;
+    bottom: -1px;
+    border-right-color: var(--color-arc);
+    border-bottom-color: var(--color-arc);
+    border-bottom-right-radius: var(--radius-card);
+  }
 }
 
 ::selection {

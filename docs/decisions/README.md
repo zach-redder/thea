@@ -19,3 +19,4 @@ next number, and never rewrite an accepted ADR; supersede it with a new one.
 | [0011](0011-native-dev-services.md) | Native Postgres + Garnet for local dev; Docker stays for the server |
 | [0012](0012-embeddings-voyage-4-1024.md) | Embeddings are Voyage voyage-4 at 1024 dimensions |
 | [0013](0013-tool-loop-and-approvals.md) | Tools are code-defined groups; writes wait for a yes in Redis |
+| [0014](0014-voice-in-the-app.md) | Voice in the app rides on plain HTTP and the chat stream |

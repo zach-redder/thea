@@ -53,7 +53,7 @@ export function HabitBoard() {
   const showForm = data && (adding || habits.length === 0)
   return (
     <section className="flex flex-col gap-8 pt-6">
-      <header className="flex flex-col gap-2 pr-14 sm:pr-0">
+      <header className="flex flex-col gap-2 pr-14 lg:pr-0">
         <h1 className="text-3xl font-bold tracking-tight">Habits</h1>
         <p className="max-w-prose text-muted">
           Close a ring when it&rsquo;s done. The last week can still be changed, and a skipped day
@@ -67,7 +67,7 @@ export function HabitBoard() {
       )}
       {state !== 'ready' && <LoadGate state={state} error={error} onRetry={reload} />}
       {state !== 'unpaired' && habits.length > 0 && (
-        <ul className="flex flex-col divide-y divide-line">
+        <ul className="grid gap-4 xl:grid-cols-2 min-[112rem]:grid-cols-3">
           {habits.map((h) => (
             <HabitRow
               key={h.id}
@@ -119,7 +119,7 @@ function HabitRow({
   const small =
     'min-h-11 px-1 font-semibold hover:text-glint focus-visible:outline-2 focus-visible:outline-arc'
   return (
-    <li className="flex flex-col gap-2 py-5 sm:flex-row sm:items-center sm:gap-8">
+    <li className="frame flex flex-col gap-2 px-6 py-5 sm:flex-row sm:items-center sm:gap-8">
       <div className="min-w-0 flex-1">
         <h2 className="text-lg font-semibold break-words">{habit.name}</h2>
         <p className="text-sm text-muted">

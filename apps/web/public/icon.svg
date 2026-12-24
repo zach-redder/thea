@@ -1,11 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="core" cx="38%" cy="32%" r="70%">
-      <stop offset="0" stop-color="#e6f0ff"/>
-      <stop offset="0.55" stop-color="#4fb3ff"/>
-      <stop offset="1" stop-color="#4fb3ff" stop-opacity="0.15"/>
+    <radialGradient id="bg" cx="50%" cy="38%" r="75%">
+      <stop offset="0" stop-color="#12305a"/>
+      <stop offset="1" stop-color="#050b16"/>
     </radialGradient>
+    <radialGradient id="core" cx="42%" cy="36%" r="66%">
+      <stop offset="0" stop-color="#f2faff"/>
+      <stop offset="0.4" stop-color="#a6e1ff"/>
+      <stop offset="0.8" stop-color="#4fb3ff"/>
+      <stop offset="1" stop-color="#2b82d6"/>
+    </radialGradient>
+    <linearGradient id="orbit" x1="0" x2="1">
+      <stop offset="0" stop-color="#4fb3ff" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#e6f0ff"/>
+    </linearGradient>
   </defs>
-  <rect width="512" height="512" fill="#050b16"/>
-  <circle cx="256" cy="256" r="150" fill="url(#core)"/>
+  <rect width="512" height="512" rx="120" fill="url(#bg)"/>
+  <g transform="translate(256 256) scale(1)">
+    <path transform="rotate(-32)" d="M-212 0a212 72 0 0 1 424 0" fill="none" stroke="url(#orbit)" stroke-width="18" opacity="0.4"/>
+    <path transform="rotate(32)" d="M-212 0a212 72 0 0 1 424 0" fill="none" stroke="url(#orbit)" stroke-width="18" opacity="0.4"/>
+    <circle r="122" fill="url(#core)"/>
+    <path transform="rotate(-32)" d="M-212 0a212 72 0 0 0 424 0" fill="none" stroke="url(#orbit)" stroke-width="18" opacity="1" stroke-linecap="round"/>
+    <path transform="rotate(32)" d="M-212 0a212 72 0 0 0 424 0" fill="none" stroke="url(#orbit)" stroke-width="18" opacity="1" stroke-linecap="round"/>
+  </g>
 </svg>

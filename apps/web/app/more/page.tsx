@@ -21,12 +21,12 @@ export default function MorePage() {
   return (
     <section className="flex flex-col gap-6 pt-6">
       <h1 className="text-3xl font-bold tracking-tight">More</h1>
-      <ul className="grid gap-3 sm:grid-cols-2">
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {ITEMS.map(({ href, title, blurb }) => (
           <li key={href}>
             <Link
               href={href}
-              className="flex h-full flex-col gap-1 rounded-[var(--radius-card)] border border-line bg-panel p-5 transition-colors hover:border-arc focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-arc"
+              className="flex h-full flex-col gap-1 frame p-5 transition-colors hover:border-arc focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-arc"
             >
               <span className="font-semibold">{title}</span>
               <span className="text-sm text-muted">{blurb}</span>

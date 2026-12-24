@@ -19,7 +19,7 @@ export default function HealthPage() {
   return (
     <section className="flex flex-col gap-6 pt-6">
       <h1 className="text-3xl font-bold tracking-tight">Health</h1>
-      <div className="flex items-center gap-4 rounded-[var(--radius-card)] border border-line bg-panel p-6">
+      <div className="flex items-center gap-4 frame p-6">
         <span
           aria-hidden
           className={`size-3 rounded-full ${

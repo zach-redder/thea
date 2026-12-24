@@ -78,10 +78,7 @@ export function ConnectedAccounts() {
   }
 
   return (
-    <section
-      className="flex max-w-xl flex-col gap-6 rounded-[var(--radius-card)] border border-line bg-panel p-6"
-      aria-labelledby="accounts"
-    >
+    <section className="flex flex-col gap-6 frame p-6" aria-labelledby="accounts">
       <h2 id="accounts" className="text-lg font-semibold">
         Connected accounts
       </h2>

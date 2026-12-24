@@ -9,7 +9,7 @@ export function SoundToggle() {
   const on = muted === false
 
   return (
-    <div className="flex items-center justify-between gap-6 rounded-[var(--radius-card)] border border-line bg-panel px-5 py-4">
+    <div className="flex items-center justify-between gap-6 frame px-5 py-4">
       <div className="flex flex-col gap-1">
         <span id="sound-label" className="font-semibold">
           Interface sounds

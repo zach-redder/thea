@@ -59,7 +59,7 @@ export function LifeLog() {
 
   return (
     <section className="flex flex-col gap-6 pt-6">
-      <header className="flex flex-col gap-2 pr-14 sm:pr-0">
+      <header className="flex flex-col gap-2 pr-14 lg:pr-0">
         <h1 className="text-3xl font-bold tracking-tight">Life log</h1>
         <p className="max-w-prose text-muted">
           What happened and what mattered, by the day it happened.

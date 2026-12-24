@@ -14,7 +14,7 @@ export const metadata: Metadata = {
   description: 'Your personal assistant.',
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, title: 'THEA', statusBarStyle: 'black-translucent' },
-  icons: { icon: '/icon.svg', apple: '/apple-icon.png' },
+  icons: { icon: '/icon.svg?v=2', apple: '/apple-icon.png?v=2' },
 }
 
 export const viewport: Viewport = {
@@ -22,16 +22,17 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
+  interactiveWidget: 'resizes-content', // the keyboard shrinks the page instead of covering the message box
 }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className={`${grotesk.variable} ${jetbrains.variable}`}>
       <body className="min-h-dvh font-sans antialiased">
-        <div className="mx-auto flex min-h-dvh max-w-5xl flex-col px-4 pt-[env(safe-area-inset-top)] pb-[calc(env(safe-area-inset-bottom)+5rem)] sm:px-6 sm:pb-8">
-          <Nav />
-          <main className="flex flex-1 flex-col">{children}</main>
-        </div>
+        <Nav />
+        <main className="flex min-h-dvh flex-col px-4 pt-[env(safe-area-inset-top)] pb-[calc(var(--dock)+1.5rem)] sm:px-8 lg:pl-32 xl:pr-10 xl:pl-34">
+          {children}
+        </main>
         <ServiceWorker />
       </body>
     </html>

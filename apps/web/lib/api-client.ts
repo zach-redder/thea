@@ -51,6 +51,9 @@ export type StreamEvent =
       label: string | null
     }
   | ({ type: 'approval' } & PendingApproval)
+  /** A piece of her voice (base64 PCM). These can keep coming after `done`. */
+  | { type: 'audio'; data: string; sampleRate: number }
+  | { type: 'speech_failed'; detail: string }
 
 export type SessionSummary = {
   id: number
@@ -321,6 +324,17 @@ export const theaApi = {
     })
     if (!response.ok) throw await errorFrom(response)
     yield* readSse(response)
+  },
+
+  /** What was said in a recording; empty when nobody spoke. */
+  async transcribe(recording: Blob): Promise<{ text: string }> {
+    const response = await fetch(`${BASE_URL}/api/v1/voice/transcribe`, {
+      method: 'POST',
+      headers: { ...headers(), 'Content-Type': recording.type || 'application/octet-stream' },
+      body: recording,
+    })
+    if (!response.ok) throw await errorFrom(response)
+    return keysToCamel<{ text: string }>(await response.json())
   },
 
   listSessions: (offset = 0, limit = 50) =>

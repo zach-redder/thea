@@ -18,6 +18,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.push import Notifier, SendPush, VapidKeys, send_web_push
+from thea_agent.channels.voice import VoiceClient
 from thea_agent.core.config import Settings
 from thea_agent.integrations.credentials import CredentialVault
 from thea_agent.integrations.github import GitHub, GitHubSync, MergedPullRequests
@@ -77,11 +78,13 @@ class AppServices:
     writer: MemoryWriter
     notifier: Notifier
     reminders: ReminderBook
+    voice: VoiceClient
     syncs: list[Sync]  # background awareness jobs, one per connected integration
 
 
 HTTP_TIMEOUT_S = 10.0
 DEFAULT_WEB_URL = "http://localhost:3000"
+DEFAULT_VOICE_URL = "http://127.0.0.1:8010"
 
 
 class Sync(Protocol):
@@ -118,6 +121,7 @@ def assemble_services(
     web_base_url: str = DEFAULT_WEB_URL,
     vapid: VapidKeys | None = None,
     push_send: SendPush = send_web_push,
+    voice: VoiceClient | None = None,
 ) -> AppServices:
     store = SessionStore(redis)
     retriever = Retriever(session_factory, embedder)
@@ -190,6 +194,7 @@ def assemble_services(
         writer=writer,
         notifier=notifier,
         reminders=reminders,
+        voice=voice or VoiceClient(DEFAULT_VOICE_URL, None),
         syncs=[
             GitHubSync(github, awareness, session_factory),
             CalendarSync(calendar, awareness, session_factory),
@@ -223,11 +228,16 @@ def build_services(settings: Settings) -> AppServices:
         oauth_apps=settings.oauth_apps(),
         web_base_url=settings.web_base_url,
         vapid=settings.vapid_keys(),
+        voice=VoiceClient(
+            settings.voice_service_url,
+            settings.thea_api_token.get_secret_value() if settings.thea_api_token else None,
+        ),
     )
 
 
 async def close_services(services: AppServices) -> None:
     await services.http.aclose()
+    await services.voice.aclose()
     await services.redis.aclose()
     services.engine.dispose()
 
