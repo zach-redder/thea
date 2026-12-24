@@ -1,4 +1,130 @@
-"""Assembles the prompt in cache-friendly order: static persona -> stable profile -> retrieved memories -> live turn.
+"""Assembles a Claude request in cache order (docs/agent-runtime.md#prompt-caching).
 
-Not implemented yet. See docs/architecture.md.
+    system[0]  persona -> stable profile -> situational prompts -> channel style   (cache breakpoint)
+    system[1]  live context: local time, place, room                              (changes every turn)
+    messages   the conversation, strictly alternating, ending with the new user message
+
+system[0] must be byte-identical for the same inputs: no timestamps, no unordered
+collections, nothing re-serialized. The snapshot test in tests/test_context_builder.py
+guards it, because a broken prefix fails silently as a bigger bill.
+
+Pure functions only; the database reads live in prompt_loader.
 """
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from thea_agent.channels.base import ChannelKind
+
+# One persona, different density per surface (docs/persona.md#channel-adjustments).
+CHANNEL_STYLES: dict[ChannelKind, str] = {
+    ChannelKind.VOICE: (
+        "You're speaking out loud. Keep it to a sentence or two. No markdown, lists, links or symbols; "
+        "say numbers, dates and times the way a person would."
+    ),
+    ChannelKind.PHONE: "You're on their phone. Keep it short. A link is fine when it actually helps.",
+    ChannelKind.WEB: (
+        "You're in the web app. You can go longer when the content needs it, "
+        "and light markdown is fine for code and lists."
+    ),
+    ChannelKind.DESKTOP: (
+        "You're at their computer, probably mid-work. Be brief unless they're asking for depth; "
+        "light markdown is fine for code."
+    ),
+}
+
+ROLES = ("user", "assistant")
+
+
+@dataclass(frozen=True)
+class PromptLayers:
+    core: str
+    profile_block: str
+    situational: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class LiveContext:
+    now: datetime  # timezone-aware, normally UTC
+    timezone: str | None = None  # IANA name from thea.config; display only
+    location: str | None = None
+    room: str | None = None
+
+
+@dataclass(frozen=True)
+class Turn:
+    role: str
+    content: str
+
+
+@dataclass(frozen=True)
+class ClaudeRequest:
+    system: list[dict[str, Any]]
+    messages: list[dict[str, str]]
+
+
+def stable_prefix(layers: PromptLayers, channel: ChannelKind) -> str:
+    sections = [layers.core.strip()]
+    if layers.profile_block.strip():
+        sections.append("# What you know about them\n\n" + layers.profile_block.strip())
+    sections.extend(s.strip() for s in layers.situational if s.strip())
+    sections.append("# Where you are\n\n" + CHANNEL_STYLES[channel])
+    return "\n\n".join(sections)
+
+
+def _local(now: datetime, timezone: str | None) -> datetime:
+    aware = now if now.tzinfo else now.replace(tzinfo=UTC)
+    return aware.astimezone(ZoneInfo(timezone)) if timezone else aware.astimezone(UTC)
+
+
+def live_context_text(live: LiveContext) -> str:
+    local = _local(live.now, live.timezone)
+    hour = local.hour % 12 or 12
+    when = f"{local:%A} {local.day} {local:%B %Y}, {hour}:{local:%M} {'AM' if local.hour < 12 else 'PM'}"
+    lines = [f"It's {when} ({live.timezone or 'UTC'})."]
+    if live.location:
+        lines.append(f"Their usual location: {live.location}.")
+    if live.room:
+        lines.append(f"They're in the {live.room}.")
+    return "# Right now\n\n" + "\n".join(lines)
+
+
+def normalize_turns(turns: list[Turn]) -> list[Turn]:
+    """Strict user/assistant alternation starting with user.
+
+    A failed reply leaves an unanswered user message behind; merging it into the next one keeps
+    alternation without inventing an assistant turn.
+    """
+    out: list[Turn] = []
+    for turn in turns:
+        if turn.role not in ROLES or not turn.content:
+            continue
+        if not out and turn.role == "assistant":
+            continue
+        if out and out[-1].role == turn.role:
+            out[-1] = Turn(turn.role, f"{out[-1].content}\n\n{turn.content}")
+        else:
+            out.append(turn)
+    return out
+
+
+def build_request(
+    layers: PromptLayers,
+    channel: ChannelKind,
+    live: LiveContext,
+    *,
+    history: list[Turn],
+    user_message: str,
+) -> ClaudeRequest:
+    turns = normalize_turns([*history, Turn("user", user_message)])
+    return ClaudeRequest(
+        system=[
+            {"type": "text", "text": stable_prefix(layers, channel), "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": live_context_text(live)},
+        ],
+        messages=[{"role": t.role, "content": t.content} for t in turns],
+    )

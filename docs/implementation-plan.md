@@ -114,13 +114,13 @@ seed); `ANTHROPIC_API_KEY` and `THEA_API_TOKEN` in `.env`.
 - *Accept:* repository tests against a real Postgres/Redis.
 
 **1c. The persona**
-- [ ] Write `runtime/prompts/core.md` from [persona.md](persona.md) (the
+- [x] Write `runtime/prompts/core.md` from [persona.md](persona.md) (the
   versioned fallback); `prompt_loader.py` prefers an active `thea.prompts`
   row named `core`, else the file.
-- [ ] `context_builder.py`: assemble layers in cache order
+- [x] `context_builder.py`: assemble layers in cache order
   ([agent-runtime.md](agent-runtime.md#prompt-caching)); stable-prefix
   byte-identical across turns (test it).
-- [ ] Channel-style blocks (`web`, `phone`, `voice`, `desktop`).
+- [x] Channel-style blocks (`web`, `phone`, `voice`, `desktop`).
 - *Accept:* a snapshot test proving the prefix is identical turn to turn; a
   banned-phrase test over canned model outputs
   (`tests/persona/test_banned_phrases.py`).

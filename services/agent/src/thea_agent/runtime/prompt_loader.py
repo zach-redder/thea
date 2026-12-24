@@ -1,14 +1,36 @@
-"""Loads THEA's system prompts.
+"""Loads THEA's prompt layers from the database.
 
-Prompts live in thea.prompts so her voice can be tuned without a deploy. When the database has no
-active `core` prompt (first run, tests), the versioned fallback shipped in prompts/core.md is used.
-
-Selecting the situational prompt (morning brief, guest present, ...) from thea.prompts is not
-implemented yet. See docs/persona.md#how-the-prompt-is-built.
+Prompts live in thea.prompts so her voice can be tuned without a deploy:
+- core persona: the active prompt named `core`, else the versioned fallback in prompts/core.md
+- situational: every other active prompt with context 'global', plus any contexts the turn asks
+  for (e.g. 'morning_brief'), in id order so the prefix stays byte-stable
+- stable profile: identity.* rendered by profile_context_repo
 """
 
+from collections.abc import Sequence
 from importlib.resources import files
+
+from sqlalchemy.orm import Session
+
+from thea_agent.runtime.context_builder import PromptLayers
+from thea_db.repositories import profile_context_repo, prompts_repo
+
+CORE_PROMPT_NAME = "core"
+GLOBAL_CONTEXT = "global"
 
 
 def load_core_fallback() -> str:
     return files("thea_agent.runtime").joinpath("prompts", "core.md").read_text(encoding="utf-8").strip()
+
+
+def load_layers(session: Session, contexts: Sequence[str] = ()) -> PromptLayers:
+    wanted = {GLOBAL_CONTEXT, *contexts}
+    core_row = prompts_repo.active_prompt(session, CORE_PROMPT_NAME)
+    situational = [
+        p.prompt for p in prompts_repo.active_prompts(session) if p.context in wanted and p.name != CORE_PROMPT_NAME
+    ]
+    return PromptLayers(
+        core=core_row.prompt.strip() if core_row else load_core_fallback(),
+        profile_block=profile_context_repo.get_profile_block(session),
+        situational=situational,
+    )

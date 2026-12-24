@@ -29,7 +29,7 @@ class Settings(BaseSettings):
 
     # 5433 = native dev Postgres (ADR 0011); Docker deployments override via DATABASE_URL.
     database_url: str = "postgresql://thea:thea@localhost:5433/thea"
-    redis_url: str = "redis://localhost:6379/0"
+    redis_url: str = "redis://127.0.0.1:6379/0"  # IPv4: native Garnet does not listen on ::1
 
     anthropic_api_key: SecretStr | None = None
     voyage_api_key: SecretStr | None = None
