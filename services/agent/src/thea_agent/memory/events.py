@@ -2,6 +2,7 @@
 
 A day is looked at once, an hour after it ends in Zach's timezone. Redis keeps how far each account
 has got, so a memory Zach deletes doesn't come back; the database check covers Redis losing its place.
+Days when privacy_mode was on are skipped for good, not caught up later.
 These skip the writer's similarity merge: "merged #12" and "merged #13" read alike but are two events.
 """
 
@@ -50,17 +51,21 @@ class EventSync:
         self._factory = session_factory
         self._progress = progress
 
-    def _read(self) -> tuple[bool, ZoneInfo]:
+    def _read(self) -> tuple[bool, bool, ZoneInfo]:
         with transaction(self._factory) as session:
             group = tool_repo.tool_groups(session).get(self._feed.group)
             config = config_repo.get_config(session)
         on = group is not None and group.enabled and (group.connected or not self._feed.needs_connection)
-        return on, ZoneInfo((config.timezone if config else None) or "UTC")
+        private = config is not None and config.privacy_mode
+        return on, private, ZoneInfo((config.timezone if config else None) or "UTC")
 
     async def run(self, now: datetime) -> None:
         if not self._feed.configured:
             return
-        on, tz = await asyncio.to_thread(self._read)
+        on, private, tz = await asyncio.to_thread(self._read)
+        if private:
+            await self._progress.mark_remembered(self._feed.source, now.astimezone(tz).date())
+            return
         if not on:
             return
         last = (now - SETTLE).astimezone(tz).date() - _ONE_DAY
@@ -82,6 +87,9 @@ class EventSync:
 
         def store() -> None:
             with transaction(self._factory) as session:
+                config = config_repo.get_config(session)
+                if config is not None and config.privacy_mode:  # switched on since the run began
+                    return
                 if memory_repo.has_from(session, source, at):  # any status: forgotten stays forgotten
                     return
                 memory_repo.insert_memory(

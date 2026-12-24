@@ -177,8 +177,10 @@ Information flowing in from GitHub, calendar, social and the phone isn't
   Built for GitHub (pull requests Zach merged) and the calendar: one memory
   per account per finished day (`memory/events.py`). Only text Zach wrote goes
   in, since a memory outlives the fence around tool results: calendar titles
-  from events they created themselves (no invites, recurring events or ones
-  made from email), and pull request titles only from their own repositories.
+  from events they created themselves (no other guests, no recurring events,
+  none made from email), and pull request titles only from their own
+  repositories when nobody else has renamed them. Days when `privacy_mode` was
+  on are skipped for good.
 - She doesn't have to be asked to know these things, since they're already in
   her context when relevant.
 

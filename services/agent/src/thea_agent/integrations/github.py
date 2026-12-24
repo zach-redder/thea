@@ -53,7 +53,16 @@ query($query: String!) {
   viewer { login }
   merged: search(query: $query, type: ISSUE, first: 8) {
     issueCount
-    nodes { ... on PullRequest { number title repository { nameWithOwner owner { login } } } }
+    nodes {
+      ... on PullRequest {
+        number title
+        repository { nameWithOwner owner { login } }
+        timelineItems(itemTypes: [RENAMED_TITLE_EVENT], first: 20) {
+          totalCount
+          nodes { ... on RenamedTitleEvent { actor { login } } }
+        }
+      }
+    }
   }
 }
 """
@@ -167,8 +176,14 @@ class GitHub:
         for node in data["merged"]["nodes"]:
             if not node:
                 continue
-            # Elsewhere, a maintainer can rewrite the title, so it isn't Zach's text.
-            own = str(node["repository"]["owner"]["login"]).lower() == login
+            # Anyone with triage access can rewrite a title, so it's Zach's text only if nobody else has.
+            renames = node["timelineItems"]
+            editors = [str((r.get("actor") or {}).get("login")).lower() for r in renames["nodes"]]
+            own = (
+                str(node["repository"]["owner"]["login"]).lower() == login
+                and len(editors) == renames["totalCount"]
+                and all(e == login for e in editors)
+            )
             title = f' "{str(node["title"])[:MAX_TITLE_CHARS]}"' if own else ""
             found.append(f"{node['repository']['nameWithOwner']}#{node['number']}{title}")
         return found, int(data["merged"]["issueCount"])

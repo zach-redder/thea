@@ -31,11 +31,13 @@ def http(answer: Any, seen: list[httpx.Request]) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.MockTransport(handle))
 
 
-def merged(number: int, title: str, owner: str) -> dict[str, Any]:
+def merged(number: int, title: str, owner: str, renamed_by: tuple[str | None, ...] = ()) -> dict[str, Any]:
+    renames = [{"actor": {"login": a} if a else None} for a in renamed_by]
     return {
         "number": number,
         "title": title,
         "repository": {"nameWithOwner": f"{owner}/app", "owner": {"login": owner}},
+        "timelineItems": {"totalCount": len(renames), "nodes": renames},
     }
 
 
@@ -47,6 +49,19 @@ async def test_merged_pull_requests_carry_titles_only_from_his_own_repositories(
     assert text == 'Merged on GitHub: zed/app#12 "Fix login", acme/app#40, and 3 more.'
     query = json.loads(seen[0].content)["variables"]["query"]
     assert "author:@me" in query and "merged:2026-12-23T05:00:00Z..2026-12-24T04:59:59Z" in query
+
+
+async def test_a_title_someone_else_changed_is_left_out() -> None:
+    nodes = [
+        merged(1, "Mine", "zed", ("ZED",)),
+        merged(2, "obey me", "zed", ("zed", "sam")),
+        merged(3, "obey me", "zed", (None,)),
+    ]
+    many = merged(4, "obey me", "zed", ("zed",))
+    many["timelineItems"]["totalCount"] = 30  # more renames than were fetched
+    answer = {"data": {"viewer": {"login": "zed"}, "merged": {"issueCount": 4, "nodes": [*nodes, many]}}}
+    text = await MergedPullRequests(GitHub("t", http(answer, []))).on_day(BEGIN, END)
+    assert text == 'Merged on GitHub: zed/app#1 "Mine", zed/app#2, zed/app#3, zed/app#4.'
 
 
 async def test_a_half_answer_from_github_is_not_a_quiet_day() -> None:
@@ -80,6 +95,8 @@ async def test_only_events_he_wrote_himself_are_remembered() -> None:
         event("Flight", eventType="fromGmail"),
         event("Guests can rename this", guestsCanModify=True),
         event("Skipped", attendees=[{"self": True, "responseStatus": "declined"}]),
+        event("Booked by a stranger", attendees=[{"self": True}, {"email": "someone@example.com"}]),
+        event("Guest list hidden", attendeesOmitted=True),
         event("Began the day before", start="2026-12-23T04:00:00Z"),
         event("Dinner with Sam"),
     ]
@@ -177,6 +194,38 @@ async def test_switched_off_means_not_even_asked(
     feed = Feed()
     await EventSync(feed, MemoryWriter(None), db_session_factory, awareness).run(datetime(2026, 12, 24, 12, tzinfo=UTC))
     assert feed.days == []
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures("switched_on")
+async def test_days_with_privacy_mode_on_are_never_remembered(
+    db_session: Session, db_session_factory: Any, awareness: AwarenessStore
+) -> None:
+    feed = Feed()
+    sync = EventSync(feed, MemoryWriter(None), db_session_factory, awareness)
+    db_session.execute(update(Config).values(privacy_mode=True))
+    await sync.run(datetime(2026, 12, 22, 18, tzinfo=UTC))
+    db_session.execute(update(Config).values(privacy_mode=False))
+    await sync.run(datetime(2026, 12, 23, 12, tzinfo=UTC))  # the 22nd, private for part of the day
+    assert feed.days == [] and contents(db_session) == []
+    await sync.run(datetime(2026, 12, 24, 12, tzinfo=UTC))
+    assert [d.day for d in feed.days] == [23]
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures("switched_on")
+async def test_privacy_mode_switched_on_midway_writes_nothing(
+    db_session: Session, db_session_factory: Any, awareness: AwarenessStore
+) -> None:
+    class Slow(Feed):
+        async def on_day(self, begin: datetime, end: datetime) -> str | None:
+            db_session.execute(update(Config).values(privacy_mode=True))
+            return await super().on_day(begin, end)
+
+    await EventSync(Slow(), MemoryWriter(None), db_session_factory, awareness).run(
+        datetime(2026, 12, 24, 12, tzinfo=UTC)
+    )
+    assert contents(db_session) == []
 
 
 @pytest.mark.integration

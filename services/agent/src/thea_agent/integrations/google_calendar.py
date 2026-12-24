@@ -65,11 +65,14 @@ def _when(raw: dict[str, Any]) -> datetime | date:
 
 
 def _own(item: dict[str, Any]) -> bool:
+    """No other guests either: booking tools add events as Zach, titled with whatever the guest typed."""
     return (
         all((item.get(role) or {}).get("self") is True for role in ("creator", "organizer"))
         and item.get("eventType", "default") == "default"
         and not item.get("recurringEventId")
         and not item.get("guestsCanModify")
+        and not item.get("attendeesOmitted")
+        and all(a.get("self") for a in item.get("attendees") or [])
     )
 
 
