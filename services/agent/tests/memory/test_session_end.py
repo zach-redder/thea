@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from thea_agent.channels.base import ChannelKind
 from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.memory.extraction import Extractor
-from thea_agent.memory.operations import Extraction, MemoryOp
+from thea_agent.memory.operations import Extraction, ExtractionOutput, MemoryOp
 from thea_agent.memory.retrieval import Retriever
-from thea_agent.memory.session_end import SessionCloser
+from thea_agent.memory.session_end import MAX_EXTRACTION_ATTEMPTS, SessionCloser
 from thea_agent.memory.writer import MemoryWriter
 from thea_agent.runtime.loop import TurnRunner, TurnStarted
 from thea_db.db import transaction
@@ -38,7 +38,7 @@ class FakeStructured:
         result = self.results.pop(0)
         if isinstance(result, Exception):
             raise result
-        return result
+        return ExtractionOutput.from_extraction(result)
 
 
 @pytest.fixture
@@ -218,3 +218,21 @@ async def test_a_conversation_touched_in_privacy_mode_is_never_distilled(
     result = await closer(db_session_factory, store, llm).close(started.session_id, now=DAY1 + timedelta(hours=3))
     assert result is not None and result.skipped == "privacy_mode"
     assert llm.calls == []
+
+
+async def test_repeated_extraction_failures_stop_retrying(
+    config_row: None, db_session_factory: sessionmaker[Session], store: SessionStore
+) -> None:
+    # A permanent failure must not cost an API call every sweep forever.
+    cid = conversation(db_session_factory, ("user", "Launch is Friday."))
+    llm = FakeStructured(*[LLMUnavailable("bad schema")] * MAX_EXTRACTION_ATTEMPTS)
+    c = closer(db_session_factory, store, llm)
+    later = DAY1 + timedelta(hours=3)
+
+    results = [await c.sweep(now=later) for _ in range(MAX_EXTRACTION_ATTEMPTS)]
+
+    assert results[:-1] == [[]] * (MAX_EXTRACTION_ATTEMPTS - 1)
+    [given_up] = results[-1]
+    assert (given_up.conversation_id, given_up.skipped) == (cid, "extraction_failed")
+    assert len(llm.calls) == MAX_EXTRACTION_ATTEMPTS
+    assert await c.sweep(now=later) == []  # closed: no further calls

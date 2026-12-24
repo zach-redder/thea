@@ -279,6 +279,15 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   Delete removes every earlier version. A conversation touched in privacy
   mode is never distilled. That last marker lives in Redis for 7 days; a
   durable `private` flag on `thea.conversations` needs a workbook row.
+- Live check (`tests/memory/test_extraction_live.py`, `-m live`, one Haiku
+  call). The first run failed: with one flat shape for every operation,
+  Haiku mixed fields between operations and got "Saturday" wrong by a day.
+  The model now returns one list per operation (`remember`, `corrections`,
+  `forget`, `links`) with required fields, and the input lists the coming
+  week's dates one per line. It now gets the correction, the entity link and
+  the date right. Repeated extraction failures stop after 3 attempts (the
+  conversation closes without memories), so a permanent error can't call the
+  API every 5 minutes.
 - Web: first screen in the blue direction. Tokens moved from ember to
   arc/glint blue, soft synthesized interface sounds with a Settings switch,
   and Memory as a timeline whose node size and glow show salience, with

@@ -17,7 +17,7 @@ from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import assemble_services
 from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.main import create_app
-from thea_agent.memory.operations import Extraction, MemoryOp
+from thea_agent.memory.operations import Extraction, ExtractionOutput, MemoryOp
 from thea_db.db import transaction
 from thea_db.models.identity import Relationships
 from thea_db.models.thea import Config
@@ -37,7 +37,7 @@ class FakeStructured:
     async def structured(self, request: Any, **kwargs: Any) -> Any:
         if isinstance(self.result, Exception):
             raise self.result
-        return self.result
+        return ExtractionOutput.from_extraction(self.result)
 
 
 @pytest.fixture

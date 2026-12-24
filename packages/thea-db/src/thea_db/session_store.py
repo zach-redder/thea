@@ -110,3 +110,12 @@ class SessionStore:
 
     async def is_private(self, session_id: int) -> bool:
         return bool(await self._redis.exists(_private_key(session_id)))
+
+    async def record_extraction_failure(self, session_id: int) -> int:
+        """Count failed memory passes for a conversation, so a permanent failure can't retry forever."""
+        key = f"session:{session_id}:extract_failures"
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.incr(key)
+            pipe.expire(key, PRIVATE_TTL_S)
+            count, _ = await pipe.execute()
+        return int(count)

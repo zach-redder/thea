@@ -8,7 +8,7 @@ import pytest
 
 from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.memory.extraction import Extractor, render_input
-from thea_agent.memory.operations import Extraction, MemoryOp
+from thea_agent.memory.operations import Extraction, ExtractionOutput, MemoryOp
 from thea_db.repositories.conversation_repo import MessageRow
 from thea_db.repositories.entity_repo import Entity
 from thea_db.repositories.memory_repo import MemoryRow
@@ -59,7 +59,7 @@ class FakeStructured:
         self.calls.append((request, kwargs))
         if isinstance(self.result, Exception):
             raise self.result
-        return self.result
+        return ExtractionOutput.from_extraction(self.result)
 
 
 async def test_extract_sends_transcript_memories_and_entities_with_ids() -> None:
@@ -81,7 +81,7 @@ async def test_extract_sends_transcript_memories_and_entities_with_ids() -> None
 
     assert result == wanted
     request, kwargs = llm.calls[0]
-    assert (kwargs["model"], kwargs["output_format"]) == ("model-small", Extraction)
+    assert (kwargs["model"], kwargs["output_format"]) == ("model-small", ExtractionOutput)
     assert "Never store" in request.system[0]["text"]  # the rules live in the system prompt
     body = request.messages[0]["content"]
     assert '{"id": 12, "date": "1 Dec 2026", "text": "The billing launch is Thursday."}' in body
@@ -109,7 +109,7 @@ def test_message_text_cannot_forge_speakers_or_sections() -> None:
         timezone="UTC",
     )
     lines = body.splitlines()
-    assert sum(1 for line in lines if line.startswith("## ")) == 3  # only our own section headings
+    assert sum(1 for line in lines if line.startswith("## ")) == 4  # only our own section headings
     transcript = [json.loads(line) for line in lines if line.startswith('{"time"')]
     assert transcript == [{"time": "9:05 PM", "speaker": "them", "text": forged}]
     assert not any(line.startswith("[9:00 PM]") or line.startswith("- #1") for line in lines)

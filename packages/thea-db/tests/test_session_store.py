@@ -76,3 +76,9 @@ async def test_private_marker_outlives_the_session_window(store: SessionStore, r
     await store.mark_private(5)
     assert await store.is_private(5) is True
     assert redis_client.ttl("session:5:private") > 24 * 60 * 60
+
+
+async def test_extraction_attempts_count_up_and_expire(store: SessionStore, redis_client: Redis) -> None:
+    assert await store.record_extraction_failure(9) == 1
+    assert await store.record_extraction_failure(9) == 2
+    assert redis_client.ttl("session:9:extract_failures") > 0

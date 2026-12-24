@@ -19,14 +19,14 @@ One or two plain sentences, written about them without naming them: "Moved the b
 
 Salience: 1 passing detail, 2 minor preference, 3 useful fact or plan, 4 important decision, commitment or relationship detail, 5 life event.
 
-# Operations
+# What to return
 
-- `remember`: something new. If it's clearly about a person, project or goal in the directory, set `related_table` and `related_id` from it.
-- `update_fact`: an existing memory (by its `id`) is now wrong or out of date. Give the full corrected memory in `content`. Corrections always win.
-- `forget`: they asked her to forget an existing memory, or it's plainly no longer true and there's nothing to replace it with.
-- `link`: an existing memory is about a directory entity but isn't linked yet.
+- `remember`: new things worth keeping. If one is clearly about a person, project or goal in the directory, set `related_table` and `related_id` from that directory entry.
+- `corrections`: an existing memory (by its `id`) is now wrong or out of date. Give the full corrected memory in `content`. Corrections always win. Never also `remember` the same fact.
+- `forget`: ids of existing memories they asked her to forget, or that are plainly no longer true with nothing to replace them.
+- `links`: an existing memory is about a directory entry but isn't linked yet.
 
-Only use memory ids and directory entries that appear in the input. Don't repeat an existing memory that's still accurate.
+Use dates from the list at the top of the input; don't work them out yourself. Only use memory ids and directory entries that appear in the input. Don't repeat an existing memory that's still accurate. Empty lists are fine.
 
 Also write `summary`: one plain sentence saying what the conversation was about, for their conversation log.
 

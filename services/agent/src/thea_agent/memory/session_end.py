@@ -30,6 +30,9 @@ from thea_db.session_store import SessionStore
 logger = logging.getLogger(__name__)
 
 CANDIDATE_LIMIT = 15
+# After this many failed passes the conversation closes unremembered: a permanent failure (bad
+# schema, retired model) must not cost an API call every sweep forever.
+MAX_EXTRACTION_ATTEMPTS = 3
 # Enough of what they said to find related memories, without embedding a novel.
 CANDIDATE_QUERY_CHARS = 4000
 
@@ -39,7 +42,7 @@ class CloseResult:
     conversation_id: int
     summary: str | None
     report: WriteReport | None
-    skipped: str | None = None  # why nothing was extracted: "empty", "privacy_mode"
+    skipped: str | None = None  # why nothing was extracted: "empty", "privacy_mode", "extraction_failed"
 
 
 @dataclass(frozen=True)
@@ -120,8 +123,25 @@ class SessionCloser:
                 model=model,
             )
         except LLMUnavailable as err:
-            logger.warning("conversation %s left open for retry: extraction unavailable (%s)", conversation_id, err)
-            return None
+            failures = await self._store.record_extraction_failure(conversation_id)
+            if failures < MAX_EXTRACTION_ATTEMPTS:
+                logger.warning(
+                    "conversation %s left open for retry (%s/%s): extraction unavailable (%s)",
+                    conversation_id,
+                    failures,
+                    MAX_EXTRACTION_ATTEMPTS,
+                    err,
+                )
+                return None
+            logger.error(
+                "conversation %s closed without memories after %s failed extraction attempts (%s)",
+                conversation_id,
+                failures,
+                err,
+            )
+            await asyncio.to_thread(self._end, conversation_id, now, None)
+            await self._forget_current(conversation_id)
+            return CloseResult(conversation_id, None, None, "extraction_failed")
 
         embeddings = await self._writer.embed(extraction.operations)
         summary = clean_memory_text(extraction.summary) or None

@@ -8,14 +8,14 @@ the writer still validates every operation.
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import cache
 from pathlib import Path
 from typing import Protocol, TypeVar
 
 from pydantic import BaseModel
 
-from thea_agent.memory.operations import Extraction
+from thea_agent.memory.operations import Extraction, ExtractionOutput
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_db.repositories.conversation_repo import MessageRow
 from thea_db.repositories.entity_repo import Entity
@@ -23,6 +23,7 @@ from thea_db.repositories.memory_repo import MemoryRow
 
 PROMPT_PATH = Path(__file__).with_name("prompts") / "extraction.md"
 MAX_OUTPUT_TOKENS = 2000
+DAYS_AHEAD = 7
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -62,7 +63,16 @@ def render_input(
     timezone: str | None,
 ) -> str:
     today = _local(now, timezone)
-    parts = [f"Today is {today:%A} {today.day} {today:%B %Y} ({timezone or 'UTC'})."]
+    # Spelled out so relative dates ("Friday", "tomorrow") never depend on the model's arithmetic.
+    days = [today + timedelta(days=n) for n in range(DAYS_AHEAD + 1)]
+    calendar = "\n".join(
+        f"- {d:%A} {d.day} {d:%B}: {d:%Y-%m-%d}" + (" (today)" if n == 0 else " (tomorrow)" if n == 1 else "")
+        for n, d in enumerate(days)
+    )
+    parts = [
+        f"Today is {today:%A} {today.day} {today:%B %Y} ({timezone or 'UTC'}).",
+        f"## Dates (use these for occurred_on)\n\n{calendar}",
+    ]
 
     parts.append("## Directory (people, projects, goals)")
     parts.append("\n".join(_json({"table": e.table, "id": e.id, "name": e.name}) for e in entities) or "(empty)")
@@ -115,4 +125,7 @@ class Extractor:
                 }
             ],
         )
-        return await self._llm.structured(request, model=model, max_tokens=MAX_OUTPUT_TOKENS, output_format=Extraction)
+        output = await self._llm.structured(
+            request, model=model, max_tokens=MAX_OUTPUT_TOKENS, output_format=ExtractionOutput
+        )
+        return output.to_extraction()

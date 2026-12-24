@@ -114,6 +114,10 @@ class TurnRunner:
         now = self._clock()
         prepared = await asyncio.to_thread(self._prepare, text, channel, session_id, room, now)
         sid = prepared.session_id
+        if prepared.config is not None and prepared.config.privacy_mode:
+            # Before anything else can happen to this turn. Durable version: a `private` column on
+            # thea.conversations, set in _prepare's transaction (needs a workbook row).
+            await self._store.mark_private(sid)
         yield TurnStarted(sid)
 
         history, recalled = await asyncio.gather(self._history(sid), self._recall(text, now))
@@ -121,8 +125,6 @@ class TurnRunner:
         await self._store.set_current(sid, channel=channel.value)
 
         config = prepared.config
-        if config is not None and config.privacy_mode:
-            await self._store.mark_private(sid)
         if config is None or not (config.default_model or config.fast_model):
             yield TurnFailed(sid, FALLBACK_REPLY, "no model configured in thea.config")
             return
