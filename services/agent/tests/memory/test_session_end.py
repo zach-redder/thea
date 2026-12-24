@@ -180,3 +180,20 @@ async def test_a_fact_told_one_day_is_used_in_a_new_conversation_the_next_day(
     started = events[0]
     assert isinstance(started, TurnStarted)
     assert started.session_id != closed[0].conversation_id  # a new conversation, recalled from memory
+
+
+async def test_privacy_switched_on_during_extraction_still_writes_nothing(
+    config_row: None, db_session_factory: sessionmaker[Session], store: SessionStore
+) -> None:
+    cid = conversation(db_session_factory, ("user", "Maya flies in Friday."))
+
+    class FlipsPrivacy(FakeStructured):
+        async def structured(self, request: Any, **kwargs: Any) -> Any:
+            with transaction(db_session_factory) as session:
+                session.execute(update(Config).values(privacy_mode=True))
+            return await super().structured(request, **kwargs)
+
+    llm = FlipsPrivacy(Extraction(summary="x", operations=[MemoryOp(op="remember", content="Maya flies Friday.")]))
+    result = await closer(db_session_factory, store, llm).close(cid, now=DAY1 + timedelta(hours=3))
+    assert result is not None and result.skipped == "privacy_mode"
+    assert remembered(db_session_factory) == []

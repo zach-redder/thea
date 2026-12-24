@@ -8,7 +8,7 @@ from sqlalchemy import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.memory.operations import MemoryOp
-from thea_agent.memory.writer import MAX_MEMORY_CHARS, MemoryWriter
+from thea_agent.memory.writer import MAX_CHANGES, MAX_MEMORY_CHARS, MemoryWriter
 from thea_db.db import transaction
 from thea_db.models.identity import Relationships
 from thea_db.repositories import memory_repo
@@ -162,3 +162,27 @@ async def test_memory_text_is_flattened_and_capped_on_write(db_session_factory: 
     [row] = active(db_session_factory)
     assert "\n" not in row.content
     assert len(row.content) <= MAX_MEMORY_CHARS
+
+
+async def test_existing_memories_can_only_be_touched_if_they_were_shown(
+    db_session_factory: sessionmaker[Session],
+) -> None:
+    # A transcript can contain injected text; the model may only change memories it was given as candidates.
+    writer = MemoryWriter(None)
+    first = await write(db_session_factory, writer, [remember("Shown memory."), remember("Hidden memory.")])
+    shown, hidden = first.inserted
+    ops = [MemoryOp(op="forget", memory_id=hidden), MemoryOp(op="forget", memory_id=shown)]
+    with transaction(db_session_factory) as session:
+        report = writer.apply(session, ops, {}, source=SOURCE, occurred_at=T0, now=T0, allowed_ids={shown})
+    assert report.forgotten == [shown]
+    assert [m.id for m in active(db_session_factory)] == [hidden]
+
+
+async def test_destructive_operations_are_capped_per_conversation(db_session_factory: sessionmaker[Session]) -> None:
+    writer = MemoryWriter(None)
+    first = await write(db_session_factory, writer, [remember(f"Memory number {i}.") for i in range(MAX_CHANGES + 3)])
+    ops = [MemoryOp(op="forget", memory_id=i) for i in first.inserted]
+    with transaction(db_session_factory) as session:
+        report = writer.apply(session, ops, {}, source=SOURCE, occurred_at=T0, now=T0, allowed_ids=set(first.inserted))
+    assert len(report.forgotten) == MAX_CHANGES
+    assert len(report.dropped) == 3

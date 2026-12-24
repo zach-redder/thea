@@ -131,3 +131,52 @@ class HabitLogRequest(BaseModel):
     habit_id: int
     status: Literal["done", "skipped", "missed"] = "done"
     notes: str | None = None
+
+
+MemoryStatus = Literal["active", "superseded", "forgotten"]
+
+
+class MemoryListRequest(BaseModel):
+    search: str | None = Field(default=None, max_length=200)
+    status: MemoryStatus | None = None
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+class MemoryItem(BaseModel):
+    id: int
+    content: str
+    occurred_at: datetime | None
+    created_at: datetime | None
+    last_recalled_at: datetime | None
+    salience: int | None
+    status: str
+    superseded_by: int | None
+    source: str | None
+    conversation_id: int | None = Field(description="The conversation it came from, for 'why do you remember this?'")
+    related_table: str | None
+    related_id: int | None
+    related_name: str | None
+
+
+class MemoryListResponse(BaseModel):
+    items: list[MemoryItem]
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
+
+
+class DeleteResponse(BaseModel):
+    deleted: bool
+
+
+class SessionEndRequest(BaseModel):
+    session_id: int | None = Field(default=None, description="Defaults to the current conversation")
+
+
+class SessionEndResponse(BaseModel):
+    session_id: int
+    ended: bool
+    summary: str | None
+    remembered: int = Field(description="Memories added, merged or corrected")

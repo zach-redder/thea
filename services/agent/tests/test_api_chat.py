@@ -18,11 +18,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.api.v1 import health
 from thea_agent.core.config import Settings, get_settings
-from thea_agent.core.services import AppServices
+from thea_agent.core.services import AppServices, _NoKeyLLM, assemble_services
 from thea_agent.main import create_app
-from thea_agent.runtime.loop import FALLBACK_REPLY, TurnRunner
+from thea_agent.runtime.loop import FALLBACK_REPLY
 from thea_db.models.thea import Config
-from thea_db.session_store import SessionStore
 
 pytestmark = pytest.mark.integration
 
@@ -43,13 +42,13 @@ def make_client(
     stack = ExitStack()
 
     def build(llm: Any) -> TestClient:
-        store = SessionStore(redis)
-        services = AppServices(
+        services = assemble_services(
             engine=db_engine,
             session_factory=db_session_factory,
             redis=redis,
-            store=store,
-            runner=TurnRunner(session_factory=db_session_factory, store=store, llm=llm),
+            llm=llm,
+            extraction_llm=_NoKeyLLM(),
+            embedder=None,
         )
         settings = Settings(thea_api_token=SecretStr(TOKEN), environment="test")
         app = create_app(settings, services=services)

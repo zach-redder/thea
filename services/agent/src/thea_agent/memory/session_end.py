@@ -124,11 +124,17 @@ class SessionCloser:
         summary = clean_memory_text(extraction.summary) or None
         last_said = loaded.messages[-1].created_at
 
-        def write() -> WriteReport | None:
+        allowed = {m.id for m in candidates}
+
+        def write() -> WriteReport | str | None:
             with transaction(self._factory) as session:
                 convo = conversation_repo.get_conversation(session, conversation_id)
                 if convo is None or convo.ended_at is not None:  # closed concurrently (sweep vs. explicit end)
                     return None
+                current = config_repo.get_config(session)
+                if current is not None and current.privacy_mode:  # switched on while the model was thinking
+                    conversation_repo.end_conversation(session, conversation_id, ended_at=now)
+                    return "privacy_mode"
                 report = self._writer.apply(
                     session,
                     extraction.operations,
@@ -136,6 +142,7 @@ class SessionCloser:
                     source=f"conversation:{conversation_id}",
                     occurred_at=last_said,
                     now=now,
+                    allowed_ids=allowed,
                 )
                 conversation_repo.end_conversation(session, conversation_id, ended_at=now, summary=summary)
                 return report
@@ -144,6 +151,8 @@ class SessionCloser:
         if report is None:
             return None
         await self._forget_current(conversation_id)
+        if isinstance(report, str):
+            return CloseResult(conversation_id, None, None, report)
         logger.info(
             "closed conversation %s: %s inserted, %s merged, %s superseded, %s forgotten, %s dropped",
             conversation_id,

@@ -1,4 +1,4 @@
-"""Long-lived resources shared by every request: database, Redis, the Claude client and the turn runner.
+"""Long-lived resources shared by every request: database, Redis, Claude, the turn runner and memory.
 
 Built once in the app lifespan (main.py) and kept on app.state. Tests inject their own.
 Creating them doesn't connect anywhere; the first query or command does.
@@ -16,7 +16,12 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.core.config import Settings
-from thea_agent.llm.claude_client import ClaudeClient, LLMUnavailable, StreamEvent, make_anthropic
+from thea_agent.llm.claude_client import ClaudeClient, LLMUnavailable, ModelT, StreamEvent, make_anthropic
+from thea_agent.memory.consolidation import Consolidator
+from thea_agent.memory.extraction import Extractor, StructuredLLM
+from thea_agent.memory.retrieval import Retriever
+from thea_agent.memory.session_end import SessionCloser
+from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.loop import LLM, TurnRunner
 from thea_db.db import make_engine, make_session_factory
@@ -30,6 +35,8 @@ class AppServices:
     redis: Redis
     store: SessionStore
     runner: TurnRunner
+    closer: SessionCloser
+    consolidator: Consolidator
 
 
 class _NoKeyLLM:
@@ -41,20 +48,54 @@ class _NoKeyLLM:
         raise LLMUnavailable("ANTHROPIC_API_KEY is not set")
         yield  # pragma: no cover  # makes this an async generator
 
+    async def structured(
+        self, request: ClaudeRequest, *, model: str, max_tokens: int, output_format: type[ModelT]
+    ) -> ModelT:
+        raise LLMUnavailable("ANTHROPIC_API_KEY is not set")
+
+
+def assemble_services(
+    *,
+    engine: Engine,
+    session_factory: sessionmaker[Session],
+    redis: Redis,
+    llm: LLM,
+    extraction_llm: StructuredLLM,
+    embedder: Embedder | None,
+) -> AppServices:
+    store = SessionStore(redis)
+    retriever = Retriever(session_factory, embedder)
+    return AppServices(
+        engine=engine,
+        session_factory=session_factory,
+        redis=redis,
+        store=store,
+        runner=TurnRunner(session_factory=session_factory, store=store, llm=llm, retriever=retriever),
+        closer=SessionCloser(
+            session_factory=session_factory,
+            store=store,
+            extractor=Extractor(extraction_llm),
+            writer=MemoryWriter(embedder),
+            retriever=retriever,
+        ),
+        consolidator=Consolidator(session_factory, embedder),
+    )
+
 
 def build_services(settings: Settings) -> AppServices:
     engine = make_engine(settings.database_url)
-    factory = make_session_factory(engine)
-    redis = Redis.from_url(settings.redis_url, decode_responses=True)
-    store = SessionStore(redis)
     key = settings.anthropic_api_key
-    llm: LLM = ClaudeClient(make_anthropic(key.get_secret_value())) if key else _NoKeyLLM()
-    return AppServices(
+    claude: ClaudeClient | _NoKeyLLM = ClaudeClient(make_anthropic(key.get_secret_value())) if key else _NoKeyLLM()
+    voyage = settings.voyage_api_key
+    # No Voyage key: memory still works on keywords, entities and recency (ADR 0012).
+    embedder = make_voyage(voyage.get_secret_value()) if voyage else None
+    return assemble_services(
         engine=engine,
-        session_factory=factory,
-        redis=redis,
-        store=store,
-        runner=TurnRunner(session_factory=factory, store=store, llm=llm),
+        session_factory=make_session_factory(engine),
+        redis=Redis.from_url(settings.redis_url, decode_responses=True),
+        llm=claude,
+        extraction_llm=claude,
+        embedder=embedder,
     )
 
 

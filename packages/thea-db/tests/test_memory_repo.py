@@ -167,3 +167,15 @@ def test_entity_directory_lists_people_projects_and_goals(db_session: Session) -
     assert entity_repo.exists(db_session, "identity.projects", launch) is True
     assert entity_repo.exists(db_session, "identity.projects", launch + 1000) is False
     assert entity_repo.exists(db_session, "thea.config", 1) is False  # not an entity table
+
+
+def test_list_memories_searches_text_literally(db_session: Session) -> None:
+    oat = add(db_session, "Prefers oat milk in coffee.")
+    add(db_session, "Runs on Saturdays.")
+    pct = add(db_session, "Wants a 100% refund.")
+    rows, total = memory_repo.list_memories(db_session, status=None, offset=0, limit=10, search="OAT milk")
+    assert ([r.id for r in rows], total) == ([oat.id], 1)
+    rows, _ = memory_repo.list_memories(db_session, status=None, offset=0, limit=10, search="100%")
+    assert [r.id for r in rows] == [pct.id]
+    rows, _ = memory_repo.list_memories(db_session, status=None, offset=0, limit=10, search="%")
+    assert [r.id for r in rows] == [pct.id]  # % is a character here, not a wildcard

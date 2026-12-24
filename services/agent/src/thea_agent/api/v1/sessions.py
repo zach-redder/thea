@@ -5,7 +5,15 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, status
 
-from thea_agent.api.v1.schemas import ListRequest, SessionDetail, SessionListResponse, SessionMessage, SessionSummary
+from thea_agent.api.v1.schemas import (
+    ListRequest,
+    SessionDetail,
+    SessionEndRequest,
+    SessionEndResponse,
+    SessionListResponse,
+    SessionMessage,
+    SessionSummary,
+)
 from thea_agent.core.services import AppServices, Services
 from thea_agent.runtime.loop import CONTINUITY_WINDOW
 from thea_db.db import transaction
@@ -57,3 +65,32 @@ async def get_session(services: Services, id: int | None = None) -> SessionDetai
     if detail is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such conversation" if id else "no current conversation")
     return detail
+
+
+@router.post("/sessions/end")
+async def end_session(request: SessionEndRequest, services: Services) -> SessionEndResponse:
+    """Close a conversation now (instead of waiting out the idle window) so what was said is remembered."""
+
+    def open_id() -> int | None:
+        with transaction(services.session_factory) as session:
+            if request.session_id is None:
+                convo = conversation_repo.latest_active_conversation(
+                    session, now=datetime.now(UTC), idle=CONTINUITY_WINDOW
+                )
+            else:
+                convo = conversation_repo.get_conversation(session, request.session_id)
+            return convo.id if convo is not None and convo.ended_at is None else None
+
+    session_id = await asyncio.to_thread(open_id)
+    if session_id is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no open conversation to end")
+    result = await services.closer.close(session_id, now=datetime.now(UTC))
+    if result is None:
+        # Still open: the model was unreachable. The idle sweep retries, so nothing is lost.
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "couldn't reach the model; it will retry on its own")
+    return SessionEndResponse(
+        session_id=session_id,
+        ended=True,
+        summary=result.summary,
+        remembered=result.report.written if result.report else 0,
+    )

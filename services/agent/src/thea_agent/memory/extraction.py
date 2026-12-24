@@ -7,6 +7,7 @@ the writer still validates every operation.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from functools import cache
 from pathlib import Path
@@ -47,6 +48,11 @@ def _clock(when: datetime) -> str:
     return f"{when.hour % 12 or 12}:{when:%M} {'AM' if when.hour < 12 else 'PM'}"
 
 
+def _json(obj: dict[str, object]) -> str:
+    # One JSON object per line: text can't add lines, headings or speakers of its own.
+    return json.dumps(obj, ensure_ascii=False)
+
+
 def render_input(
     *,
     transcript: list[MessageRow],
@@ -59,20 +65,25 @@ def render_input(
     parts = [f"Today is {today:%A} {today.day} {today:%B %Y} ({timezone or 'UTC'})."]
 
     parts.append("## Directory (people, projects, goals)")
-    parts.append("\n".join(f"- {e.table}#{e.id}: {e.name}" for e in entities) or "(empty)")
+    parts.append("\n".join(_json({"table": e.table, "id": e.id, "name": e.name}) for e in entities) or "(empty)")
 
     parts.append("## Existing memories that may be related")
     lines = []
     for m in candidates:
         when = _local(m.occurred_at, timezone) if m.occurred_at else None
-        date = f"{when.day} {when:%b %Y}" if when else "undated"
-        lines.append(f"- #{m.id} ({date}) {m.content}")
+        lines.append(_json({"id": m.id, "date": f"{when.day} {when:%b %Y}" if when else None, "text": m.content}))
     parts.append("\n".join(lines) or "(none)")
 
     parts.append("## Conversation")
     parts.append(
         "\n".join(
-            f"[{_clock(_local(msg.created_at, timezone))}] {'Them' if msg.role == 'user' else 'THEA'}: {msg.content}"
+            _json(
+                {
+                    "time": _clock(_local(msg.created_at, timezone)),
+                    "speaker": "them" if msg.role == "user" else "thea",
+                    "text": msg.content,
+                }
+            )
             for msg in transcript
         )
     )

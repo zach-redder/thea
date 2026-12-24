@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import Table, Text, func, insert, literal, literal_column, select, text, true, tuple_, update
+from sqlalchemy import Table, Text, and_, func, insert, literal, literal_column, select, text, true, tuple_, update
 from sqlalchemy import delete as sql_delete
 from sqlalchemy.orm import Session
 
@@ -257,9 +257,14 @@ def mark_recalled(session: Session, ids: Sequence[int], *, at: datetime) -> None
         session.execute(update(_memories).where(_memories.c.id.in_(list(ids))).values(last_recalled_at=at))
 
 
-def list_memories(session: Session, *, status: str | None, offset: int, limit: int) -> tuple[list[MemoryRow], int]:
-    """Newest first; `status=None` lists every status."""
+def list_memories(
+    session: Session, *, status: str | None, offset: int, limit: int, search: str | None = None
+) -> tuple[list[MemoryRow], int]:
+    """Newest first; `status=None` lists every status. `search` is a case-insensitive literal substring."""
     condition = _memories.c.status == status if status else true()
+    if search:
+        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        condition = and_(condition, _memories.c.content.ilike(f"%{escaped}%", escape="\\"))
     total = session.execute(select(func.count()).select_from(_memories).where(condition)).scalar_one()
     rows = session.execute(
         _select()

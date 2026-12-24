@@ -1,4 +1,66 @@
-"""APScheduler setup for proactive behavior. Jobs respect thea.config do_not_disturb windows.
+"""APScheduler for background work. Phase 2: memory jobs (docs/memory.md#how-its-built-phase-2).
 
-Not implemented yet. See docs/architecture.md.
+- every 5 minutes: close conversations idle past the continuity window (extract their memories)
+- 03:30 in the owner's timezone: consolidate memories (backfill vectors, fold near-duplicates)
+
+Proactive jobs (briefs, nudges) arrive in Phase 6 and must respect do_not_disturb; these don't
+speak, so they don't. Started only by the real app lifespan, never in tests.
 """
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import Any, Protocol
+
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
+
+logger = logging.getLogger(__name__)
+
+SWEEP_JOB = "memory-sweep"
+CONSOLIDATION_JOB = "memory-consolidation"
+SWEEP_EVERY_MINUTES = 5
+CONSOLIDATION_HOUR, CONSOLIDATION_MINUTE = 3, 30
+
+
+class Sweeper(Protocol):
+    async def sweep(self, *, now: datetime) -> list[Any]: ...
+
+
+class Consolidates(Protocol):
+    async def run(self, *, now: datetime) -> Any: ...
+
+
+def _guarded(name: str, work: Callable[[], Awaitable[Any]]) -> Callable[[], Awaitable[None]]:
+    async def job() -> None:
+        try:
+            await work()
+        except Exception as err:  # a failed run waits for the next one; type only, errors can carry text
+            logger.warning("%s failed (%s)", name, type(err).__name__)
+
+    return job
+
+
+def build_scheduler(*, closer: Sweeper, consolidator: Consolidates, timezone: str | None) -> AsyncIOScheduler:
+    scheduler = AsyncIOScheduler(timezone=UTC)
+    scheduler.add_job(
+        _guarded(SWEEP_JOB, lambda: closer.sweep(now=datetime.now(UTC))),
+        IntervalTrigger(minutes=SWEEP_EVERY_MINUTES, timezone=UTC),
+        id=SWEEP_JOB,
+        name=SWEEP_JOB,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _guarded(CONSOLIDATION_JOB, lambda: consolidator.run(now=datetime.now(UTC))),
+        CronTrigger(hour=CONSOLIDATION_HOUR, minute=CONSOLIDATION_MINUTE, timezone=timezone or UTC),
+        id=CONSOLIDATION_JOB,
+        name=CONSOLIDATION_JOB,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,  # a laptop asleep at 03:30 still consolidates when it wakes
+    )
+    return scheduler

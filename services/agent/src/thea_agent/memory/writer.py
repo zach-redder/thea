@@ -27,7 +27,9 @@ QUERY_MODEL = "voyage-4-lite"  # same embedding space as voyage-4, faster for pe
 # At or above this cosine similarity a new statement is the same memory said again.
 DEDUPE_SIMILARITY = 0.90
 DEFAULT_SALIENCE = 3
-__all__ = ["MAX_MEMORY_CHARS", "EmbeddingUnavailable", "MemoryWriter", "VoyageEmbedder", "make_voyage"]
+# Most a single conversation may change or remove; a real one rarely needs more than two or three.
+MAX_CHANGES = 5
+__all__ = ["MAX_CHANGES", "MAX_MEMORY_CHARS", "EmbeddingUnavailable", "MemoryWriter", "VoyageEmbedder", "make_voyage"]
 VOYAGE_TIMEOUT_S = 10.0
 
 
@@ -122,10 +124,27 @@ class MemoryWriter:
         source: str,
         occurred_at: datetime,
         now: datetime,
+        allowed_ids: set[int] | None = None,
     ) -> WriteReport:
-        """Apply in order inside the caller's transaction; invalid operations are dropped and reported."""
+        """Apply in order inside the caller's transaction; invalid operations are dropped and reported.
+
+        `allowed_ids` limits update_fact/forget/link to memories the model was shown: a transcript can
+        carry injected text, so it must not be able to name arbitrary ids. At most MAX_CHANGES of those
+        operations apply per call.
+        """
         report = WriteReport()
+        changes = 0
         for op in ops:
+            if op.op != "remember":
+                if allowed_ids is not None and op.memory_id not in allowed_ids:
+                    report.dropped.append(f"{op.op}: memory_id was not among the candidates")
+                    logger.info("dropped memory op %s: memory_id not among candidates", op.op)
+                    continue
+                if changes >= MAX_CHANGES:
+                    report.dropped.append(f"{op.op}: over the per-conversation change limit")
+                    logger.info("dropped memory op %s: over the change limit", op.op)
+                    continue
+                changes += 1
             reason = self._apply_one(
                 session, op, embeddings, source=source, occurred_at=occurred_at, now=now, report=report
             )

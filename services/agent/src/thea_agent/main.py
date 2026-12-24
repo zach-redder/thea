@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -10,6 +12,26 @@ from thea_agent.api.v1 import router as v1_router
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.logging import configure_logging
 from thea_agent.core.services import AppServices, build_services, close_services
+from thea_agent.scheduler.proactive import build_scheduler
+from thea_db.db import transaction
+from thea_db.repositories import config_repo
+
+logger = logging.getLogger(__name__)
+
+
+async def _owner_timezone(services: AppServices) -> str | None:
+    """thea.config timezone for the nightly job; UTC if the database isn't reachable yet."""
+
+    def read() -> str | None:
+        with transaction(services.session_factory) as session:
+            config = config_repo.get_config(session)
+            return config.timezone if config else None
+
+    try:
+        return await asyncio.to_thread(read)
+    except Exception as err:  # startup must not depend on Postgres being up first
+        logger.warning("couldn't read the timezone at startup (%s); scheduling in UTC", type(err).__name__)
+        return None
 
 
 def create_app(settings: Settings | None = None, services: AppServices | None = None) -> FastAPI:
@@ -22,11 +44,16 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
             app.state.services = services
             yield
             return
-        app.state.services = build_services(settings)
+        app.state.services = built = build_services(settings)
+        scheduler = build_scheduler(
+            closer=built.closer, consolidator=built.consolidator, timezone=await _owner_timezone(built)
+        )
+        scheduler.start()
         try:
             yield
         finally:
-            await close_services(app.state.services)
+            scheduler.shutdown(wait=False)
+            await close_services(built)
 
     app = FastAPI(title="THEA Agent", version="0.1.0", lifespan=lifespan)
     app.add_middleware(

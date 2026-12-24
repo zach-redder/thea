@@ -77,7 +77,10 @@ through the house speakers.
 |---|---|---|---|
 | POST | `/api/v1/sessions/list` | `{search?, offset, limit}` | Recent conversations |
 | GET | `/api/v1/session` | `?id=` (optional) | One conversation with its messages. Without `id`: the current conversation, or 404 if there isn't one (what a reloaded client resumes) |
-| POST | `/api/v1/memories/list` | `{search?, offset, limit}` | Browse `thea.memories` (semantic search when `search` is set) |
+| POST | `/api/v1/sessions/end` | `{session_id?}` | Close a conversation now and distill its memories → `{session_id, ended, summary, remembered}`. 404 if none is open; 503 if the model is unreachable (it stays open and the idle sweep retries) |
+| POST | `/api/v1/memories/list` | `{search?, status?, offset, limit}` | Browse `thea.memories`, newest first. `search` is a literal, case-insensitive substring; `status` is `active`, `superseded` or `forgotten` (default all). Each item carries `conversation_id` (provenance: "why do you remember this?") and `related_name` |
+| POST | `/api/v1/memories/forget` | `?id=` | Stop using a memory: status `forgotten`, vector cleared, row kept so the log still explains itself → the item |
+| POST | `/api/v1/memories/delete` | `?id=` | Erase a memory entirely → `{deleted: true}` |
 | GET | `/api/v1/integrations` | — | `thea.integrations` connection status |
 
 ### Approvals
