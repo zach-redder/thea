@@ -334,6 +334,10 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   webhook receiver for GitHub).
   *GitHub and Google Calendar built and tested against mocks (sign-in from
   Settings, read, create with approval). Left: real accounts, GitHub webhook.*
+- [x] Connectors, all tested against mocks: Gmail with package tracking, Drive,
+  Contacts, YouTube, Outlook, Notion, Discord, Spotify, Twitch, Steam, Vercel,
+  Supabase, Render, Home Assistant, Plaid. *Setup:
+  [integrations.md](integrations.md#setting-up-accounts).*
 - [ ] `scheduler/proactive.py` + a sync job per integration; notable events →
   memories.
   *Sync jobs every 15 min publish awareness lines (Redis) into the live block;
@@ -344,10 +348,9 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   page.
 - [x] Prompt-injection guard: tool results wrapped as untrusted data; test that
   injected text can't trigger a `requires_confirm` tool without approval.
-- [ ] Native: `tools/native/weather.py`, `maps.py`. *Weather done (Open-Meteo,
-  no key); maps needs a Google Maps key.*
-- [ ] Web search + page reading (needs a search API key), then Google Drive /
-  Docs / Sheets and Contacts on the same Google sign-in.
+- [x] Native: weather (Open-Meteo, no key) and directions
+  (`integrations/directions.py`, needs `GOOGLE_MAPS_API_KEY`).
+- [x] Web search (needs `BRAVE_SEARCH_API_KEY`) and page reading.
 - *Accept:* "what's on tomorrow?" answers from the real calendar; a write tool
   pauses for approval and is denied on timeout; GitHub PR status is known
   without being asked; every write tool has `requires_confirm` (test).

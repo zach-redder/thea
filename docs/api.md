@@ -96,9 +96,9 @@ notification on the phone once that's built.
 | Method | Path | Body | Purpose |
 |---|---|---|---|
 | GET | `/api/v1/integrations` | — | `{items: [{name, enabled, status, can_connect}]}`; `status` is `connected`, `not_configured` or `expired` |
-| POST | `/api/v1/integrations/google/connect` | — | Start a Google sign-in → `{authorize_url}`. 409 names the missing setting |
-| POST | `/api/v1/integrations/google/finish` | `{state, code}` | Finish it with what Google sent back to `WEB_BASE_URL/settings/google`. 400 if the sign-in expired, was used, or lacks the calendar permission |
-| POST | `/api/v1/integrations/google/disconnect` | — | Revoke and delete the tokens → `{disconnected, revoked}` |
+| POST | `/api/v1/integrations/connect` | `{name}` | Start a sign-in for a `thea.integrations` name → `{authorize_url}`. 409 if it's switched off, has no sign-in, or lacks a setting (named in the message) |
+| POST | `/api/v1/integrations/finish` | `{provider, state, code}` | Finish it with what the provider sent back to `WEB_BASE_URL/settings/<provider>` (Plaid sends no `code`). 400 if it expired, was used, or a permission wasn't granted |
+| POST | `/api/v1/integrations/disconnect` | `{name}` | Delete the tokens, and revoke them where possible → `{disconnected, revocation}`: `revoked`, `unconfirmed`, `kept` (another connected account shares the permission) or `unsupported` |
 
 ### Phone, stats and control
 

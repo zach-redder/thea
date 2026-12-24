@@ -83,24 +83,73 @@ Anything that automates posting or engagement should be low-volume and
 human-confirmed, both to respect platform rules and because it's *his*
 reputation.
 
-### Setting up Google
+### Setting up accounts
 
-One Google OAuth app covers Calendar now, and Drive and Contacts later.
+Keys go in `.env`; restart the agent after changing it. Sign-ins happen in the
+web app under Settings → Connected accounts, which also shows what's missing. A
+conversation keeps the tools it started with, so a new account is available
+from the next one. All of this is tested against mocked providers; each
+account still needs its first real connection.
 
-1. In [Google Cloud Console](https://console.cloud.google.com/), create a
-   project and enable the **Google Calendar API**.
+**Accounts with a key**
+
+| Account | `.env` | Where to get it |
+|---|---|---|
+| GitHub | `GITHUB_TOKEN` | GitHub → Settings → Developer settings → Fine-grained tokens |
+| Web search | `BRAVE_SEARCH_API_KEY` | api-dashboard.search.brave.com. Reading a link he sends works without it |
+| Google Maps | `GOOGLE_MAPS_API_KEY` | Google Cloud, with the Routes API on; restrict the key to it |
+| Vercel | `VERCEL_TOKEN` (`VERCEL_TEAM_ID` for a team token) | Vercel → Account settings → Tokens |
+| Supabase | `SUPABASE_ACCESS_TOKEN` | Supabase → Account → Access tokens |
+| Render | `RENDER_API_KEY` | Render → Account settings → API keys |
+| Notion | `NOTION_TOKEN` | An internal integration; then share each page with it |
+| Discord | `DISCORD_BOT_TOKEN` | A bot in the developer portal with the Message Content intent on, invited to the server. Bots can't see his DMs |
+| Steam | `STEAM_API_KEY`, `STEAM_ID` | steamcommunity.com/dev/apikey; the 17-digit SteamID64 |
+| Home Assistant | `HOME_ASSISTANT_URL`, `HOME_ASSISTANT_TOKEN` | Home Assistant → profile → Long-lived access tokens |
+
+**Accounts with a sign-in.** Register an app with the provider once, with the
+redirect address `WEB_BASE_URL` + `/settings/<provider>`. Anything but this
+computer needs HTTPS.
+
+| Provider | `.env` | Redirect on this computer |
+|---|---|---|
+| Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `http://localhost:3000/settings/google` |
+| Microsoft | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | `http://localhost:3000/settings/microsoft` |
+| Spotify | `SPOTIFY_CLIENT_ID` | `http://127.0.0.1:3000/settings/spotify` (Spotify refuses `localhost`) |
+| Twitch | `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | `http://localhost:3000/settings/twitch` |
+| Bank (Plaid) | `PLAID_CLIENT_ID`, `PLAID_SECRET` | None to register. `PLAID_URL=https://sandbox.plaid.com` tries it with fake banks |
+
+Google, in [Google Cloud Console](https://console.cloud.google.com/):
+
+1. Create a project and enable the APIs for what he'll connect: Calendar,
+   Gmail, Drive, People (contacts), YouTube Data v3.
 2. Set up the OAuth consent screen with user type **External**, then set its
    publishing status to **In production**. While it says "Testing", Google
-   expires the sign-in every 7 days.
-3. Create an OAuth client of type **Web application** with the redirect URI
-   `http://localhost:3000/settings/google` (it must equal `WEB_BASE_URL` plus
-   `/settings/google`; anything but localhost needs HTTPS).
-4. Put the client ID and secret in `.env` as `GOOGLE_CLIENT_ID` and
-   `GOOGLE_CLIENT_SECRET`, and restart the agent.
-5. In the web app: Settings → Connected accounts → Google Calendar → Connect.
+   expires the sign-in every 7 days. Google will warn that the app is
+   unverified; it's his own app, so he can continue.
+3. Create an OAuth client of type **Web application** with the redirect above.
 
-She reads the primary calendar only. A conversation keeps the tools it started
-with, so the calendar is available from the next one.
+Each Google product is its own sign-in, so connecting Calendar doesn't hand
+over email. Google withdraws all of an app's permissions together, so
+disconnecting one product only revokes at Google when it's the last one.
+
+Microsoft: an app registration in the Azure portal that allows personal and
+work accounts, with a **Web** redirect.
+
+### What the account tools do
+
+- **Always ask first:** sending email, creating files, pages and events,
+  posting, locks, garage doors, blinds and scenes.
+- **Can be set to act without asking** (`requires_confirm` off on the
+  `thea.tools` row; on today): email drafts, Spotify playback, and lights,
+  switches, fans, media players and heating.
+- **Home Assistant scripts and automations aren't offered:** their names don't
+  say what they do, and one could unlock a door.
+- **Bank data is never stored.** The audit log records that she looked, not
+  what came back. Plaid is only asked for transactions, which can't move money.
+- **Packages** come from shipping emails in Gmail. Amazon has no personal API,
+  so `amazon_order_lookup` stays off.
+- **Web pages:** she opens only links from her own searches or ones he typed,
+  so a hostile page can't make her send data out in an address.
 
 ### Confirmed additions (Zach approved all, 2026-12-24)
 
