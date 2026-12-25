@@ -38,7 +38,11 @@ test('question and answer appear as they happen', () => {
 })
 
 test('adding to a request drops the answer that was being written', () => {
-  const now = play([heard('Open Spotify'), { type: 'delta', text: 'Opening' }, heard('and play it')])
+  const now = play([
+    heard('Open Spotify'),
+    { type: 'delta', text: 'Opening' },
+    heard('and play it'),
+  ])
   assert.deepEqual([now.turn?.question, now.turn?.reply], ['and play it', null])
 })
 

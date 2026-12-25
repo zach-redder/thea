@@ -3,27 +3,30 @@
 import { useEffect, useState } from 'react'
 
 import { Switch } from '@/components/switch'
-import { type RoomListening, theaApi } from '@/lib/api-client'
+import { type Mode, type RoomListening, theaApi } from '@/lib/api-client'
+import { useConversation } from '@/lib/conversation'
 import { play } from '@/lib/sound'
 import { useApiToken } from '@/lib/use-api-token'
 import { errorText, useLoaded } from '@/lib/use-loaded'
 
 const REFRESH_MS = 3000
 
-function hint({ on, room, listening, problem }: RoomListening): string {
+function hint({ on, room, listening, problem }: RoomListening, her: Mode | null): string {
+  if (on && her === 'off') return 'She’s off, so the microphone is closed. Switch her on to use it.'
   if (problem) return problem
   if (!room) return 'No computer is set up as a room yet. Set VOICE_ROOM in its .env file.'
   if (!on) return `The ${room} microphone is off.`
   return listening
-    ? `Listening in the ${room}. Only what follows “Hey THEA” leaves that computer.`
+    ? `Listening in the ${room}. Once she knows your voice you can just talk; anyone else says “Hey THEA”. Sound never leaves that computer.`
     : `Turning on the ${room} microphone.`
 }
 
-/** "Hey THEA" on or off, for every room microphone at once. */
+/** Every room microphone at once, on or off. */
 export function ListeningToggle() {
   const token = useApiToken()
   const { data, setData, error, state, reload } = useLoaded(theaApi.listening, token ?? '')
   const [failed, setFailed] = useState('')
+  const { her } = useConversation()
 
   useEffect(() => {
     if (!token) return
@@ -51,13 +54,13 @@ export function ListeningToggle() {
     <div className="flex items-center justify-between gap-6 frame px-5 py-4">
       <div className="flex flex-col gap-1">
         <span id="listening-label" className="font-semibold">
-          Listen for “Hey THEA”
+          Listen in the room
         </span>
         <span
           aria-live="polite"
           className={`text-sm ${failed || data?.problem || state === 'error' ? 'text-alert' : 'text-muted'}`}
         >
-          {failed || (data ? hint(data) : error || 'Checking the microphone.')}
+          {failed || (data ? hint(data, her) : error || 'Checking the microphone.')}
         </span>
       </div>
       <Switch

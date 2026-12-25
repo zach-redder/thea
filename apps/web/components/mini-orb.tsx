@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 
+import { resting } from '@/lib/ears'
 import { useConversation } from '@/lib/conversation'
 
 const LOOK = {
@@ -13,7 +14,7 @@ const LOOK = {
 
 /** THEA, still here on every other page: she keeps talking while you look around, and this shows it. */
 export function MiniOrb() {
-  const { orb } = useConversation()
+  const { orb, her } = useConversation()
   return (
     <Link
       href="/"
@@ -22,7 +23,7 @@ export function MiniOrb() {
     >
       <span
         aria-hidden
-        className={`size-7 rounded-full bg-radial-[at_35%_30%] from-glint via-arc to-arc/20 shadow-[0_0_18px_var(--color-arc)] transition-all duration-500 ${LOOK[orb]}`}
+        className={`size-7 rounded-full bg-radial-[at_35%_30%] from-glint via-arc to-arc/20 shadow-[0_0_18px_var(--color-arc)] transition-all duration-500 ${LOOK[orb]} ${resting(her) && orb === 'idle' ? 'opacity-35' : ''}`}
       />
     </Link>
   )

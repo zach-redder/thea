@@ -1,5 +1,10 @@
 import type { Mode } from '@/lib/api-client'
 
+export const MODE_EVENT = 'thea:mode'
+
+/** Tells the light at once, instead of at its next look (a transcript started, for one). */
+export const lookAgain = (): void => void window.dispatchEvent(new Event(MODE_EVENT))
+
 /** What the status light is worked out from. */
 export type Signals = {
   reachable: boolean
@@ -21,7 +26,11 @@ export type HerState = {
 const PARTS: Record<string, string> = { postgres: 'database', redis: 'short-term memory' }
 
 export const MODES: { value: Mode; label: string; detail: string }[] = [
-  { value: 'active', label: 'Awake', detail: 'Listens, answers and speaks up when it matters.' },
+  {
+    value: 'active',
+    label: 'Awake',
+    detail: 'Listens for you, answers and speaks up when it matters.',
+  },
   {
     value: 'private',
     label: 'Private',

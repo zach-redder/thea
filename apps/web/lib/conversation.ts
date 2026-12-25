@@ -2,11 +2,14 @@
 
 import { useSyncExternalStore } from 'react'
 
-import { ApiError, type PendingApproval, theaApi } from '@/lib/api-client'
+import { ApiError, type Mode, type PendingApproval, theaApi } from '@/lib/api-client'
 import { audioContext, SpeechPlayer } from '@/lib/audio-out'
+import { resting } from '@/lib/ears'
+import { lookAgain } from '@/lib/her-state'
 import { ELSEWHERE, watch, type LiveEvent } from '@/lib/live'
 import { Mic, micProblem } from '@/lib/mic'
 import { play } from '@/lib/sound'
+import { errorText, reloadAll } from '@/lib/use-loaded'
 import { echoes, patience, VoiceGate } from '@/lib/voice-gate'
 
 export type OrbState = 'idle' | 'listening' | 'thinking' | 'speaking'
@@ -26,6 +29,12 @@ export type Conversation = {
   deciding: string | null
   notice: string | null
   rejected: boolean
+  /** Her mode, as far as it's known here. */
+  her: Mode | null
+  /** The room microphone is open. */
+  ears: boolean
+  /** This is the app on the PC: the room microphone does the listening. */
+  desktop: boolean
 }
 
 const INITIAL: Conversation = {
@@ -39,6 +48,9 @@ const INITIAL: Conversation = {
   deciding: null,
   notice: null,
   rejected: false,
+  her: null,
+  ears: false,
+  desktop: false,
 }
 
 const READ_ALOUD_KEY = 'thea.read_aloud'
@@ -53,6 +65,10 @@ const TRIM_MS = 8_000
 // Nobody has said anything for this long: stop listening rather than leave a microphone open.
 const GIVE_UP_MS = 90_000
 const SHORTEST_HOLD_MS = 350
+// Opening the room microphone takes the voice service a moment.
+const ROOM_OPENS_MS = 8_000
+// The live connection repeats a stop that was pressed here; by then something new may be playing.
+const OWN_STOP_MS = 3_000
 const GOODBYE =
   /^(ok(ay)?,? )?(stop( listening)?|that'?s all|good ?bye|bye|never ?mind)(,? thea)?[.!]*$/i
 
@@ -76,11 +92,12 @@ class ConversationStore {
   private elsewhere = ELSEWHERE
   private shown: { question: number; reply: number | null } | null = null
   /** What was said up to the current pause, found out early so she can answer the moment it's over. */
-  private guess: { words: Promise<string | null>; known: string | null } | null =
-    null
+  private guess: { words: Promise<string | null>; known: string | null } | null = null
   private holdStarted = 0
   /** Bumped whenever voice is ended or interrupted, so whatever was in flight knows it's stale. */
   private voiceRun = 0
+  private stoppedAt = -Infinity
+  private waking: Promise<boolean> | null = null
   private turn: { abort: AbortController; answered: boolean; silenced: boolean } | null = null
 
   subscribe = (listener: () => void) => {
@@ -135,8 +152,14 @@ class ConversationStore {
       .catch(() => {})
   }
 
+  know(now: Partial<Pick<Conversation, 'her' | 'ears'>>): void {
+    const news = Object.entries(now).some(([k, v]) => this.state[k as keyof typeof now] !== v)
+    if (news) this.set(now)
+  }
+
   /** Picks up what was said to her in a room or on another device, while nothing is going on here. */
   follow = (): (() => void) => {
+    this.set({ desktop: inDesktopApp() })
     const timer = setInterval(() => void this.catchUp(), CATCH_UP_MS)
     const leave = theaApi.live(this.onLive, () => {
       // Whatever was going on, its end won't be heard about here: catchUp() fetches the rest.
@@ -155,6 +178,12 @@ class ConversationStore {
   private here = () => this.turn !== null || this.state.mode !== 'off'
 
   private onLive = (event: LiveEvent): void => {
+    if (event.type === 'changed') return reloadAll()
+    if (event.type === 'mode') return this.switched(event.mode, event.by)
+    if (event.type === 'stop') {
+      if (performance.now() - this.stoppedAt > OWN_STOP_MS) this.silence()
+      return
+    }
     const before = this.elsewhere
     const now = (this.elsewhere = watch(before, event))
     if (this.here()) {
@@ -182,10 +211,19 @@ class ConversationStore {
       orb: now.orb,
       hearing: now.hearing,
       activity: now.activity,
-      ...(event.type === 'approval' || event.type === 'heard' || now.turn?.over !== before.turn?.over
+      ...(event.type === 'approval' ||
+      event.type === 'heard' ||
+      now.turn?.over !== before.turn?.over
         ? { approvals: now.approvals }
         : {}),
     })
+  }
+
+  /** Asleep or off, the dashboard cuts her short; when he told her, she still says good night. */
+  private switched(her: Mode, by: string): void {
+    this.know({ her })
+    lookAgain()
+    if (resting(her) && (by === 'dashboard' || !this.turn)) this.endVoice()
   }
 
   /** A new conversation starts with an empty page, apart from the lines that already belong to it. */
@@ -316,7 +354,9 @@ class ConversationStore {
     if (this.turn !== turn) return // interrupted, and something newer has taken over
     this.turn = null
     if (this.state.mode !== 'free') this.set({ orb: 'idle' })
-    else if (this.poll && this.gate.speaking) this.takeTurn() // already saying the next thing
+    else if (resting(this.state.her)) this.endVoice()
+    else if (this.poll && this.gate.speaking)
+      this.takeTurn() // already saying the next thing
     else this.listen()
   }
 
@@ -338,6 +378,8 @@ class ConversationStore {
   async holdStart(): Promise<void> {
     if (this.state.busy) return this.state.orb === 'speaking' ? this.interrupt() : undefined
     if (this.state.mode !== 'off') return
+    if (this.state.desktop && !this.turn) return this.tap()
+    if (resting(this.state.her)) void this.wakeUp()
     this.hush()
     const run = ++this.voiceRun
     this.holdStarted = performance.now()
@@ -367,6 +409,7 @@ class ConversationStore {
     const recording = await this.mic.finish()
     this.mic.close()
     const text = await this.transcribe(recording)
+    await this.waking
     if (run !== this.voiceRun) return
     if (text) await this.send(text, 'voice', true)
     else this.set({ orb: 'idle', notice: this.state.notice ?? 'I didn’t catch that.' })
@@ -375,13 +418,52 @@ class ConversationStore {
   /** Starts, interrupts or ends hands-free: what tapping the orb does. */
   tap(): void {
     audioContext()
-    if (this.state.mode === 'off' && !this.turn && inDesktopApp()) {
+    if (this.state.mode === 'off' && !this.turn) {
       // One THEA per room: the microphone that hears "Hey THEA" does the listening.
-      theaApi.wakeRoom().catch(() => this.tapHere())
-      return
+      if (this.state.desktop) return void this.talkInRoom()
+      if (resting(this.state.her))
+        return void this.wakeUp().then((awake) => awake && this.tapHere())
     }
     if (this.state.orb === 'speaking' && !this.turn) return void theaApi.wakeRoom().catch(() => {})
     this.tapHere()
+  }
+
+  private wakeUp(): Promise<boolean> {
+    this.waking ??= theaApi
+      .setMode('active')
+      .then(({ mode }) => {
+        this.know({ her: mode })
+        lookAgain()
+        return true
+      })
+      .catch((err: unknown) => {
+        this.set({ notice: errorText(err) })
+        return false
+      })
+      .finally(() => (this.waking = null))
+    return this.waking
+  }
+
+  /** Has the room microphone listen now, opening it first if it's closed. */
+  private async talkInRoom(): Promise<void> {
+    this.set({ notice: null })
+    const closed = resting(this.state.her) || !this.state.ears
+    if (resting(this.state.her) && !(await this.wakeUp())) return
+    if (closed) {
+      const room = await theaApi.listening().catch(() => null)
+      if (room?.room && !room.on) await theaApi.setListening(true).catch(() => {})
+    }
+    const until = performance.now() + (closed ? ROOM_OPENS_MS : 0)
+    for (;;) {
+      const heard = await theaApi.wakeRoom().then(
+        () => true,
+        () => false,
+      )
+      if (heard) return lookAgain()
+      if (performance.now() >= until) break
+      await new Promise((resolve) => setTimeout(resolve, 400))
+    }
+    if (!this.here()) this.tapHere() // no room microphone: this window's own
   }
 
   private tapHere(): void {
@@ -583,9 +665,14 @@ class ConversationStore {
 
   // --- control
 
-  async stopTurn(): Promise<void> {
+  private silence(): void {
     if (this.turn) this.turn.silenced = true
     this.player.stop()
+  }
+
+  async stopTurn(): Promise<void> {
+    this.stoppedAt = performance.now()
+    this.silence()
     try {
       await theaApi.stop()
       play('dismiss')

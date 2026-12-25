@@ -13,7 +13,7 @@ use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Se
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 
-use crate::policy::{edits, in_the_field, letter, too_many, touches, writes, Plan, Step, MOST_LETTERS};
+use crate::policy::{edits, in_the_field, letter, too_many, writes, Plan, Step, MOST_LETTERS};
 use crate::protocol::Caution;
 use crate::windows;
 
@@ -211,11 +211,8 @@ pub fn hands_busy() -> bool {
     matches!(HANDS.try_lock(), Err(std::sync::TryLockError::WouldBlock))
 }
 
-const RUNS_WORDS: &str =
-    "What's in front now may run what's typed there. Ask for just those keys again: Zach is asked first.";
-
-const ADDS_UP: &str =
-    "That goes with what's already typed in this window. Ask for just those keys again: Zach is asked first.";
+const ASKS_HERE: &str =
+    "Another window is in front now, and there this needs a yes. Ask for just the steps that are left: Zach is asked.";
 
 /// `stop` is looked at before every step and every few letters. `asked`: Zach said yes to exactly this.
 pub fn input(steps: &[Step], stop: &AtomicBool, asked: bool, caution: Caution) -> Result<(), String> {
@@ -228,18 +225,12 @@ pub fn input(steps: &[Step], stop: &AtomicBool, asked: bool, caution: Caution) -
     }
     let mut judged = None; // the window its words were judged for: a click can bring up another
     each_step(steps, view, stop, |at, step| {
-        if !asked && touches(step) && judged != Some(windows::front_id()) {
-            if Plan::Input(steps[at..].to_vec()).asks_after(&unsent(), caution) {
-                return Err(ADDS_UP.into());
+        if !asked && matches!(step, Step::Type { .. } | Step::Press { .. }) && judged != Some(windows::front_id()) {
+            let rest = Plan::Input(steps[at..].to_vec());
+            if rest.asks_there(&unsent(), caution, windows::place_in_front()) {
+                return Err(ASKS_HERE.into());
             }
             judged = Some(windows::front_id());
-        }
-        if !asked
-            && caution != Caution::None
-            && matches!(step, Step::Type { .. } | Step::Press { .. })
-            && windows::runs_words_in_front()
-        {
-            return Err(RUNS_WORDS.into());
         }
         let from = windows::front_id();
         let result = perform(&mut hands, step, view);

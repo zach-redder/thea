@@ -3,6 +3,7 @@
 import { useState } from 'react'
 
 import { Icon } from '@/components/icons'
+import { micButton } from '@/lib/ears'
 import { conversation, readAloud, useReadAloud, type Conversation } from '@/lib/conversation'
 
 const ROUND =
@@ -12,6 +13,8 @@ const ROUND =
 export function Composer({ talk, disabled }: { talk: Conversation; disabled: boolean }) {
   const [draft, setDraft] = useState('')
   const aloud = useReadAloud()
+  // She can be stopped as long as she's at it, in the room too.
+  const working = talk.busy || (!draft.trim() && ['thinking', 'speaking'].includes(talk.orb))
 
   function send(event: React.FormEvent) {
     event.preventDefault()
@@ -48,7 +51,7 @@ export function Composer({ talk, disabled }: { talk: Conversation; disabled: boo
           <Icon name={aloud ? 'sound' : 'silent'} className="size-5" />
         </button>
       </div>
-      {talk.busy ? (
+      {working ? (
         <button
           type="button"
           onClick={() => void conversation.stopTurn()}
@@ -74,6 +77,7 @@ export function Composer({ talk, disabled }: { talk: Conversation; disabled: boo
 function MicButton({ talk, disabled }: { talk: Conversation; disabled: boolean }) {
   const free = talk.mode === 'free'
   const live = talk.mode !== 'off'
+  const { lit, label } = micButton(talk)
 
   function press() {
     if (free) conversation.endVoice()
@@ -86,9 +90,9 @@ function MicButton({ talk, disabled }: { talk: Conversation; disabled: boolean }
     <button
       type="button"
       disabled={disabled || (talk.busy && !live && talk.orb !== 'speaking')}
-      aria-pressed={live}
-      aria-label={free ? 'Stop listening' : 'Hold to talk, or tap to talk hands-free'}
-      title={free ? 'Stop listening' : 'Hold to talk, tap for hands-free'}
+      aria-pressed={lit}
+      aria-label={label}
+      title={label}
       onPointerDown={(e) => {
         if (e.button !== 0) return
         // Keeps the hold alive when a thumb slides off, which phones otherwise report as letting go.
@@ -106,7 +110,7 @@ function MicButton({ talk, disabled }: { talk: Conversation; disabled: boolean }
       onKeyUp={(e) => isKey(e) && release()}
       onBlur={release}
       className={`${ROUND} touch-none select-none [-webkit-touch-callout:none] ${
-        live
+        lit
           ? 'bg-glint text-ink shadow-[0_0_28px_var(--color-arc)]'
           : 'border border-arc/50 text-glint hover:bg-arc/15'
       }`}

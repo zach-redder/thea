@@ -5,6 +5,7 @@ import asyncio
 from fastapi import APIRouter, HTTPException, status
 
 from thea_agent.api.v1.schemas import SavedTranscript, TranscriptItem, TranscriptState, TranscriptText
+from thea_agent.channels.live import LiveChanged
 from thea_agent.core.services import Services
 from thea_agent.stats.habits import utc_now
 from thea_agent.tools.registry import ToolFailure
@@ -30,6 +31,7 @@ async def start(services: Services) -> TranscriptState:
         await services.transcripts.start(utc_now())
     except ToolFailure as err:
         raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
+    services.live.publish(LiveChanged(area="transcripts"))
     return await transcripts(services)
 
 
@@ -40,6 +42,7 @@ async def stop(services: Services) -> SavedTranscript:
         saved = await services.transcripts.stop()
     except ToolFailure as err:
         raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
+    services.live.publish(LiveChanged(area="transcripts"))
     return SavedTranscript(name=saved.name, summary=saved.summary)
 
 

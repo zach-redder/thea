@@ -66,9 +66,11 @@ def mode_tool(
             with transaction(factory) as session:
                 return mode_repo.switch(session, mode, at=clock(), by="thea")
 
+        ctx.went_private = mode == PRIVATE  # before it's saved, so being cut off halfway leaves nothing behind
         if await asyncio.to_thread(save):
             await switched(mode, "thea")
-            ctx.went_private = mode == PRIVATE
+        else:
+            ctx.went_private = False  # it already was
         return "Switched."
 
     return ToolSpec(

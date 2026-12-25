@@ -204,6 +204,7 @@ class _Work:
     failed: str | None = None
     may_pass: bool = False  # nobody said her name, so it may not be for her
     passed: bool = False
+    hide: Callable[[], Awaitable[None]] | None = None  # takes this turn into a private conversation, once
 
 
 def _add_usage(a: Usage, b: Usage) -> Usage:
@@ -319,6 +320,7 @@ class TurnRunner:
             return
 
         history, recalled = await asyncio.gather(self._history(sid), self._recall(asked, now))
+        before = [StoredTurn(t.role, t.content) for t in history]
         await self._store.append_turn(sid, StoredTurn("user", text))
         await self._store.set_current(sid, channel=channel.value)
 
@@ -375,11 +377,43 @@ class TurnRunner:
             max_tokens = max(max_tokens, TOOL_TURN_TOKENS)
         if any(name in PC_WORK for name in offered):
             max_tokens = PC_REPLY_TOKENS
-        work = _Work(list(request.messages), model, rounds, better=config.default_model, may_pass=uncalled)
+
+        async def hide() -> None:
+            ctx.session_id = await asyncio.to_thread(self._move_to_private, prepared.message_id, channel, now)
+            await self._store.replace_turns(sid, before)
+            await self._store.replace_turns(ctx.session_id, [StoredTurn("user", text)])
+            await self._store.set_current(ctx.session_id, channel=channel.value)
+
+        work = _Work(list(request.messages), model, rounds, config.default_model, may_pass=uncalled, hide=hide)
+        turn = self._answer(work, request, ctx, prepared, recalled, offered, max_tokens, text, channel)
+        try:
+            async with aclosing(turn):
+                async for event in turn:
+                    yield event
+        finally:  # however it ended: these can't be left to the way out that goes well
+            if work.may_pass:
+                await asyncio.shield(self._forget(sid, prepared.message_id, before))
+            elif ctx.went_private and work.hide is not None:
+                await asyncio.shield(hide())
+
+    async def _answer(
+        self,
+        work: _Work,
+        request: ClaudeRequest,
+        ctx: ToolContext,
+        prepared: _Prepared,
+        recalled: list[Recalled],
+        offered: list[str],
+        max_tokens: int,
+        text: str,
+        channel: ChannelKind,
+    ) -> AsyncGenerator[TurnEvent]:
+        config, asked, sid = prepared.config, prepared.asked, prepared.session_id
+        assert config is not None
         if "desktop_screenshot" in offered and _ABOUT_THE_SCREEN.search(asked):
             async for look_event in self._look(work, ctx, prepared.groups, offered):
                 yield look_event
-            work.model = config.default_model or model
+            work.model = config.default_model or work.model
         async for work_event in self._work(
             work,
             request,
@@ -392,8 +426,6 @@ class TurnRunner:
         ):
             yield work_event
         if work.passed:
-            await asyncio.to_thread(self._forget_message, prepared.message_id)
-            await self._store.replace_turns(sid, [StoredTurn(t.role, t.content) for t in history])
             return
         if work.failed is not None:
             yield TurnFailed(sid, FALLBACK_REPLY, work.failed)
@@ -417,11 +449,7 @@ class TurnRunner:
             latency_ms=latency_ms,
         )
 
-        if ctx.went_private:  # asked for in his own words just now, so this turn is private already
-            sid = await asyncio.to_thread(self._move_to_private, prepared.message_id, channel, now)
-            await self._store.replace_turns(prepared.session_id, [StoredTurn(t.role, t.content) for t in history])
-            await self._store.replace_turns(sid, [StoredTurn("user", text)])
-            await self._store.set_current(sid, channel=channel.value)
+        sid = ctx.session_id  # another one if this turn went private
         replied_at = self._clock()
         await asyncio.to_thread(self._persist_reply, sid, channel, done, replied_at, [r.memory.id for r in recalled])
         await self._store.append_turn(sid, StoredTurn("assistant", done.text))
@@ -489,6 +517,7 @@ class TurnRunner:
                         elif held is not None:
                             held += event.text
                             if not "PASS".startswith(held.strip()[:4]):
+                                work.may_pass = False
                                 yield TextDelta(held)
                                 held = None
                         elif not checking:  # what she says to a check may be for nobody
@@ -507,6 +536,7 @@ class TurnRunner:
             if held is not None and _PASS.match(text):
                 work.passed = True
                 return
+            work.may_pass = False
             if held:
                 yield TextDelta(held)
             if checking and text and not _NOTHING_LEFT.match(text):
@@ -543,6 +573,9 @@ class TurnRunner:
                         results.append(tool_event.block())
                     else:
                         yield tool_event
+                if ctx.went_private and work.hide is not None:  # what follows in this turn is private too
+                    hide, work.hide = work.hide, None
+                    await asyncio.shield(hide())
             work.messages.append({"role": "user", "content": results})
             _forget_old_pictures(work.messages)
 
@@ -558,6 +591,7 @@ class TurnRunner:
                 config = config_repo.get_config(session)
                 convo = conversation_repo.get_conversation(session, session_id)
                 private = convo is None or convo.private
+                private = private or (config is not None and (config.privacy_mode or config.mode == mode_repo.PRIVATE))
                 return config, load_layers(session), tool_repo.tool_groups(session), private
 
         config, layers, groups, private = await asyncio.to_thread(read)
@@ -713,9 +747,13 @@ class TurnRunner:
             conversation_repo.move_message(session, message_id, convo.id)
             return convo.id
 
-    def _forget_message(self, message_id: int) -> None:
-        with transaction(self._factory) as session:
-            conversation_repo.remove_message(session, message_id)
+    async def _forget(self, session_id: int, message_id: int, before: list[StoredTurn]) -> None:
+        def remove() -> None:
+            with transaction(self._factory) as session:
+                conversation_repo.remove_message(session, message_id)
+
+        await asyncio.to_thread(remove)
+        await self._store.replace_turns(session_id, before)
 
     async def _recall(self, text: str, now: datetime) -> list[Recalled]:
         """Memories for this turn. Recall is an enhancement: any failure means none, never no reply."""

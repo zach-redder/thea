@@ -25,3 +25,6 @@ next number, and never rewrite an accepted ADR; supersede it with a new one.
 | [0017](0017-acting-without-asking.md) | Harmless, reversible things happen without asking, unless outside text was read |
 | [0018](0018-full-use-of-the-pc.md) | She uses the PC freely, and asks about what can't be taken back |
 | [0019](0019-knowing-his-voice.md) | She knows Zach's voice from numbers kept on the PC |
+
+
+| [0020](0020-asking-only-when-it-counts.md) | On the PC, only what counts asks: clicking, typing, searching and opening don't |

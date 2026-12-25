@@ -6,22 +6,9 @@ import { Composer } from '@/components/composer'
 import { Orb } from '@/components/orb'
 import { Clock, Readouts } from '@/components/readouts'
 import { Transcript } from '@/components/transcript'
-import { conversation, useConversation, type Conversation } from '@/lib/conversation'
+import { resting, statusLine } from '@/lib/ears'
+import { conversation, useConversation } from '@/lib/conversation'
 import { useApiToken } from '@/lib/use-api-token'
-
-/** What she's doing and what you can do about it, in one line under the orb. */
-function status({ orb, mode, hearing, activity, approvals }: Conversation): string {
-  if (approvals.length > 0) return 'Waiting for your go-ahead'
-  if (orb === 'listening')
-    return mode === 'hold'
-      ? 'Listening. Let go when you’re done'
-      : hearing
-        ? 'I’m listening'
-        : 'Go ahead, I’m listening'
-  if (orb === 'thinking') return activity ?? 'Thinking'
-  if (orb === 'speaking') return 'Tap to interrupt'
-  return 'Tap to talk'
-}
 
 /** THEA, full screen: her on one side, the conversation on the other (stacked on a phone). */
 export function TalkPanel() {
@@ -46,14 +33,21 @@ export function TalkPanel() {
                 ? 'Interrupt THEA'
                 : talk.mode === 'free'
                   ? 'Stop listening'
-                  : 'Talk to THEA'
+                  : resting(talk.her)
+                    ? 'Wake THEA'
+                    : 'Talk to THEA'
             }
             className="rounded-full focus-visible:outline-2 focus-visible:outline-arc"
           >
-            <Orb state={talk.orb} className="w-[min(30dvh,64vw)] lg:w-[min(62dvh,40vw)]" />
+            <Orb
+              state={talk.orb}
+              className={`w-[min(30dvh,64vw)] transition-opacity duration-1000 lg:w-[min(62dvh,40vw)] ${
+                resting(talk.her) && talk.orb === 'idle' ? 'opacity-35' : ''
+              }`}
+            />
           </button>
           <p role="status" className="min-h-6 text-sm text-muted lg:text-base">
-            {!unpaired && status(talk)}
+            {!unpaired && statusLine(talk)}
           </p>
         </div>
         <div className="hidden pt-4 lg:block">{!unpaired && <Readouts />}</div>

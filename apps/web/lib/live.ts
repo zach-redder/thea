@@ -1,4 +1,4 @@
-import type { PendingApproval, StreamEvent } from '@/lib/api-client'
+import type { Mode, PendingApproval, StreamEvent } from '@/lib/api-client'
 
 type RoomState = 'idle' | 'listening' | 'hearing' | 'speaking'
 
@@ -8,6 +8,12 @@ export type LiveEvent =
   | { type: 'heard'; room: string; text: string }
   /** She said something nobody asked for. */
   | { type: 'remark'; sessionId: number; text: string }
+  /** She was switched, by the dashboard or by asking her. */
+  | { type: 'mode'; mode: Mode; by: string }
+  /** Whatever any screen is still saying ends. */
+  | { type: 'stop' }
+  /** Something she keeps was changed, so what's on screen may be out of date. */
+  | { type: 'changed'; area: string }
   | StreamEvent
 
 /** A conversation that isn't happening on this screen: the last question asked in a room, and her answer. */

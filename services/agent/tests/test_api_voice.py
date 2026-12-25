@@ -350,6 +350,31 @@ def test_adding_to_a_request_replaces_the_answer_being_thought_up(
     assert asked == "open Spotify\n\nand play something quiet"
 
 
+def test_adding_to_words_that_may_not_be_for_her_keeps_both_parts(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    llm = fake_llm(["Opening it.", "Both, then."])
+    slow, original = {"on": True}, llm.stream_reply
+
+    async def stream_reply(*args: Any, **kwargs: Any) -> Any:
+        if slow.pop("on", False):
+            llm.calls.append((args[0], kwargs))
+            await asyncio.sleep(30)
+        async for event in original(*args, **kwargs):
+            yield event
+
+    llm.stream_reply = stream_reply
+    client = make_client(llm)
+    uncalled(client, "open Spotify")
+    until(lambda: len(llm.calls) == 1)
+    hear(client, "and play something quiet", speaker="owner", continues=True)
+    until(lambda: voice.in_room)
+    until(lambda: not client.app.state.services.background)  # type: ignore[attr-defined]
+    session = client.get("/api/v1/session", headers=AUTH).json()
+    assert session["messages"][0]["content"] == "open Spotify\n\nand play something quiet"
+    assert [m["role"] for m in session["messages"]] == ["user", "assistant"]
+
+
 def test_the_app_wakes_the_room(make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice) -> None:
     client = make_client(fake_llm())
     assert client.post("/api/v1/voice/wake", headers=AUTH).status_code == 202
@@ -480,6 +505,7 @@ def test_stop_reaches_the_screens_too(make_client: Callable[..., TestClient], fa
         assert screen.receive_json()["type"] == "ready"
         assert client.post("/api/v1/stop", headers=AUTH).status_code == 200
         assert live(screen, "stop") == [{"type": "stop"}]
+    assert voice.hushed == 1
 
 
 def test_switching_her_off_stops_what_she_was_doing(

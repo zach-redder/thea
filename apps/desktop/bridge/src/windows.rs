@@ -1,5 +1,6 @@
 //! The windows on screen: which there are, and moving them about.
 
+use crate::policy::Place;
 use crate::policy::WindowAct;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -122,10 +123,9 @@ impl Watch {
     }
 }
 
-/// Whether words typed now could be run. True for everything not known to be safe: a terminal, the Start menu,
-/// the Run box, a folder's address bar, an editor with a terminal inside, whatever comes next.
-pub fn runs_words_in_front() -> bool {
-    runs_words(&system::front().1, &system::front_program())
+/// What words typed now could do.
+pub fn place_in_front() -> Place {
+    place(&system::front().1, &system::front_program())
 }
 
 /// Which window is in front, to tell it from others.
@@ -133,29 +133,35 @@ pub fn front_id() -> isize {
     system::front_id()
 }
 
-fn runs_words(class: &str, program: &str) -> bool {
-    // Places to write or browse. Chat and mail programs aren't here: Enter sends there.
-    const SAFE: [&str; 15] = [
-        "chrome.exe",
-        "msedge.exe",
-        "firefox.exe",
-        "brave.exe",
-        "opera.exe",
-        "vivaldi.exe",
-        "notepad.exe",
-        "winword.exe",
-        "excel.exe",
-        "powerpnt.exe",
-        "onenote.exe",
-        "obsidian.exe",
-        "notion.exe",
-        "spotify.exe",
-        "acrobat.exe",
+fn place(class: &str, program: &str) -> Place {
+    const CONSOLES: &[&str] = &[
+        "ConsoleWindowClass",
+        "CASCADIA_HOSTING_WINDOW_CLASS",
+        "mintty",
+        "PseudoConsoleWindow",
+        "VirtualConsoleClass",
     ];
-    // A dialog can be the Run box or a file window, whichever program it belongs to.
-    const NEVER: [&str; 5] =
-        ["#32770", "ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "PseudoConsoleWindow"];
-    NEVER.contains(&class) || !SAFE.contains(&program.to_lowercase().as_str())
+    const TERMINALS: &str = "windowsterminal conhost openconsole cmd powershell pwsh powershell_ise wsl bash mintty \
+        alacritty wezterm-gui kitty hyper tabby conemu conemu64 warp putty mobaxterm regedit";
+    const SENDS: &str = "discord discordptb discordcanary slack ms-teams teams outlook olk thunderbird whatsapp \
+        whatsapp.root telegram signal messenger";
+    const STARTS: &str = "explorer searchhost searchapp startmenuexperiencehost shellexperiencehost \
+        powertoys.powerlauncher powertoys.cmdpal.ui taskmgr mmc code cursor windsurf devenv idea64 pycharm64 \
+        webstorm64 rider64 studio64 sublime_text zed";
+    let name = program.to_lowercase();
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    let known = |list: &str| list.split_whitespace().any(|n| n == name);
+    if CONSOLES.contains(&class) || known(TERMINALS) {
+        Place::Terminal
+    } else if class == "#32770" || name.is_empty() || name.starts_with("code - ") || known(STARTS) {
+        // A dialog can be the Run box or a file window, whichever program it belongs to. An elevated program
+        // doesn't say what it is.
+        Place::Starts
+    } else if known(SENDS) {
+        Place::Sends
+    } else {
+        Place::Plain
+    }
 }
 
 #[cfg(windows)]
@@ -363,22 +369,21 @@ mod tests {
     }
 
     #[test]
-    fn what_runs_typed_words_is_known_by_its_kind_not_its_title() {
-        for (class, program) in [
-            ("CASCADIA_HOSTING_WINDOW_CLASS", "WindowsTerminal.exe"),
-            ("ConsoleWindowClass", "conhost.exe"),
-            ("#32770", "explorer.exe"), // the Run box
-            ("CabinetWClass", "Explorer.EXE"),
-            ("Windows.UI.Core.CoreWindow", "SearchHost.exe"),
-            ("Chrome_WidgetWin_1", "Code.exe"), // it has a terminal inside
-            ("Anything", ""),                   // it won't say what it is
-            ("#32770", "taskhostw.exe"),
-            ("#32770", "notepad.exe"),          // a file window can open what is typed in it
-            ("SomeEditor", "sublime_text.exe"), // not known to be safe
-            ("ConsoleWindowClass", "chrome.exe"),
+    fn what_typed_words_can_do_is_known_by_the_window_not_its_title() {
+        for (class, program, expected) in [
+            ("CASCADIA_HOSTING_WINDOW_CLASS", "WindowsTerminal.exe", Place::Terminal),
+            ("ConsoleWindowClass", "chrome.exe", Place::Terminal),
+            ("#32770", "explorer.exe", Place::Starts), // the Run box
+            ("CabinetWClass", "Explorer.EXE", Place::Starts),
+            ("Windows.UI.Core.CoreWindow", "SearchHost.exe", Place::Starts),
+            ("Chrome_WidgetWin_1", "Code.exe", Place::Starts), // it has a terminal inside
+            ("Anything", "", Place::Starts),                   // it won't say what it is
+            ("#32770", "notepad.exe", Place::Starts),          // a file window can open what is typed in it
+            ("Chrome_WidgetWin_1", "Discord.exe", Place::Sends),
+            ("Chrome_WidgetWin_1", "Chrome.exe", Place::Plain),
+            ("UnityWndClass", "SomeGame.exe", Place::Plain),
         ] {
-            assert!(runs_words(class, program), "{class} {program}");
+            assert_eq!(place(class, program), expected, "{class} {program}");
         }
-        assert!(!runs_words("Chrome_WidgetWin_1", "Chrome.exe") && !runs_words("Notepad", "notepad.exe"));
     }
 }

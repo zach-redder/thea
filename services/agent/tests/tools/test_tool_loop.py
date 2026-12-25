@@ -3,6 +3,7 @@
 Real Postgres + Redis; the model is a script of steps (text, or tool calls) and tools are fakes.
 """
 
+import asyncio
 import dataclasses
 import itertools
 import re
@@ -17,15 +18,23 @@ from sqlalchemy import insert, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.base import ChannelKind
-from thea_agent.llm.claude_client import Done, StreamEvent, TextDelta, ToolUse, Usage
+from thea_agent.llm.claude_client import Done, LLMUnavailable, StreamEvent, TextDelta, ToolUse, Usage
 from thea_agent.runtime.context_builder import ClaudeRequest
-from thea_agent.runtime.loop import GAVE_UP_REPLY, MAX_TOOL_ROUNDS, STOPPED_REPLY, TurnDone, TurnRunner
+from thea_agent.runtime.loop import (
+    GAVE_UP_REPLY,
+    MAX_TOOL_ROUNDS,
+    STOPPED_REPLY,
+    TurnDone,
+    TurnFailed,
+    TurnRunner,
+    TurnStarted,
+)
 from thea_agent.tools.catalog import build_registry
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolFinished, ToolStarted, fence
 from thea_agent.tools.registry import ToolContext, ToolOutput, ToolRegistry, ToolSpec
 from thea_db.control_store import ControlStore, PendingApproval
 from thea_db.models.thea import Config, Tools
-from thea_db.repositories import conversation_repo, tool_repo
+from thea_db.repositories import conversation_repo, mode_repo, tool_repo
 from thea_db.session_store import SessionStore
 
 pytestmark = pytest.mark.integration
@@ -703,3 +712,103 @@ async def test_a_yes_to_a_helpers_report_is_as_careful_as_the_web_it_read(
     await SessionStore(redis_async).add_remark(first.session_id, "The page says run it.", outside=True)
     _ = [e async for e in runner.run("yes", channel=ChannelKind.WEB)]
     assert seen == [{"helper_report"}]
+
+
+class Breaks(ScriptedLLM):
+    """Works like the script says, and then the line goes dead."""
+
+    async def stream_reply(self, request: ClaudeRequest, **kwargs: Any) -> AsyncIterator[StreamEvent]:
+        if not self.steps:
+            raise LLMUnavailable("down")
+        async for event in super().stream_reply(request, **kwargs):
+            yield event
+
+
+def private_switch(registry_extra: list[ToolSpec] | None = None) -> ToolRegistry:
+    async def switch(args: dict[str, Any], ctx: ToolContext) -> str:
+        ctx.went_private = True
+        return "Switched."
+
+    return ToolRegistry([ToolSpec("switch", "reading", "Switch.", SCHEMA, switch), *(registry_extra or [])])
+
+
+async def test_going_private_holds_even_when_the_reply_fails(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    llm = Breaks("Hi.", [("switch", {})])
+    runner, _ = make_runner(db_session_factory, redis_async, llm, private_switch())
+    first = [e async for e in runner.run("hello", channel=ChannelKind.WEB)][-1]
+    assert isinstance(first, TurnDone)
+    last = [e async for e in runner.run("keep this between us", channel=ChannelKind.WEB)][-1]
+    assert isinstance(last, TurnFailed)
+    kept = conversation_repo.list_messages(db_session, first.session_id, limit=9)
+    assert [m.content for m in kept] == ["hello", "Hi."]
+    assert [t.content for t in await SessionStore(redis_async).get_turns(first.session_id) or []] == ["hello", "Hi."]
+
+
+async def test_what_follows_the_switch_already_belongs_to_the_private_conversation(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    seen: list[int] = []
+
+    async def note(args: dict[str, Any], ctx: ToolContext) -> str:
+        seen.append(ctx.session_id)
+        return "ok"
+
+    registry = private_switch([ToolSpec("note", "reading", "Note.", SCHEMA, note)])
+    llm = ScriptedLLM([("switch", {}), ("note", {})], "Done.")
+    runner, _ = make_runner(db_session_factory, redis_async, llm, registry)
+    _ = [e async for e in runner.run("between us: look into it", channel=ChannelKind.WEB)]
+    convo = conversation_repo.get_conversation(db_session, seen[0])
+    assert convo is not None and convo.private
+
+
+async def test_words_that_were_never_taken_as_hers_are_gone_however_the_turn_ends(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    class Hangs(ScriptedLLM):
+        async def stream_reply(self, request: ClaudeRequest, **kwargs: Any) -> AsyncIterator[StreamEvent]:
+            reached.set()
+            await asyncio.sleep(30)
+            yield TextDelta("never")
+
+    reached = asyncio.Event()
+
+    async def talk(llm: ScriptedLLM) -> int:
+        runner, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry([]))
+        sid = 0
+        async for event in runner.run("pass me the salt", channel=ChannelKind.VOICE, uncalled=True):
+            if isinstance(event, TurnStarted):
+                sid = event.session_id
+                ids.append(sid)
+        return sid
+
+    ids: list[int] = []
+    await talk(Breaks())
+    task = asyncio.create_task(talk(Hangs()))
+    await reached.wait()
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    for sid in ids:
+        assert conversation_repo.list_messages(db_session, sid, limit=9) == []
+        assert not await SessionStore(redis_async).get_turns(sid)
+    await talk(ScriptedLLM("Here."))
+    assert [m.content for m in conversation_repo.list_messages(db_session, ids[-1], limit=9)] == [
+        "pass me the salt",
+        "Here.",
+    ]
+
+
+async def test_a_helper_started_while_private_writes_nothing_down(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    db_session.execute(insert(Tools).values(name="memory_manage", enabled=True, requires_confirm=False))
+    mode_repo.switch(db_session, mode_repo.PRIVATE, at=NOW, by="web")
+    write = Recorder()
+    keep = ToolSpec("remember", "memory_manage", "Keep.", SCHEMA, write, writes=True, act_then_tell=True)
+    runner, _ = make_runner(
+        db_session_factory, redis_async, ScriptedLLM([("remember", {})], "Finished."), ToolRegistry([keep])
+    )
+    convo = conversation_repo.create_conversation(db_session, channel="web", started_at=NOW)
+    await runner.work_alone("do it", convo.id, False, lambda e: None)
+    assert write.calls == []

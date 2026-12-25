@@ -85,6 +85,8 @@ async def answer(
                 waiting.append(event)
                 continue
             if waiting is not None:
+                if services.answering is not None:
+                    services.answering.maybe = ""
                 services.live.publish(LiveHeard(room=room, text=request.message))
                 for held in waiting:
                     services.live.publish(held)
@@ -127,11 +129,15 @@ def start(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], s
     # Adding to words that may have been her own doesn't make them Zach's.
     unsure = heard.over_her or (heard.continues and before is not None and before.unsure)
     if heard.continues and before is not None and not before.acted:
-        # They weren't done. What was asked is saved, so the next turn answers both parts as one.
+        # They weren't done. What was asked is saved, so the next turn answers both parts as one. What may not
+        # have been for her isn't, so it comes along.
         before.task.cancel()
+        if before.maybe:
+            joined = f"{before.maybe}\n\n{heard.transcript}"
+            heard = heard.model_copy(update={"transcript": joined, "uncalled": True})
 
     task = _in_background(services, answer(services, heard, voice_id, since=since, unsure=unsure))
-    services.answering = Answering(task, unsure)
+    services.answering = Answering(task, unsure, maybe=heard.transcript if heard.uncalled else "")
 
 
 def _in_background(services: AppServices, work: Coroutine[Any, Any, None]) -> asyncio.Task[None]:

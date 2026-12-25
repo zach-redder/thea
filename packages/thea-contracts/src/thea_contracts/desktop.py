@@ -2,7 +2,7 @@
 
 The app dials out, so the PC accepts no connections. The agent asks; the app checks each request. What's easy
 to take back it does by itself; anything else it shows Zach word for word, in its own window, and does only
-on a yes (ADR 0018). apps/desktop/bridge/src/protocol.rs mirrors this.
+on a yes (ADR 0020). apps/desktop/bridge/src/protocol.rs mirrors this.
 """
 
 from enum import StrEnum
@@ -46,7 +46,7 @@ class DesktopHello(Message):
 
 
 class DesktopRequest(Message):
-    """Agent -> app. The app decides whether to ask Zach first (ADR 0018)."""
+    """Agent -> app. The app decides whether to ask Zach first (ADR 0020)."""
 
     kind: Literal["desktop_request"] = "desktop_request"
     action: DesktopAction

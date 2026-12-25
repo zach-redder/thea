@@ -2,7 +2,7 @@
 
 The app decides what needs a question and asks it in its own window, whatever thea.tools says, so the
 agent doesn't ask a second time. Nearly everything just happens; what the agent says about where its words
-came from (`caution`) makes the app ask more (ADR 0018).
+came from (`caution`) makes the app ask more (ADR 0020).
 """
 
 from __future__ import annotations

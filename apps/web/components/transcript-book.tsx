@@ -6,7 +6,7 @@ import { LoadGate } from '@/components/load-gate'
 import { theaApi } from '@/lib/api-client'
 import { formatTime } from '@/lib/dates'
 import { play } from '@/lib/sound'
-import { lookAgain } from '@/lib/use-her-state'
+import { lookAgain } from '@/lib/her-state'
 import { errorText, useLoaded } from '@/lib/use-loaded'
 
 const REFRESH_MS = 5000

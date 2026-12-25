@@ -4,6 +4,7 @@ import { useState } from 'react'
 
 import { Switch } from '@/components/switch'
 import { theaApi } from '@/lib/api-client'
+import { useConversation } from '@/lib/conversation'
 import { play } from '@/lib/sound'
 import { errorText, useLoaded } from '@/lib/use-loaded'
 
@@ -11,6 +12,7 @@ import { errorText, useLoaded } from '@/lib/use-loaded'
 export function RemarksToggle() {
   const { data, setData, state, error } = useLoaded(theaApi.remarks)
   const [failed, setFailed] = useState('')
+  const { her } = useConversation()
 
   async function flip(on: boolean) {
     const before = data
@@ -38,6 +40,7 @@ export function RemarksToggle() {
         >
           {failed ||
             (state === 'error' && error) ||
+            (data?.on && her && her !== 'active' && 'She keeps quiet until she’s awake again.') ||
             'She sees which window you’re in on your PC and now and then says something about it.'}
         </span>
       </div>

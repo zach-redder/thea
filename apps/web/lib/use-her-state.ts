@@ -3,14 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ApiError, theaApi, type Mode, type ModeState } from '@/lib/api-client'
-import type { Signals } from '@/lib/her-state'
+import { conversation } from '@/lib/conversation'
+import { MODE_EVENT, type Signals } from '@/lib/her-state'
 
 const MODE_EVERY_MS = 5000
 const PARTS_EVERY = 4 // the slower checks run on every 4th round
-const MODE_EVENT = 'thea:mode'
-
-/** Tells the light at once, instead of at its next look (a transcript started, for one). */
-export const lookAgain = () => window.dispatchEvent(new Event(MODE_EVENT))
 
 /** Watches how she is while the page is in view. Null until the first answer, or without a token. */
 export function useHerState(token: string | null | undefined): {
@@ -22,6 +19,7 @@ export function useHerState(token: string | null | undefined): {
   const turn = useRef(0)
 
   const apply = useCallback((mode: ModeState) => {
+    conversation.know({ her: mode.mode })
     setSignals({ reachable: true, mode: mode.mode, recording: mode.recording, ...parts.current })
   }, [])
 
@@ -39,6 +37,7 @@ export function useHerState(token: string | null | undefined): {
             down: health.dependencies.filter((d) => !d.ok).map((d) => d.name),
             microphone: room?.on ? room.problem : null,
           }
+          conversation.know({ ears: !!room?.on && room.listening })
         }
         const mode = await theaApi.mode()
         if (mine === turn.current) apply(mode)

@@ -10,7 +10,7 @@ The desktop app (`apps/desktop`, Tauri 2) does two things:
 
 Decisions: [ADR 0006](decisions/0006-tauri-desktop.md),
 [ADR 0016](decisions/0016-desktop-bridge-inside-the-app.md) and
-[ADR 0018](decisions/0018-full-use-of-the-pc.md).
+[ADR 0020](decisions/0020-asking-only-when-it-counts.md).
 
 ## Using it
 
@@ -93,18 +93,19 @@ something for 20 seconds, she may say one thing about it, and usually doesn't
 - **The app decides what it asks about**, not the agent. It depends on what she has
   read since you spoke:
 
-  | She has read | Just happens | Asks first |
-  |---|---|---|
-  | Nothing | Nearly everything | Deleting, installing, uploading, publishing, registry and service changes |
-  | Your screen or your files | Looking, clicking, typing, apps, documents, moving files, commands that only show something | Also the clipboard, other commands, unknown web pages, the Start menu, files that can run or that configure programs, Claude Code |
-  | Mail, web pages, downloads, or words that may not be yours | Screenshot, window titles | Everything else |
+  | THEA has read | Asks first |
+  |---|---|
+  | Nothing | Deleting, installing, uploading, publishing, registry and service changes, Shift+Delete |
+  | Your screen or your files | Also commands that reach another computer or the web |
+  | Mail, web pages, downloads, or words that may not be yours | Also any command that does more than show something, unknown web pages, files that can run or that configure programs, the clipboard, Claude Code |
 
-- **The app can't tell what a click does.** She's told to ask before the click that
-  sends, posts, buys or deletes, but that is her judgment, not a lock.
-- After reading anything, she types without a yes only into programs known to be safe
-  for it (browsers, Office, Notepad, Spotify; the list is in `bridge/src/windows.rs`).
-  Anything else asks, chat and mail programs too, and so do keys that lead to an
-  address bar.
+  Everything else just happens: clicking, typing, searching, opening programs, pages and documents, moving windows
+  and files.
+- **Typing is judged by where it lands** (`place` in `bridge/src/windows.rs`). A terminal asks once anything was
+  read. The Start menu, dialogs, folder windows and code editors ask for words that start programs. Enter in a chat
+  or mail program always asks, because it sends.
+- **The app can't tell what a click does.** THEA is told to ask before the click that
+  sends, posts, buys or deletes, but that is judgment, not a lock.
 - The question shows what will happen, resolved: the real path, the app's real
   name, the full command. Text with hidden characters or padding is refused.
 - The window doesn't take the keyboard, and Allow works only after a moment, so
