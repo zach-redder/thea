@@ -19,4 +19,5 @@ Each phase ends with something Zach can use. Build them in order.
 | **8** | Aware and proactive | Knows when he's talking to her; ambient noticing; cameras; morning brief | Addressee detection, cameras, autonomy, "picks up on things" |
 | **9** | More accounts, hardening | Twitch, social, per-device tokens, backups, monitoring | Social media, production |
 
-Where to continue: **Phase 8**. What waits for hardware: [hardware.md](hardware.md).
+Where to continue: **Phase 8**. Done from it so far: modes, phrases, transcripts and the
+morning brief ([modes-and-commands.md](modes-and-commands.md)). Next: whose voice it is. What waits for hardware: [hardware.md](hardware.md).

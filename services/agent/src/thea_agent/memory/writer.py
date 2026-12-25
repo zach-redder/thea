@@ -192,7 +192,8 @@ class MemoryWriter:
             content=content,
             embedding=embeddings.get(content),
             occurred_at=_when(op, occurred_at),
-            source=source,
+            # A correction may keep most of what someone else wrote, so it stays marked as theirs.
+            source=memory_repo.SHARE_SOURCE if existing.source == memory_repo.SHARE_SOURCE else source,
             salience=_clamp(op.salience if op.salience is not None else existing.salience),
             created_at=now,
             related_table=existing.related_table,

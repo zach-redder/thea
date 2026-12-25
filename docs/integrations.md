@@ -57,8 +57,8 @@ change, and some (notably social platforms) restrict or charge for access.
 
 | Integration | Gives her | Path | Auth | Default access |
 |---|---|---|---|---|
-| **Google Calendar** | Schedule, next-up, free time, conflicts | MCP + sync | OAuth | Read; create/edit with confirm |
-| **Notion** | Notes, docs, the "documentation of life" | MCP | OAuth/token | Read; write with confirm |
+| **Google Calendar** | Schedule, next-up, free time, conflicts | MCP + sync | OAuth | Read; create and edit, then tell |
+| **Notion** | Notes, docs, the "documentation of life" | MCP | OAuth/token | Read; add pages, then tell |
 | **Gmail / email** | Inbox awareness, drafts | MCP | OAuth | Read; **send = ask first** |
 | **Tasks / reminders** | One-time reminders and timers, delivered by Web Push (built) | native (`thea.reminders`) | n/a | Act, then tell |
 | **Habits & routines** | What he's trying to do daily, and whether he did it | native (`identity.routines` + new log table) | n/a | Log on his say-so; Act, then tell |
@@ -137,11 +137,13 @@ work accounts, with a **Web** redirect.
 
 ### What the account tools do
 
-- **Always ask first:** sending email, creating files, pages and events,
-  posting, locks, garage doors, blinds and scenes.
-- **Can be set to act without asking** (`requires_confirm` off on the
-  `thea.tools` row; on today): email drafts, Spotify playback, and lights,
-  switches, fans, media players and heating.
+- **Always ask first:** sending email, posting, commenting, deleting, locks,
+  garage doors, blinds, and scenes that touch them.
+- **Done without asking** ([ADR 0017](decisions/0017-acting-without-asking.md)):
+  lights, switches, fans, heating, other scenes, media players, Spotify, your own
+  calendar events, new Notion pages and Drive files, email drafts. All but the
+  house and music ask again in a turn where she read something other people wrote.
+  `requires_confirm` on the `thea.tools` row makes them ask every time.
 - **Home Assistant scripts and automations aren't offered:** their names don't
   say what they do, and one could unlock a door.
 - **Bank data is never stored.** The audit log records that she looked, not
@@ -189,6 +191,8 @@ API, from the PWA, iOS Shortcuts/Automations, or Android Tasker/MacroDroid:
   (home/away/arriving), battery, focus mode, current activity (driving,
   walking), upcoming alarm, now-playing, screen time. Sent by automations on
   events, not constantly. (Contract: `PhoneContext` in `thea_contracts`.)
+- `POST /api/v1/phone/action`: one press for your most important request, set up
+  in [api.md](api.md#the-action-button).
 - `POST /api/v1/phone/share`: share a link, note or screenshot *to* THEA from
   the share sheet ("remember this").
 
@@ -226,6 +230,12 @@ Rules:
 - `thea.integrations.status` reflects real health (valid token? last sync?),
   surfaced on the Health page.
 
+**What a phone doesn't allow.** No app or server can read an iPhone's messages,
+other apps' notifications or screen, or tap in other apps. What works: talking to
+her in the app, notifications, sharing to her, the Action button, and automations
+that report place, Focus, battery and health. Android allows more through Tasker,
+notification access included; nothing for that is built yet.
+
 ## Safety model for account access
 
 Having access is not the same as being allowed to act. Layers:
@@ -257,5 +267,6 @@ How this is built (tool groups, approvals in Redis, stop, fencing):
 5. Add `sync()` to the scheduler if it feeds stats or memory.
 6. Add its status to the Health page.
 7. Add a test with the provider mocked, and one asserting that
-   `requires_confirm` is set on every write tool.
+   every write either asks or is on the list of harmless ones, and that reads say
+   whether other people may have written the text (`ToolSpec.outside`).
 8. Document it here.

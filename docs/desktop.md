@@ -61,8 +61,10 @@ sequenceDiagram
 
 ## Safety
 
-- **Asked every time**, whatever `requires_confirm` says. "Always allow" doesn't
-  exist yet.
+- **The app decides what it asks about**, not the agent. Opening a Start menu app,
+  a document or a fixed list of well-known pages, and reading the front window's
+  title, happen at once. Everything else is asked every time. A switch in the
+  app makes it ask about all of it ([ADR 0017](decisions/0017-acting-without-asking.md)).
 - The question shows what will happen, resolved: the real path, the app's real
   name, the full command. Text with hidden characters or padding is refused.
 - The window doesn't take the keyboard, and Allow works only after a moment, so

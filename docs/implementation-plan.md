@@ -508,7 +508,9 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
 ### Tasks
 - [ ] Speaker enrollment and `input/diarization.py`; guest handling and
   `privacy_mode`.
-- [ ] Whatever switches `privacy_mode` also records when it was on, in Postgres in
+- [x] Modes, phrases, transcripts, memory and records by voice, a status light and
+  timings on the Health page ([modes-and-commands.md](modes-and-commands.md)).
+- [x] Whatever switches `privacy_mode` also records when it was on, in Postgres in
   the same transaction (workbook table); `memory/events.py` then skips any day
   that overlaps, instead of relying on 15-minute checks kept in Redis.
 - [ ] `input/relevance_filter.py`: the addressee cascade (conversation window,
@@ -518,8 +520,9 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
 - [ ] Ambient memory rules (only when addressed or alone and stating a durable
   fact); no capture during calls/guests.
 - [ ] Worth-interrupting gate; DND, meeting and sleep suppression; rate limit.
-- [ ] Scheduler jobs: `morning_brief`, `stale_data_check`, evening wrap-up,
-  weekly review (spoken in the current room).
+- [x] Morning brief as a notification (`scheduler/brief.py`).
+- [ ] Speak the brief in the room he's in; `stale_data_check`, evening wrap-up,
+  weekly review.
 - [ ] `services/vision`: RTSP ingest, `motion_detector.py` gate,
   `scene_analysis.py` pass, `publisher.py`; per-camera privacy switches.
 - [ ] Cross-signal connections ("at the desk since 8, no lunch").

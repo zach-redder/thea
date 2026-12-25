@@ -1,3 +1,4 @@
+import { BriefCard } from '@/components/brief-card'
 import { ConnectedAccounts } from '@/components/connected-accounts'
 import { ListeningToggle } from '@/components/listening-toggle'
 import { PairingCard } from '@/components/pairing-card'
@@ -21,6 +22,7 @@ export default function SettingsPage() {
           <PairingCard />
           <ListeningToggle />
           <PushToggle />
+          <BriefCard />
           <SoundToggle />
           <PhraseList />
         </div>

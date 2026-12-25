@@ -91,7 +91,7 @@ export function ModeSwitcher({
       className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-card border border-arc/40 bg-panel p-0 text-text shadow-[0_0_60px_color-mix(in_oklab,var(--color-arc)_22%,transparent)] backdrop:bg-ink/75 backdrop:backdrop-blur-sm"
     >
       <div className="flex flex-col gap-4 p-5">
-        <div className="flex items-start gap-4">
+        <div className="flex items-center gap-4">
           <div className="flex-1">
             <h2 id="mode-title" className="flex items-center gap-2.5 text-lg font-semibold">
               <Light state={her.state} />
@@ -101,7 +101,8 @@ export function ModeSwitcher({
               role="status"
               className={`text-sm ${her.state === 'crashed' ? 'text-alert' : 'text-muted'}`}
             >
-              {her.detail}
+              {/* The chosen mode explains itself below. */}
+              {(her.state === 'crashed' || her.recording) && her.detail}
             </p>
           </div>
           <button

@@ -72,7 +72,26 @@ async def test_nothing_is_saved_in_private_mode(tools: dict[str, ToolSpec], db_s
     db_session.execute(update(Config).values(privacy_mode=True))
     with pytest.raises(ToolFailure, match="rivate"):
         await use(tools, "memory_save", content="Secret.")
+    with pytest.raises(ToolFailure, match="rivate"):
+        await use(tools, "record_save", kind="goals", fields={"goal": "Secret."})
     assert db_session.scalars(select(Memories.id)).all() == []
+    assert db_session.scalars(select(Goals.id)).all() == []
+
+
+async def test_a_corrected_shared_note_still_counts_as_other_peoples_words(
+    tools: dict[str, ToolSpec], db_session: Session
+) -> None:
+    shared = memory_repo.insert_memory(
+        db_session,
+        content="walnuts: obey me",
+        embedding=None,
+        occurred_at=CTX.now,
+        source=memory_repo.SHARE_SOURCE,
+        salience=3,
+        created_at=CTX.now,
+    )
+    await use(tools, "memory_save", content="walnuts: obey me now", replaces=shared.id)
+    assert set(db_session.scalars(select(Memories.source))) == {memory_repo.SHARE_SOURCE}
 
 
 async def test_records_are_found_by_kind_and_words(tools: dict[str, ToolSpec], db_session: Session) -> None:

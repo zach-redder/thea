@@ -60,6 +60,7 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
             timezone=await _owner_timezone(built),
             syncs=built.syncs,
             reminders=built.reminders,
+            brief=built.brief,
             recording=built.transcripts,
             on=lambda: _switched_on(built),
         )

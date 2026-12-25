@@ -6,6 +6,7 @@ Behavior lives here, not in .env (ADR 0008), so changing a model is an UPDATE.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import time
 from typing import Any, cast
 
 from sqlalchemy import Table, select, update
@@ -35,6 +36,7 @@ class ConfigSnapshot:
     wake_word: str | None = None
     is_listening: bool = False  # the switch for every room microphone
     mode: str = "active"  # active, private, asleep or off (mode_repo.py)
+    morning_brief_at: time | None = None  # on his clock; None: no brief
 
 
 def _float(value: Any) -> float | None:
@@ -68,12 +70,18 @@ def get_config(session: Session) -> ConfigSnapshot | None:
         wake_word=row["wake_word"],
         is_listening=bool(row["is_listening"]),
         mode=mode,
+        morning_brief_at=row["morning_brief_at"],
     )
 
 
 def set_listening(session: Session, on: bool) -> None:
     first = select(_config.c.id).order_by(_config.c.id).limit(1).scalar_subquery()
     session.execute(update(_config).where(_config.c.id == first).values(is_listening=on))
+
+
+def set_morning_brief(session: Session, at: time | None) -> None:
+    first = select(_config.c.id).order_by(_config.c.id).limit(1).scalar_subquery()
+    session.execute(update(_config).where(_config.c.id == first).values(morning_brief_at=at))
 
 
 def set_privacy(session: Session, on: bool) -> None:

@@ -380,6 +380,10 @@ export const theaApi = {
   mode: () => request<ModeState>('GET', '/api/v1/mode'),
   setMode: (mode: Mode) => request<ModeState>('POST', '/api/v1/mode', { mode }),
 
+  /** The morning brief's time, "07:30", or null for none. */
+  brief: () => request<{ at: string | null }>('GET', '/api/v1/brief'),
+  setBrief: (at: string | null) => request<{ at: string | null }>('POST', '/api/v1/brief', { at }),
+
   phrases: () => request<{ items: Phrase[] }>('GET', '/api/v1/phrases'),
   /** The same words again replace what they stood for. */
   addPhrase: (body: Omit<Phrase, 'id'>) => request<Phrase>('POST', '/api/v1/phrases', body),

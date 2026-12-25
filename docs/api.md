@@ -94,8 +94,28 @@ connected is the one that's used.
 | GET | `/api/v1/session` | `?id=` (optional) | One conversation with its messages. Without `id`: the current conversation, or 404 if there isn't one (what a reloaded client resumes) |
 | POST | `/api/v1/sessions/end` | `{session_id?}` | Close a conversation now and distill its memories → `{session_id, ended, summary, remembered}`. 404 if none is open; 503 if the model is unreachable (it stays open and the idle sweep retries) |
 | POST | `/api/v1/memories/list` | `{search?, status?, offset, limit}` | Browse `thea.memories`, newest first. `search` is a literal, case-insensitive substring; `status` is `active`, `superseded` or `forgotten` (default all). Each item carries `conversation_id` (provenance: "why do you remember this?") and `related_name` |
+| POST | `/api/v1/memories` | `{content, salience?}` | Add one by hand → the item. Something she already knows comes back as it was |
+| POST | `/api/v1/memories/update` | `?id=`, `{content, salience?}` | Correct one → the new item; the old wording stays as `superseded` |
 | POST | `/api/v1/memories/forget` | `?id=` | Stop using a memory: status `forgotten`, vector cleared, row kept so the log still explains itself → the item |
 | POST | `/api/v1/memories/delete` | `?id=` | Erase a memory entirely → `{deleted: true}` |
+
+### Modes, phrases, transcripts, timings
+
+See [modes-and-commands.md](modes-and-commands.md).
+
+| Method | Path | Body / query | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/mode` | n/a | `{mode, since, recording}`; `mode` is `active`, `private`, `asleep` or `off`; `recording` means a transcript is running |
+| POST | `/api/v1/mode` | `{mode}` | Switch → the same |
+| GET, POST | `/api/v1/brief` | `{at}` | When the morning brief arrives, `"07:30"` on his clock, or null for none |
+| GET | `/api/v1/phrases` | n/a | `{items: [{id, phrase, request, on_button}]}` |
+| POST | `/api/v1/phrases` | `{phrase, request, on_button?}` | Add one; the same words again replace it |
+| POST | `/api/v1/phrases/delete` | `?id=` | Remove one |
+| GET | `/api/v1/transcripts` | n/a | `{running, started_at, items: [{name, saved_at}]}` |
+| POST | `/api/v1/transcripts/start` | n/a | 409 when one is running, the microphones are off, or in private mode |
+| POST | `/api/v1/transcripts/stop` | n/a | Write the summary and save → `{name, summary}`; `name` is null when nobody spoke |
+| GET | `/api/v1/transcripts/text` | `?name=` | One saved file |
+| GET | `/api/v1/timings` | n/a | The last 50 turns: `{items: [{at, channel, stages, tools}]}`, in ms, never words |
 
 ### Approvals
 
@@ -120,6 +140,7 @@ notification on the phone once that's built.
 | Method | Path | Body / query | Purpose |
 |---|---|---|---|
 | POST | `/api/v1/phone/context` | `PhoneContext` (place, movement, battery, focus mode, now playing) | The phone pushes context on events (arriving home, focus changed). Only the fields sent change; null clears one. `{kept: false}` while privacy mode is on |
+| POST | `/api/v1/phone/action` | `{message?}` | Do the phrase chosen for the Action button, or `message` → the reply, as `/chat`. 409 when no phrase is chosen |
 | POST | `/api/v1/phone/share` | `{kind, content, title?}` | Share sheet -> "remember this". `kind`: link, note or text, up to 400 characters. 409 while privacy mode is on |
 | POST | `/api/v1/metrics/log` | `{samples: [{area, name, value, day?}]}` | Health numbers, one per local day; sending a day again replaces it |
 | GET | `/api/v1/projects` | — | Vercel, Supabase and Render projects as of the last sync: `{items: [{platform, name, state, health, checked_at}]}` |
@@ -144,6 +165,8 @@ Design: [stats-and-dashboard.md](stats-and-dashboard.md), [integrations.md](inte
 
 | Method | Path | Called by | Body |
 |---|---|---|---|
+| GET | `/api/v1/voice/room` (agent) | voice | `RoomSettings`: listening, asleep, phrases, whether a transcript runs |
+| POST | `/api/v1/transcripts/lines` (agent) | voice | `TranscriptLine`, one sentence; ignored unless a transcript runs |
 | POST | `/api/v1/triggers` (agent) | voice, vision | `VoiceUtterance`, `VisionEvent` or `PhoneContext` |
 | POST | `/api/v1/synthesize` (voice, :8010) | agent | `SynthesizeCommand` → streamed PCM |
 | POST | `/api/v1/transcribe` (voice, :8010) | agent | a recording → `Transcript` |
@@ -174,6 +197,18 @@ curl -X POST http://localhost:8000/api/v1/chat \
    - headers `Authorization: Bearer <token>`, `Content-Type: application/json`
    - JSON body `{"message": Message, "channel": "phone"}`
 3. **Get Dictionary Value** `reply` → **Speak Text**.
+
+### The Action button
+
+One press for the request that matters most. Choose the phrase under Settings,
+Phrases, "Put on the Action button". Then on the phone:
+
+- **iPhone 15 Pro or later:** make a Shortcut with **Get Contents of URL**
+  (POST `/api/v1/phone/action`, the two headers above, JSON body `{}`), then
+  **Get Dictionary Value** `reply` → **Speak Text**. Pick it under Settings,
+  Action Button, Shortcut. On older iPhones: Accessibility, Touch, Back Tap.
+- **Android:** the same request from Tasker or MacroDroid, on a widget or the
+  side key.
 
 ### iOS automations: what the phone tells her
 

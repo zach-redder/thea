@@ -1,10 +1,12 @@
-"""Her mode, the phrases that stand for a request, and how long turns take."""
+"""Her mode, the phrases that stand for a request, the morning brief, and how long turns take."""
 
 import asyncio
+from datetime import time
 
 from fastapi import APIRouter, HTTPException, status
 
 from thea_agent.api.v1.schemas import (
+    BriefTime,
     DeleteResponse,
     ModeState,
     ModeSwitch,
@@ -42,6 +44,18 @@ async def set_mode(request: ModeSwitch, services: Services) -> ModeState:
 
     await asyncio.to_thread(save)
     return await get_mode(services)
+
+
+@router.get("/brief")
+async def get_brief(services: Services) -> BriefTime:
+    at = await services.brief.at()
+    return BriefTime(at=f"{at:%H:%M}" if at else None)
+
+
+@router.post("/brief")
+async def set_brief(request: BriefTime, services: Services) -> BriefTime:
+    await services.brief.set(time.fromisoformat(request.at) if request.at else None)
+    return request
 
 
 @router.get("/phrases")

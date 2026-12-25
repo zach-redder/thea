@@ -10,12 +10,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.tools.registry import ToolContext, ToolFailure, ToolSpec
 from thea_db.db import transaction
-from thea_db.repositories import record_repo
+from thea_db.repositories import config_repo, record_repo
 from thea_db.repositories.record_repo import BadRecord, Record
 
 GROUP = "personal_records"
 MAX_FOUND = 30
 MAX_LINE = 400
+PRIVATE = "Private mode is on, so nothing is written down."
 
 
 def _line(record: Record) -> str:
@@ -41,6 +42,9 @@ def record_tools(factory: sessionmaker[Session]) -> list[ToolSpec]:
     async def save(args: dict[str, Any], ctx: ToolContext) -> str:
         def run() -> int:
             with transaction(factory) as session:
+                config = config_repo.get_config(session)
+                if config is not None and config.privacy_mode:
+                    raise ToolFailure(PRIVATE)
                 return record_repo.save(session, args["kind"], args.get("id"), args["fields"])
 
         try:

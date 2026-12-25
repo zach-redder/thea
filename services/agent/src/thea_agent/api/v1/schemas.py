@@ -575,6 +575,12 @@ class ModeState(BaseModel):
     recording: bool = False  # a transcript is running
 
 
+class BriefTime(BaseModel):
+    """When the morning brief comes, on his clock ("07:30"); null for none."""
+
+    at: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
 class NewPhrase(BaseModel):
     phrase: str = Field(min_length=1, max_length=80)
     request: str = Field(min_length=1, max_length=1000)

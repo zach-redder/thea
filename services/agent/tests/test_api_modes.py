@@ -114,6 +114,15 @@ def test_asleep_a_room_gets_no_answer_except_to_wake_up(
     assert client.get("/api/v1/mode").json()["mode"] == "active" and llm.calls == []
 
 
+def test_the_morning_brief_is_set_and_switched_off(make: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make(fake_llm([]))
+    assert client.get("/api/v1/brief").json() == {"at": None}
+    assert client.post("/api/v1/brief", json={"at": "07:30"}).json() == {"at": "07:30"}
+    assert client.get("/api/v1/brief").json() == {"at": "07:30"}
+    assert client.post("/api/v1/brief", json={"at": "25:00"}).status_code == 422
+    assert client.post("/api/v1/brief", json={"at": None}).json() == {"at": None}
+
+
 def test_phrases_are_kept_and_reach_the_room(make: Callable[..., TestClient], fake_llm: Any) -> None:
     client = make(fake_llm([]))
     body = {"phrase": "Movie time!", "request": "dim the lights", "on_button": True}
@@ -213,6 +222,13 @@ def test_nothing_said_leaves_no_file(make: Callable[..., TestClient], fake_llm: 
     assert not list(tmp_path.rglob("*.md"))
 
 
+def test_private_mode_takes_no_transcript(make: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make(fake_llm([]))
+    client.post("/api/v1/mode", json={"mode": "private"})
+    answer = client.post("/api/v1/transcripts/start")
+    assert answer.status_code == 409 and "rivate" in answer.json()["detail"]
+
+
 def test_a_transcript_needs_an_open_microphone(
     make: Callable[..., TestClient], fake_llm: Any, db_session: Session
 ) -> None:
@@ -222,7 +238,7 @@ def test_a_transcript_needs_an_open_microphone(
     assert answer.status_code == 409 and "microphone" in answer.json()["detail"].lower()
 
 
-@pytest.mark.parametrize("why", ["too long", "microphones off", "switched off"])
+@pytest.mark.parametrize("why", ["too long", "microphones off", "switched off", "private"])
 async def test_a_forgotten_transcript_ends_by_itself(
     db_session: Session,
     db_session_factory: sessionmaker[Session],
@@ -247,9 +263,11 @@ async def test_a_forgotten_transcript_ends_by_itself(
     elif why == "microphones off":
         db_session.execute(update(Config).values(is_listening=False))
     else:
-        mode_repo.switch(db_session, "off", at=NOW, by="web")
+        mode_repo.switch(db_session, "off" if why == "switched off" else "private", at=NOW, by="web")
+        await book.add("Not for the file.", later)
     await book.check(later)
     assert (await book.started()) is None and len(book.files()) == 1
+    assert "Not for the file." not in (book.read(book.files()[0].name) or "")
     await redis.aclose()
 
 

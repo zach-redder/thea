@@ -28,10 +28,8 @@ Zigbee USB stick, plus bulbs or plugs that work with it (Zigbee or Matter).
 - [ ] Open **Home** in the app: every room and device should be there.
 - [ ] Try "turn off the office lights", "dim the bedroom to 30", a scene by name.
 - [ ] Lock test: it has to ask, every time.
-- [ ] Decide whether everyday things may skip the question: `home_control` asks
-  each time until `requires_confirm` is switched off for it. "Lights off" in under
-  300 ms needs that. Locks, garage doors and anything that opens the house
-  (`home_secure`) always ask.
+- Everyday things (`home_control`) happen without a question. Locks, garage doors
+  and anything that opens the house (`home_secure`) always ask.
 - [ ] Create the scenes you want ("movie mode", "goodnight") in Home Assistant.
   Scenes work by name; scripts and automations are deliberately not offered.
 - [ ] Motion sensors: with one per room she can tell which room you're in when you
@@ -103,5 +101,6 @@ One or two cameras with RTSP on the home network. None in bedrooms or bathrooms.
 - [ ] An iPhone or Android phone test of push notifications.
 - [ ] The first spoken word within 1.5 s: not measured on a full turn since the
   latest speed work.
+- [ ] Which smart-home brands you own or want. The hub choice depends on it.
 - [ ] Phase 8 without cameras: whose voice it is, speech meant for her without her
-  name, morning brief. This can start before any of the hardware above.
+  name, preferences. This can start before any of the hardware above.

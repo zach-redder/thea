@@ -14,7 +14,8 @@ const CHANNELS: Record<string, string> = {
   voice: 'Room',
 }
 
-const seconds = (ms: number) => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`
+const seconds = (ms: number) =>
+  ms < 100 ? `${ms} ms` : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`
 const stage = (turn: TurnTiming, name: string) => turn.stages.find((s) => s.name === name)?.ms
 
 function typical(turns: TurnTiming[], name: string): number | null {
@@ -84,7 +85,7 @@ export function SpeedLog() {
             )}
             , <Typical ms={typical(turns, 'done')} /> until done.
           </p>
-          <div className="overflow-x-auto rounded-xl border border-line bg-panel/60">
+          <div className="relative overflow-x-auto rounded-xl border border-line bg-panel/60">
             <table className="w-full min-w-2xl text-left text-sm tabular-nums">
               <thead className="text-xs text-muted">
                 <tr>

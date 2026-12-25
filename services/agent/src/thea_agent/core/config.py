@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from thea_agent.channels.push import VapidKeys
@@ -73,6 +73,11 @@ class Settings(BaseSettings):
 
     # Where transcripts are saved on this machine; empty: Documents/THEA/Transcripts.
     transcripts_dir: Path | None = None
+
+    @field_validator("transcripts_dir", mode="before")
+    @classmethod
+    def _empty_is_the_default(cls, value: object) -> object:
+        return value or None  # Path("") would be whatever folder the agent was started in
 
     voice_service_url: str = "http://127.0.0.1:8010"  # not localhost: Windows tries ::1 first and stalls
     home_service_url: str = "http://localhost:8030"

@@ -27,7 +27,7 @@ flowchart LR
 | Voice detector | `input/vad.py` | 32 ms frames |
 | Sentence | `buffer.py` | In memory only, with 0.4 s from before the first word. Ends after 0.6 s of quiet |
 | Her name | `input/wake_word.py` | [ADR 0015](decisions/0015-hey-thea-from-transcripts.md) |
-| Who it's for | `pipeline.py` | Name, follow-up window (8 s), passing words, "stop", "stop listening" |
+| Who it's for | `pipeline.py` | Name, follow-up window (8 s), passing words, "stop", "stop listening", [phrases, asleep and transcripts](modes-and-commands.md) |
 | To the agent | `publisher.py` | Words, never audio |
 | Her voice | `output/speakers.py` | Gapless; stops at once when interrupted; soft chimes |
 

@@ -89,19 +89,25 @@ class Transcripts:
 
     @staticmethod
     def _can_hear(config: ConfigSnapshot | None) -> bool:
-        return config is not None and config.is_listening and config.mode != mode_repo.OFF
+        return config is not None and config.is_listening and config.mode not in mode_repo.UNREMEMBERED
 
     async def started(self) -> datetime | None:
         return await self._store.started()
 
     async def start(self, now: datetime) -> None:
-        if not self._can_hear(await self._config()):
+        config = await self._config()
+        if config is not None and config.mode == mode_repo.PRIVATE:
+            raise ToolFailure("Private mode is on, so nothing is written down.")
+        if not self._can_hear(config):
             raise ToolFailure("The room microphones are off. Turn listening on first.")
         if not await self._store.start(now):
             raise ToolFailure("A transcript is already running.")
 
     async def add(self, text: str, at: datetime) -> None:
-        if await self._store.started() is not None and (words := _flat(text)):
+        """Checked for every line, so nothing said after a switch to private gets in."""
+        if await self._store.started() is None or not (words := _flat(text)):
+            return
+        if self._can_hear(await self._config()):
             await self._store.add(words, at)
 
     async def stop(self) -> Saved:

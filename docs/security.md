@@ -51,14 +51,20 @@ can act on all of them. Treat her like a password manager with arms.
   - spending or moving money
   - sending messages as you
   - deleting data
-  - any desktop-bridge action ([desktop.md](desktop.md))
+  - on your PC: commands, mouse and keyboard, screenshots, the clipboard, Claude
+    Code and any web address off the fixed list ([desktop.md](desktop.md))
+- Harmless, reversible writes happen without a question, until text other people
+  wrote is read in that turn ([ADR 0017](decisions/0017-acting-without-asking.md)).
 - Only tools whose integration is configured and enabled are offered to the
   model at all (the registry's availability check).
 
 ## Privacy in the room
 
 - Raw audio and video stay in RAM inside the voice and vision services. Only
-  transcripts and labels go to the agent. Nothing is recorded to disk.
+  transcripts and labels go to the agent. No sound or picture is written to disk.
+- **One exception for words:** a transcript you start yourself is saved as text on
+  the agent's machine. The status light shows it for as long as it runs. Private
+  mode refuses it ([modes-and-commands.md](modes-and-commands.md#transcripts)).
 - An unrecognized speaker (`speaker=None`) lets the agent apply `privacy_mode`:
   no personal details spoken aloud.
 - `do_not_disturb` and its window silence proactive speech. Direct requests

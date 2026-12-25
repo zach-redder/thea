@@ -23,6 +23,7 @@ Everything else is reference.
 | [voice-pipeline.md](voice-pipeline.md) | You're working on STT, TTS, ElevenLabs or room routing |
 | [integrations.md](integrations.md) | You're connecting an account (GitHub, Twitch, calendar, social) or the phone |
 | [stats-and-dashboard.md](stats-and-dashboard.md) | You're working on stats, habits or the dashboard screens |
+| [modes-and-commands.md](modes-and-commands.md) | You're working on modes, phrases, transcripts, or what she does without asking |
 | [desktop.md](desktop.md) | You're working on the desktop app or letting THEA use your PC |
 
 ## System reference

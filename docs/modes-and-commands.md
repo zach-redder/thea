@@ -1,7 +1,7 @@
 # Modes, phrases, transcripts and what she does unasked
 
-The design for the features Zach listed on 2026-12-24 that weren't built yet. What was left out, and why,
-is at the end.
+The features Zach listed on 2026-12-24 that weren't built yet, and how they work now. What was left out, and
+why, is at the end.
 
 ## What she does without asking
 
@@ -39,6 +39,13 @@ short-term store or a microphone that should be open doesn't work.
 - `thea.config.privacy_mode` follows the mode in the same transaction. A finished day that overlaps a private
   stretch is never turned into a memory (`memory/events.py`).
 
+## Morning brief
+
+One notification a day, at a time set under Settings: what's first on the calendar, reminders, habits, one line of
+account news. `scheduler/brief.py` puts it together in code from the Today page, so it's free and can't invent
+anything. If the PC starts late it still comes, for up to two hours. Asleep or off, it waits. It needs
+notifications turned on for a device.
+
 ## Phrases
 
 `thea.phrases`: words that stand for a request ("movie time" → "dim the living room to 20% and play my film
@@ -60,6 +67,8 @@ playlist").
   `Documents/THEA/Transcripts` on the machine the agent runs on).
 - The dashboard's status light shows it for as long as it runs. It ends by itself after 3 hours, or when the
   microphones close.
+- Private mode takes no transcripts. Switching to private ends a running one; what was said before is saved,
+  nothing after.
 - Nothing from a transcript becomes a memory. Other people's words need their agreement: tell them.
 
 ## Memory and personal records
@@ -69,11 +78,14 @@ playlist").
 - By voice: `memory_save`, `memory_search`, `memory_forget`.
 - `records_search` and `record_save` cover goals, projects, belongings, wardrobe, devices, documents, skills,
   interests and routines. Finances and health aren't in it.
+- Private mode refuses all of these except searching and forgetting. The Memory page still works: that's you, by
+  hand.
+- A corrected note that came from someone else's text still counts as theirs.
 
 ## Timings
 
 Each turn leaves its times (never its words) in Redis: understanding, first words, each tool, done, first sound.
-The Speed page shows the last 50.
+The Health page shows the last 50.
 
 ## Left out
 
@@ -85,4 +97,5 @@ The Speed page shows the last 50.
 | MQTT | Home Assistant already speaks it to the devices |
 | Snapcast, room mics, cameras, a physical status light | Need hardware ([hardware.md](hardware.md)) |
 | Speaker recognition | Next: Phase 8. It needs a recorded sample of Zach's voice |
+| Docker images built on every push | CI builds them for `main` and pull requests. Deploying them waits for the home server |
 | Self-tuning language | Phase 8, with preferences. It needs weeks of real conversations to learn from |

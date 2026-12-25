@@ -46,6 +46,7 @@ from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.loop import LLM, TurnRunner
 from thea_agent.runtime.reflexes import Reflexes
 from thea_agent.runtime.whereabouts import Whereabouts
+from thea_agent.scheduler.brief import MorningBrief
 from thea_agent.scheduler.jobs.daily_synthesis import DailySynthesis
 from thea_agent.scheduler.reminders import ReminderBook, reminder_tools
 from thea_agent.stats.collectors import CalendarLoad, GitHubActivity
@@ -87,6 +88,7 @@ class AppServices:
     awareness: AwarenessStore
     habits: HabitBook
     today: TodayView
+    brief: MorningBrief
     stats: StatsBook
     phone: PhoneStore
     writer: MemoryWriter
@@ -207,6 +209,7 @@ def assemble_services(
     tools = ToolExecutor(
         registry, session_factory, control, clock=clock, on_waiting=lambda a: notifier.nudge(a, control)
     )
+    today = TodayView(session_factory, calendar, habits, awareness, reminders)
     return AppServices(
         engine=engine,
         session_factory=session_factory,
@@ -240,7 +243,8 @@ def assemble_services(
         bank=bank,
         awareness=awareness,
         habits=habits,
-        today=TodayView(session_factory, calendar, habits, awareness, reminders),
+        today=today,
+        brief=MorningBrief(today, notifier, session_factory, redis),
         stats=stats,
         phone=phone,
         writer=writer,
