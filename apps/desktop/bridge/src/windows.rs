@@ -133,6 +133,37 @@ pub fn front_id() -> isize {
     system::front_id()
 }
 
+/// Whether her own window is in front, where a press could answer a question that is meant for Zach.
+pub fn hers_in_front() -> bool {
+    is_hers(system::front_program(), &system::front().0)
+}
+
+/// Whether a click there would land in her own window, in front or not.
+pub fn hers_at(x: i32, y: i32) -> bool {
+    let (program, title) = system::at(x, y);
+    is_hers(program, &title)
+}
+
+fn is_hers(program: String, title: &str) -> bool {
+    let own = std::env::current_exe().ok().and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()));
+    hers(&program, title, own.as_deref().unwrap_or("thea-desktop.exe"))
+}
+
+/// The app, or a browser showing the same pages: every one of them is titled THEA.
+fn hers(program: &str, title: &str, own: &str) -> bool {
+    const BROWSERS: [&str; 9] = ["chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "arc", "zen"];
+    let (program, title) = (program.to_lowercase(), title.trim().to_lowercase());
+    let name = program.strip_suffix(".exe").unwrap_or(&program);
+    if program == own.to_lowercase() || ["thea", "thea-desktop"].contains(&name) {
+        return true;
+    }
+    let rest = title.strip_prefix("thea");
+    BROWSERS.contains(&name)
+        && rest.is_some_and(|r| {
+            r.is_empty() || [" - ", " \u{2013} ", " \u{2014} ", " and "].iter().any(|s| r.starts_with(s))
+        })
+}
+
 fn place(class: &str, program: &str) -> Place {
     const CONSOLES: &[&str] = &[
         "ConsoleWindowClass",
@@ -146,7 +177,7 @@ fn place(class: &str, program: &str) -> Place {
         windsurf devenv idea64 pycharm64 webstorm64 rider64 studio64 sublime_text zed";
     const SENDS: &str = "discord discordptb discordcanary slack ms-teams teams outlook olk thunderbird whatsapp \
         whatsapp.root telegram signal messenger";
-    const PLAIN: &str = "chrome msedge firefox brave opera opera_gx vivaldi arc zen thea thea-desktop spotify notepad \
+    const PLAIN: &str = "chrome msedge firefox brave opera opera_gx vivaldi arc zen spotify notepad \
         winword excel powerpnt onenote acrobat acrord32 sumatrapdf obsidian notion calculatorapp calculator photos \
         mspaint vlc steam steamwebhelper epicgameslauncher obs64 figma blender photoshop illustrator zoom claude chatgpt \
         libreoffice soffice soffice.bin";
@@ -167,18 +198,54 @@ fn place(class: &str, program: &str) -> Place {
 }
 
 #[cfg(windows)]
+pub use job::Job;
+
+#[cfg(windows)]
+mod job {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+
+    use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject};
+
+    /// A process and everything that comes from it, however far down and whoever has already gone.
+    pub struct Job(OwnedHandle);
+
+    impl Job {
+        pub fn holding(child: &tokio::process::Child) -> Option<Self> {
+            let process = child.raw_handle()?;
+            // SAFETY: both may be null (no name, usual rights); null back means it failed.
+            let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+            if job.is_null() {
+                return None;
+            }
+            // SAFETY: a new handle nobody else owns.
+            let job = Self(unsafe { OwnedHandle::from_raw_handle(job) });
+            // SAFETY: both handles are open for the length of the call.
+            let held = unsafe { AssignProcessToJobObject(job.0.as_raw_handle(), process) } != 0;
+            held.then_some(job)
+        }
+
+        /// Ends them all. Closing it without this leaves them running.
+        pub fn end(&self) -> bool {
+            // SAFETY: the handle is ours and open.
+            unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) != 0 }
+        }
+    }
+}
+
+#[cfg(windows)]
 mod system {
     use windows_sys::core::BOOL;
-    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
     use windows_sys::Win32::System::SystemInformation::GetTickCount;
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextW,
+        EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextW,
         GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow, ShowWindow,
-        GWL_EXSTYLE, GW_OWNER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WM_CLOSE, WS_EX_TOOLWINDOW,
+        WindowFromPoint, GA_ROOT, GWL_EXSTYLE, GW_OWNER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WM_CLOSE,
+        WS_EX_TOOLWINDOW,
     };
 
     use super::Open;
@@ -219,12 +286,24 @@ mod system {
 
     /// The file name of the program in front, or nothing if Windows won't say.
     pub fn front_program() -> String {
+        // SAFETY: takes nothing and may return null, which program_of allows.
+        program_of(unsafe { GetForegroundWindow() })
+    }
+
+    /// (program, title) of the whole window at a place on the screen.
+    pub fn at(x: i32, y: i32) -> (String, String) {
+        // SAFETY: these only read, and null is allowed. The page inside a window is another program's: the root isn't.
+        let window = unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) };
+        (program_of(window), title(window))
+    }
+
+    fn program_of(window: HWND) -> String {
         let mut path = [0u16; 1024];
         let mut length = path.len() as u32;
         // SAFETY: the handle is checked and closed, and the buffer's real length is passed.
         let found = unsafe {
             let mut id = 0;
-            GetWindowThreadProcessId(GetForegroundWindow(), &mut id);
+            GetWindowThreadProcessId(window, &mut id);
             let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
             if process.is_null() {
                 return String::new();
@@ -308,6 +387,9 @@ mod system {
     pub fn front_id() -> isize {
         0
     }
+    pub fn at(_: i32, _: i32) -> (String, String) {
+        Default::default()
+    }
     pub fn idle_ms() -> u32 {
         0
     }
@@ -386,6 +468,30 @@ mod tests {
             ("UnityWndClass", "SomeGame.exe", Place::Starts), // not known
         ] {
             assert_eq!(place(class, program), expected, "{class} {program}");
+        }
+    }
+
+    #[test]
+    fn her_own_window_is_known_in_the_app_and_in_a_browser() {
+        for (program, title) in [
+            ("thea-desktop.exe", "THEA"),
+            ("THEA.exe", "THEA is asking"),
+            ("bridge-test.exe", ""), // whatever this program is called
+            ("chrome.exe", "THEA - Google Chrome"),
+            ("msedge.exe", "THEA and 3 more pages - Personal - Microsoft Edge"),
+            ("firefox.exe", "THEA \u{2014} Mozilla Firefox"),
+            ("chrome.exe", "THEA"), // installed from the browser
+        ] {
+            assert!(hers(program, title, "bridge-test.exe"), "{program} {title}");
+        }
+        for (program, title) in [
+            ("Code.exe", "thea - Visual Studio Code"), // the project is called that too
+            ("explorer.exe", "thea - File Explorer"),
+            ("chrome.exe", "Theatre tickets - Google Chrome"),
+            ("chrome.exe", "Inbox - Google Chrome"),
+            ("", ""),
+        ] {
+            assert!(!hers(program, title, "bridge-test.exe"), "{program} {title}");
         }
     }
 }

@@ -68,8 +68,14 @@ def make_client(
 class NoStop:
     stopped = False
 
+    def __init__(self) -> None:
+        self.pending: list[Any] = []
+
     async def stopped_since(self, moment: datetime) -> bool:
         return self.stopped
+
+    async def pending_approvals(self) -> list[Any]:
+        return self.pending
 
 
 class FakeApp:
@@ -254,6 +260,33 @@ async def test_stop_takes_the_question_away() -> None:
     control.stopped = True
     assert (await waiting) == "stopped"
     assert app.got[-1].kind == "desktop_cancel" and app.got[-1].request_id == app.got[0].id
+
+
+async def test_no_mouse_or_keyboard_while_a_question_waits_for_zach() -> None:
+    """The card is on the same screen: her own click could answer it."""
+    control = NoStop()
+    link = DesktopLink(control, poll_s=0.01)
+    app = FakeApp(link, says("done"))
+    app.attach()
+    control.pending = ["a question"]
+    with pytest.raises(ToolFailure, match="waiting for Zach"):
+        await link.ask(DesktopAction.INPUT, {"steps": []}, since=datetime.now(UTC), limit_s=5)
+    assert app.got == []
+    done = await link.ask(DesktopAction.SCREENSHOT, {}, since=datetime.now(UTC), limit_s=5)
+    assert isinstance(done, DesktopResult), "looking is fine"
+
+
+async def test_a_new_question_stops_the_mouse_and_keyboard() -> None:
+    control = NoStop()
+    link = DesktopLink(control, poll_s=0.01)
+    app = FakeApp(link, lambda r: None)
+    app.attach()
+    waiting = asyncio.create_task(link.ask(DesktopAction.INPUT, {"steps": []}, since=datetime.now(UTC), limit_s=1))
+    await asyncio.sleep(0.03)
+    control.pending = ["a question"]
+    with pytest.raises(ToolFailure, match="waiting for Zach"):
+        await waiting
+    assert app.got[-1].kind == "desktop_cancel"
 
 
 async def test_no_answer_in_time_is_a_no(link: DesktopLink) -> None:

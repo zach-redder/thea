@@ -214,6 +214,24 @@ pub fn hands_busy() -> bool {
 const ASKS_HERE: &str =
     "Another window is in front now, and there this needs a yes. Ask for just the steps that are left: Zach is asked.";
 
+const HER_OWN: &str = "That's my own window, and only Zach clicks or types there. Use my own tools for it instead, \
+     or bring the program you need to the front.";
+
+/// Whether a step could press a button in her own window, where the questions for Zach are. No yes covers that.
+/// `front`: hers is the window in front. `under`: hers is the one at the place clicked.
+fn answers_herself(step: &Step, front: bool, under: bool) -> bool {
+    match step {
+        Step::Click { .. } | Step::DoubleClick { .. } | Step::RightClick { .. } => under,
+        Step::Type { .. } => front,
+        // The Windows key and Alt+Tab only lead out of it.
+        Step::Press { keys } => {
+            let keys = keys.to_lowercase().replace(' ', "");
+            front && keys != "alt+tab" && !keys.split('+').any(|k| k == "win")
+        }
+        Step::Move { .. } | Step::Scroll { .. } => false,
+    }
+}
+
 /// `stop` is looked at before every step and every few letters. `asked`: Zach said yes to exactly this.
 pub fn input(steps: &[Step], stop: &AtomicBool, asked: bool, caution: Caution) -> Result<(), String> {
     let _hands = HANDS.lock().unwrap_or_else(|e| e.into_inner());
@@ -225,6 +243,16 @@ pub fn input(steps: &[Step], stop: &AtomicBool, asked: bool, caution: Caution) -
     }
     let mut judged = None; // the window its words were judged for: a click can bring up another
     each_step(steps, view, stop, |at, step| {
+        let under = match step {
+            Step::Click { x, y } | Step::DoubleClick { x, y } | Step::RightClick { x, y } => {
+                let (x, y) = view.place(*x, *y)?;
+                windows::hers_at(x, y)
+            }
+            _ => false,
+        };
+        if answers_herself(step, windows::hers_in_front(), under) {
+            return Err(HER_OWN.into());
+        }
         if !asked && matches!(step, Step::Type { .. } | Step::Press { .. }) && judged != Some(windows::front_id()) {
             let rest = Plan::Input(steps[at..].to_vec());
             if rest.asks_there(&unsent(), caution, windows::place_in_front()) {
@@ -318,17 +346,35 @@ fn perform(hands: &mut Enigo, step: &Step, view: View) -> Result<(), String> {
 }
 
 /// Ends a process and everything it started when dropped: on a stop, a time limit, or the app closing.
-struct Tree(Option<u32>);
+struct Tree {
+    pid: Option<u32>,
+    #[cfg(windows)]
+    job: Option<crate::windows::Job>,
+}
+
+impl Tree {
+    fn of(child: &Child) -> Self {
+        Self {
+            pid: child.id(),
+            #[cfg(windows)]
+            job: crate::windows::Job::holding(child),
+        }
+    }
+}
 
 impl Drop for Tree {
     fn drop(&mut self) {
-        if let Some(pid) = self.0 {
-            let mut kill = std::process::Command::new("taskkill");
-            kill.args(["/T", "/F", "/PID", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null());
-            #[cfg(windows)]
-            std::os::windows::process::CommandExt::creation_flags(&mut kill, NO_WINDOW);
-            let _ = kill.status();
+        let Some(pid) = self.pid else { return };
+        // Windows keeps the list itself, so nothing gets away between looking and ending.
+        #[cfg(windows)]
+        if self.job.as_ref().is_some_and(crate::windows::Job::end) {
+            return;
         }
+        let mut kill = std::process::Command::new("taskkill");
+        kill.args(["/T", "/F", "/PID", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null());
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut kill, NO_WINDOW);
+        let _ = kill.status();
     }
 }
 
@@ -352,7 +398,7 @@ fn powershell(script: &str) -> Command {
 }
 
 async fn finish(mut child: Child, limit: Duration) -> Result<(bool, String, String), String> {
-    let mut tree = Tree(child.id());
+    let mut tree = Tree::of(&child);
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let (mut stdout, mut stderr) = (child.stdout.take().ok_or("no output")?, child.stderr.take().ok_or("no output")?);
     let all = async {
@@ -361,7 +407,7 @@ async fn finish(mut child: Child, limit: Duration) -> Result<(bool, String, Stri
     };
     let status = tokio::time::timeout(limit, all).await.map_err(|_| "It took too long, so it was stopped.")?;
     let status = status.map_err(said("It didn't run"))?;
-    tree.0 = None;
+    tree.pid = None;
     Ok((status.success(), String::from_utf8_lossy(&out).into_owned(), String::from_utf8_lossy(&err).into_owned()))
 }
 
@@ -705,5 +751,39 @@ mod tests {
         assert!(stopped.is_err());
         tokio::time::sleep(Duration::from_secs(4)).await;
         assert!(!mark.exists());
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn stopping_reaches_what_was_started_by_something_already_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (began, late) = (dir.path().join("began.txt"), dir.path().join("late.txt"));
+        let inner =
+            format!("/c echo x> {} & ping -n 7 127.0.0.1 >nul & echo late> {}", began.display(), late.display());
+        let script = format!(
+            "powershell -NoProfile -Command {{ Start-Process cmd -WindowStyle Hidden -ArgumentList '{inner}' }}; \
+             Start-Sleep 20"
+        );
+        let stopped = tokio::time::timeout(Duration::from_secs(4), command(&script, None)).await;
+        assert!(stopped.is_err());
+        assert!(began.exists(), "it was running when it was stopped");
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        assert!(!late.exists());
+    }
+
+    #[test]
+    fn she_never_clicks_or_types_in_her_own_window() {
+        let click = Step::Click { x: 5, y: 5 };
+        for step in [&click, &Step::DoubleClick { x: 5, y: 5 }, &Step::RightClick { x: 5, y: 5 }] {
+            assert!(answers_herself(step, false, true), "{step:?}");
+            assert!(!answers_herself(step, true, false), "what is clicked counts, not what is in front: {step:?}");
+        }
+        for step in [typed("yes"), press("enter"), press("space"), press("tab"), press("ctrl+v")] {
+            assert!(answers_herself(&step, true, false), "{step:?}");
+            assert!(!answers_herself(&step, false, true), "{step:?}");
+        }
+        for step in [press("win"), press("win+e"), press("alt+tab"), Step::Move { x: 5, y: 5 }] {
+            assert!(!answers_herself(&step, true, true), "that only gets out of it: {step:?}");
+        }
     }
 }
