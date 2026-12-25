@@ -180,7 +180,7 @@ fn place(class: &str, program: &str) -> Place {
         windsurf devenv idea64 pycharm64 webstorm64 rider64 studio64 sublime_text zed";
     const SENDS: &str = "discord discordptb discordcanary slack ms-teams teams outlook olk thunderbird whatsapp \
         whatsapp.root telegram signal messenger";
-    const PLAIN: &str = "chrome msedge firefox brave opera opera_gx vivaldi arc zen spotify notepad \
+    const PLAIN: &str = "chrome msedge firefox brave opera opera_gx vivaldi arc zen comet spotify notepad \
         winword excel powerpnt onenote acrobat acrord32 sumatrapdf obsidian notion calculatorapp calculator photos \
         mspaint vlc steam steamwebhelper epicgameslauncher obs64 figma blender photoshop illustrator zoom claude chatgpt \
         libreoffice soffice soffice.bin";

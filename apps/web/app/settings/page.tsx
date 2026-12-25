@@ -3,6 +3,7 @@ import { BriefCard } from '@/components/brief-card'
 import { ConnectedAccounts } from '@/components/connected-accounts'
 import { ListeningToggle } from '@/components/listening-toggle'
 import { PairingCard } from '@/components/pairing-card'
+import { PermissionToggle } from '@/components/permission-toggle'
 import { PhraseList } from '@/components/phrase-list'
 import { PreferenceList } from '@/components/preference-list'
 import { PushToggle } from '@/components/push-toggle'
@@ -27,6 +28,7 @@ export default function SettingsPage() {
           <PairingCard />
           <ListeningToggle />
           <VoiceCard />
+          <PermissionToggle />
           <RemarksToggle />
           <PreferenceList />
           <PushToggle />

@@ -6,6 +6,25 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.3.0 (2026-12-25)
+
+### New
+
+- **Say yes or no.** When she asks for permission she says the question out loud, and "yes", "go ahead" or "no" answers
+  it, in the room, in the app, typed, or with the Action button. "No, do this instead" works too. Someone else's yes doesn't count, and
+  locks need a voice she knows.
+- **She opens your games.** Steam and everything installed in it, by name, along with programs that aren't in the Start menu.
+- **"Relaxed about permission" in Settings.** On: she just does what you ask, whatever she read before. Off: she's more
+  careful after reading mail, messages or web pages.
+- F11 makes the desktop app truly full screen.
+
+### Changed
+
+- She asks far less. Sleep mode, the Recycle Bin, ordinary commands and typing no longer ask. What still does: sending
+  to people, spending, installing, locks, deleting for good, and commands that reach the web once she has read something
+  ([ADR 0025](docs/decisions/0025-relaxed-and-a-spoken-yes.md)).
+- Scrollbars match the rest of her: thin, blue and glowing.
+
 ## 0.2.1 (2026-12-25)
 
 ### Fixed

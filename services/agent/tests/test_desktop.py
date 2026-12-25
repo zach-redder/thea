@@ -221,6 +221,17 @@ async def test_names_that_turn_out_to_come_from_downloads_count_as_outside(
     assert app.got[-1].caution == after
 
 
+async def test_relaxed_the_app_is_never_told_to_ask_about_everything(link: DesktopLink) -> None:
+    app = FakeApp(link, says("done"))
+    app.attach()
+    ctx = context()
+    ctx.relaxed = True
+    await tool(link, "desktop_open").handler({"kind": "app", "target": "Steam"}, ctx)
+    ctx.read_outside.add("email_read")
+    await tool(link, "desktop_open").handler({"kind": "app", "target": "Steam"}, ctx)
+    assert [r.caution for r in app.got] == ["none", "screen"]
+
+
 async def test_a_refused_look_leaves_her_as_free_as_before(link: DesktopLink) -> None:
     FakeApp(link, says("denied")).attach()
     ctx = context()

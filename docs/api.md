@@ -111,6 +111,7 @@ See [modes-and-commands.md](modes-and-commands.md).
 | POST | `/api/v1/mode` | `{mode}` | Switch → the same |
 | GET, POST | `/api/v1/brief` | `{at}` | When the morning brief arrives, `"07:30"` on his clock, or null for none |
 | GET, POST | `/api/v1/remarks` | `{on}` | Whether she speaks up by herself: remarks, nudges and the hello at sign-in |
+| GET, POST | `/api/v1/permissions` | `{relaxed}` | How much she asks ([ADR 0025](decisions/0025-relaxed-and-a-spoken-yes.md)); the `desktop_control` row's `requires_confirm`, turned around |
 | GET | `/api/v1/preferences` | n/a | How she should be: `{items: [{id, text}]}`, in the order asked |
 | POST | `/api/v1/preferences` | `{text}` | Add one, at most 200 characters; 422 says what's wrong |
 | POST | `/api/v1/preferences/delete` | `?id=` | Drop one |
@@ -131,6 +132,7 @@ See [modes-and-commands.md](modes-and-commands.md).
 | Method | Path | Body | Purpose |
 |---|---|---|---|
 | POST | `/api/v1/approvals/resolve` | `{approval_id, approved}` | Approve or deny a pending tool call that needs confirmation |
+| POST | `/api/v1/approvals/answer` | `{text}` | Words said or typed while something waits → `{answer, say}`; `answer` is null when they weren't a yes or no |
 
 Pending approvals are pushed over the WebSocket, and appear as a push
 notification on the phone once that's built.

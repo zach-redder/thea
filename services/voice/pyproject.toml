@@ -1,6 +1,6 @@
 [project]
 name = "thea-voice"
-version = "0.2.1"
+version = "0.3.0"
 description = "THEA's voice I/O: wake word, VAD, speech-to-text, speaker detection, text-to-speech and room routing."
 requires-python = ">=3.12"
 dependencies = [

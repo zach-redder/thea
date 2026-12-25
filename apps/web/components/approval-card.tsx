@@ -68,7 +68,7 @@ export function ApprovalCard({ approval, busy, onDecide }: Props) {
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-semibold leading-snug text-text">{approval.summary}</p>
           <p className="mt-0.5 text-xs text-muted">
-            {expired ? 'Timed out, so it won’t happen.' : `Waiting for your go-ahead · ${left}s`}
+            {expired ? 'Timed out, so it won’t happen.' : `Say yes or no, or tap · ${left}s`}
           </p>
           {fields.length > 0 && (
             <dl className="mt-3 grid max-h-72 grid-cols-[auto_1fr] gap-x-3 gap-y-1 overflow-y-auto text-sm">

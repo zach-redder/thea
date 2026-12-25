@@ -73,6 +73,8 @@ function step(now: Elsewhere, event: LiveEvent): Elsewhere {
       return {
         ...now,
         activity: event.status === 'running' ? (event.label ?? 'Working on it') : null,
+        // Finished or refused: whatever it asked has been answered, maybe out loud.
+        approvals: event.status === 'running' ? now.approvals : [],
       }
     case 'approval':
       return {

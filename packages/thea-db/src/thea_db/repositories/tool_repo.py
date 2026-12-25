@@ -66,6 +66,10 @@ def tool_groups(session: Session) -> dict[str, ToolGroup]:
     return groups
 
 
+def set_requires_confirm(session: Session, name: str, on: bool) -> None:
+    session.execute(update(_tools).where(_tools.c.name == name).values(requires_confirm=on))
+
+
 def log_call(
     session: Session,
     *,

@@ -1,6 +1,6 @@
 [project]
 name = "thea-home"
-version = "0.2.1"
+version = "0.3.0"
 description = "THEA's smart-home actuation: Home Assistant and MQTT device control. Executes commands from the agent; makes no decisions."
 requires-python = ">=3.12"
 dependencies = [

@@ -23,7 +23,15 @@ from jsonschema import Draft202012Validator
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.llm.claude_client import ToolUse
-from thea_agent.tools.registry import ToolContext, ToolDeclined, ToolFailure, ToolOutput, ToolRegistry, ToolSpec
+from thea_agent.tools.registry import (
+    ToolContext,
+    ToolDeclined,
+    ToolFailure,
+    ToolOutput,
+    ToolRegistry,
+    ToolSpec,
+    is_relaxed,
+)
 from thea_db.control_store import ControlStore, Decision, PendingApproval
 from thea_db.db import transaction
 from thea_db.repositories import tool_repo
@@ -161,7 +169,8 @@ class ToolExecutor:
         call_row = await asyncio.to_thread(self._log, ctx.session_id, group.id, spec.name, call.input)
 
         approved_by = "policy"
-        if spec.requires_confirm(group, read_outside=bool(ctx.read_outside)):
+        ctx.relaxed = is_relaxed(groups)
+        if spec.requires_confirm(group, read_outside=bool(ctx.read_outside) and not ctx.relaxed):
             approval = PendingApproval(
                 id=uuid.uuid4().hex,
                 session_id=ctx.session_id,

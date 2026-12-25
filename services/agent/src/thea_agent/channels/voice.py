@@ -5,6 +5,7 @@ Clients only ever talk to the agent, so recordings and audio pass through here (
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 
 import httpx
@@ -133,12 +134,16 @@ class RoomVoice:
     def __init__(self, client: VoiceClient, room: str, reply_id: str) -> None:
         self._client = client
         self._room = room
-        self._reply_id = reply_id
+        self.reply_id = reply_id
         self.interrupted = False
+
+    def carry_on(self) -> None:
+        """He answered a question of hers. That silenced this reply, so the rest of it goes on as a new one."""
+        self.reply_id = uuid.uuid4().hex
 
     async def synthesize(self, text: str, voice: str, previous_text: str | None) -> AsyncIterator[bytes]:
         command = SpeakCommand(
-            text=text, rooms=[self._room], voice=voice, reply_id=self._reply_id, previous_text=previous_text
+            text=text, rooms=[self._room], voice=voice, reply_id=self.reply_id, previous_text=previous_text
         )
         try:
             await self._client.speak(command)

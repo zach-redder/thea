@@ -386,6 +386,31 @@ async def test_words_that_may_be_her_own_voice_make_a_wary_write_ask(
     assert asked and not write.calls
 
 
+async def test_relaxed_she_does_what_he_asked_whatever_she_read(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    """The switch in Settings (ADR 0025). Sending something still asks."""
+    db_session.execute(update(Tools).values(requires_confirm=False))
+    db_session.execute(insert(Tools).values(name="desktop_control", enabled=True, requires_confirm=False))
+    note, send = Recorder(), Recorder()
+    registry = ToolRegistry(
+        [
+            ToolSpec("look_up", "reading", "Read.", SCHEMA, Recorder("Some page."), outside=True),
+            ToolSpec("make_page", "writing", "Write.", SCHEMA, note, writes=True, act_then_tell=True, wary=True),
+            ToolSpec("send_it", "writing", "Send.", SCHEMA, send, writes=True),
+        ]
+    )
+    calls = [("make_page", {"text": "x"})], [("send_it", {"text": "x"})]
+    llm = ScriptedLLM([("look_up", {"q": "x"})], *calls, "Done.")
+    r, control = make_runner(db_session_factory, redis_async, llm, registry, approval_timeout_s=5)
+    asked = []
+    async for event in r.run("Read it and make a page.", channel=ChannelKind.WEB):
+        if isinstance(event, ApprovalRequested):
+            asked.append(event.approval.tool)
+            await control.decide(event.approval.id, "denied")
+    assert asked == ["send_it"] and len(note.calls) == 1 and not send.calls
+
+
 def test_calendar_tools_are_offered_only_while_the_account_is_signed_in() -> None:
     registry = build_registry()
     signed_out = tool_repo.ToolGroup(1, "calendar_manage", True, True, "google_calendar", connected=False)

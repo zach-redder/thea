@@ -88,6 +88,7 @@ class ConversationStore {
   private gate = new VoiceGate()
   /** The microphone is open while she talks, waiting for someone to cut in. */
   private over = false
+  private answering = false // the button is held to say yes or no
   /** The conversation in the house, and which of its lines are already here. */
   private elsewhere = ELSEWHERE
   private shown: { question: number; reply: number | null } | null = null
@@ -212,6 +213,7 @@ class ConversationStore {
       hearing: now.hearing,
       activity: now.activity,
       ...(event.type === 'approval' ||
+      event.type === 'tool' ||
       event.type === 'heard' ||
       now.turn?.over !== before.turn?.over
         ? { approvals: now.approvals }
@@ -261,12 +263,27 @@ class ConversationStore {
   // --- typed
 
   sendTyped(message: string): void {
+    if (this.state.approvals.length > 0) return void this.answer(message)
     if (this.state.busy) return
     this.hush()
     const speak = readAloud.on()
     if (speak) audioContext()
     if (this.state.mode === 'free') this.stopListening()
     void this.send(message, 'web', speak)
+  }
+
+  /** Something is waiting for a yes or no, and these words may be it. */
+  private async answer(said: string): Promise<void> {
+    const got = await theaApi.answerApproval(said).catch(() => null)
+    if (!got?.answer || got.say)
+      return this.set({ notice: got?.say ?? 'I’m waiting for a yes or no first.' })
+    play(got.answer === 'yes' ? 'confirm' : 'dismiss')
+    this.set({ approvals: [], notice: null })
+    if (got.answer !== 'no, but') return
+    // "No, do this instead": the rest is the next request, once she has dropped this one.
+    for (let waited = 0; this.state.busy && waited < 15_000; waited += POLL_MS)
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS))
+    this.sendTyped(said)
   }
 
   private addLine(from: Line['from'], text: string): number {
@@ -317,6 +334,7 @@ class ConversationStore {
           case 'tool':
             this.set({
               activity: ev.status === 'running' ? (ev.label ?? 'Working on it') : null,
+              ...(ev.status === 'running' ? {} : { approvals: [] }),
             })
             break
           case 'approval':
@@ -327,6 +345,7 @@ class ConversationStore {
               ],
             })
             play('attention')
+            if (this.state.mode === 'free' && !this.over) this.listenOver()
             break
           case 'done':
             // The final text is the record; the pieces may carry extra whitespace.
@@ -376,6 +395,7 @@ class ConversationStore {
 
   /** Button down. */
   async holdStart(): Promise<void> {
+    if (this.state.approvals.length > 0) return this.holdAnswer()
     if (this.state.busy) return this.state.orb === 'speaking' ? this.interrupt() : undefined
     if (this.state.mode !== 'off') return
     if (this.state.desktop && !this.turn) return this.tap()
@@ -390,9 +410,33 @@ class ConversationStore {
     play('listen')
   }
 
+  /** Button down while she waits for a yes or no. */
+  private async holdAnswer(): Promise<void> {
+    if (this.state.mode !== 'off') return
+    if (this.state.desktop) return void theaApi.wakeRoom().catch(() => {})
+    const run = ++this.voiceRun
+    this.answering = true
+    this.set({ mode: 'hold', notice: null })
+    if (!(await this.openMic(run))) return
+    this.mic.record()
+    this.set({ hearing: true })
+    play('listen')
+  }
+
+  private async answerHeld(): Promise<void> {
+    this.answering = false
+    this.voiceRun++ // let go while the microphone was still opening: it closes again
+    this.set({ mode: 'off', hearing: false })
+    const recording = await this.mic.finish()
+    this.mic.close()
+    const text = recording.size > 0 && (await this.transcribe(recording))
+    if (text) await this.answer(text)
+  }
+
   /** Button up. A quick tap means "let's talk" and switches to hands-free. */
   async holdEnd(): Promise<void> {
     if (this.state.mode !== 'hold') return
+    if (this.answering) return this.answerHeld()
     if (performance.now() - this.holdStarted < SHORTEST_HOLD_MS) {
       this.set({ mode: 'free', hearing: false })
       if (this.state.orb === 'listening') this.listen()
@@ -547,6 +591,7 @@ class ConversationStore {
       if (event === 'end') {
         if (!this.over) return void this.heard()
         next = Infinity
+        if (this.state.approvals.length > 0) return void this.answerOver()
         // Too short to have been looked at yet, like "stop".
         void this.isForHer().then((yes) => {
           if (!this.over || !this.poll) return
@@ -556,7 +601,7 @@ class ConversationStore {
         })
         return
       }
-      if (!this.over || peeking || now < next) return
+      if (!this.over || peeking || now < next || this.state.approvals.length > 0) return
       peeking = true
       next = now + PEEK_MS
       void this.isForHer().then((yes) => {
@@ -564,6 +609,16 @@ class ConversationStore {
         if (yes && this.over && this.poll) this.takeTurn()
       })
     }, POLL_MS)
+  }
+
+  /** Hands-free, and what was just said should be a yes or no. */
+  private async answerOver(): Promise<void> {
+    this.stopListening()
+    const run = this.voiceRun
+    const text = await this.transcribe(await this.mic.finish())
+    if (run !== this.voiceRun || this.state.mode !== 'free') return
+    if (text && this.state.approvals.length > 0) await this.answer(text)
+    if (this.state.busy && this.state.mode === 'free') this.listenOver()
   }
 
   private async isForHer(): Promise<boolean> {

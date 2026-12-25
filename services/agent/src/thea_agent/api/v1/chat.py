@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
+from thea_agent.api.v1.room_turns import with_approvals_said
 from thea_agent.api.v1.schemas import ChatRequest, ChatResponse
 from thea_agent.api.v1.spoken import speak_along
 from thea_agent.api.v1.timed import timed
@@ -29,7 +30,7 @@ async def chat_stream(request: ChatRequest, services: Services) -> StreamingResp
     """
     turn = stream_turn(services.runner, request)
     if request.speak:
-        turn = speak_along(turn, services.voice, await asyncio.to_thread(chosen_voice, services))
+        turn = speak_along(with_approvals_said(turn), services.voice, await asyncio.to_thread(chosen_voice, services))
     turn = timed(turn, services.timings, request.channel)
 
     async def events() -> AsyncIterator[str]:

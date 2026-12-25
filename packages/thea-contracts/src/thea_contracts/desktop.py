@@ -2,7 +2,7 @@
 
 The app dials out, so the PC accepts no connections. The agent asks; the app checks each request. What's easy
 to take back it does by itself; anything else it shows Zach word for word, in its own window, and does only
-on a yes (ADR 0020). apps/desktop/bridge/src/protocol.rs mirrors this.
+on a yes, clicked there or said to her (ADR 0025). apps/desktop/bridge/src/protocol.rs mirrors this.
 """
 
 from enum import StrEnum
@@ -46,7 +46,7 @@ class DesktopHello(Message):
 
 
 class DesktopRequest(Message):
-    """Agent -> app. The app decides whether to ask Zach first (ADR 0020)."""
+    """Agent -> app. The app decides whether to ask Zach first (ADR 0025)."""
 
     kind: Literal["desktop_request"] = "desktop_request"
     action: DesktopAction
@@ -61,12 +61,28 @@ class DesktopCancel(Message):
     request_id: UUID
 
 
+class DesktopAnswer(Message):
+    """Agent -> app: what Zach said to the question on screen, instead of clicking."""
+
+    kind: Literal["desktop_answer"] = "desktop_answer"
+    request_id: UUID
+    yes: bool
+
+
 class DesktopNote(Message):
     """Agent -> app: show a native notification."""
 
     kind: Literal["desktop_note"] = "desktop_note"
     title: str
     body: str
+
+
+class DesktopAsking(Message):
+    """App -> agent: this request is on screen as a question now."""
+
+    kind: Literal["desktop_asking"] = "desktop_asking"
+    request_id: UUID
+    title: str = Field(max_length=200)  # "Run this command?"
 
 
 class DesktopResult(Message):
@@ -100,5 +116,7 @@ class DesktopFocus(Message):
     title: str = Field(default="", max_length=300)
 
 
-FromDesktop = Annotated[DesktopHello | DesktopResult | DesktopReport | DesktopFocus, Field(discriminator="kind")]
-ToDesktop = DesktopRequest | DesktopCancel | DesktopNote
+FromDesktop = Annotated[
+    DesktopHello | DesktopAsking | DesktopResult | DesktopReport | DesktopFocus, Field(discriminator="kind")
+]
+ToDesktop = DesktopRequest | DesktopCancel | DesktopAnswer | DesktopNote

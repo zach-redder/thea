@@ -423,6 +423,11 @@ export const theaApi = {
   remarks: () => request<{ on: boolean }>('GET', '/api/v1/remarks'),
   setRemarks: (on: boolean) => request<{ on: boolean }>('POST', '/api/v1/remarks', { on }),
 
+  /** Relaxed: she only asks about what can't be undone or reaches other people. */
+  permissions: () => request<{ relaxed: boolean }>('GET', '/api/v1/permissions'),
+  setPermissions: (relaxed: boolean) =>
+    request<{ relaxed: boolean }>('POST', '/api/v1/permissions', { relaxed }),
+
   records: () => request<{ groups: RecordGroup[] }>('POST', '/api/v1/records/list', {}),
   /** Adds one, or changes the given fields of an existing one. */
   saveRecord: (body: { kind: string; id?: number; fields: Record<string, unknown> }) =>
@@ -554,6 +559,11 @@ export const theaApi = {
     request<{ approvalId: string; decision: string }>('POST', '/api/v1/approvals/resolve', {
       approvalId,
       approved,
+    }),
+  /** Words typed or said while something waits. No answer: they weren't a yes or no. */
+  answerApproval: (text: string) =>
+    request<{ answer: string | null; say: string | null }>('POST', '/api/v1/approvals/answer', {
+      text,
     }),
   /** Emergency stop: ends whatever she's doing at the next step and declines anything waiting. */
   stop: () => request<{ stopped: boolean; approvalsCancelled: number }>('POST', '/api/v1/stop'),

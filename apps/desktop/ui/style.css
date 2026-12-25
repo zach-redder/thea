@@ -32,3 +32,10 @@ input {
   color: var(--text); font: inherit; font-weight: 400;
 }
 [role='alert'] { color: var(--alert); min-height: 1.5rem; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent; border-radius: 99px;
+  background: linear-gradient(180deg, #4fb3ff40, #4fb3ffbf 50%, #4fb3ff40) padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--arc) padding-box; }

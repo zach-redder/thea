@@ -431,38 +431,92 @@ pub async fn command(script: &str, folder: Option<&Path>) -> Result<String, Stri
     Ok(if ok { both } else { format!("It ended with an error.\n{both}") })
 }
 
-/// The Start menu entry for a name, as (name, id). An exact name wins; otherwise it has to be the only match.
+/// Everything that can be started by name, as "name<tab>what opens it": the Start menu, Steam's games, the shortcuts
+/// on the desktop, and programs that only registered where they are.
+const APPS: &str = r#"
+Get-StartApps | ForEach-Object { "$($_.Name)`t$($_.AppID)" }
+$steam = (Get-ItemProperty HKCU:\Software\Valve\Steam -ErrorAction SilentlyContinue).SteamPath
+if ($steam) {
+  "Steam`tsteam://open/main"
+  $folders = Get-Content "$steam\steamapps\libraryfolders.vdf" -Encoding UTF8 -ErrorAction SilentlyContinue
+  foreach ($line in $folders) {
+    if ($line -notmatch '"path"\s+"(.+)"') { continue }
+    $games = Get-ChildItem "$($Matches[1].Replace('\\', '\'))\steamapps\appmanifest_*.acf" -ErrorAction SilentlyContinue
+    foreach ($game in $games) {
+      $about = Get-Content $game.FullName -Raw -Encoding UTF8
+      if ($about -match '"name"\s+"(.+)"') { "$($Matches[1])`tsteam://rungameid/$($game.BaseName -replace '\D')" }
+    }
+  }
+}
+foreach ($desktop in [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory')) {
+  Get-ChildItem "$desktop\*" -Include *.lnk, *.url -ErrorAction SilentlyContinue |
+    ForEach-Object { "$($_.BaseName)`t$($_.FullName)" }
+}
+foreach ($hive in 'HKCU', 'HKLM') {
+  $keys = Get-ChildItem "${hive}:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths" -ErrorAction SilentlyContinue
+  foreach ($key in $keys) {
+    $at = "$($key.GetValue(''))".Trim('"')
+    if ($at -like '*.exe' -and (Test-Path -LiteralPath $at)) { "$($key.PSChildName -replace '\.exe$')`t$at" }
+  }
+}
+"#;
+
+/// The app or game with a name, as (name, what opens it). An exact name wins; otherwise it has to be the only match.
 pub async fn find_app(name: &str) -> Result<(String, String), String> {
-    let list = "Get-StartApps | ForEach-Object { \"$($_.Name)`t$($_.AppID)\" }";
-    let child = powershell(list).spawn().map_err(said("Couldn't read the Start menu"))?;
+    let child = powershell(APPS).spawn().map_err(said("Couldn't read the list of apps"))?;
     let (_, out, _) = finish(child, Duration::from_secs(15)).await?;
     pick_app(name, &out)
 }
 
+/// The words of a name without capitals and punctuation: nobody says the colon in a title.
+fn spoken(name: &str) -> Vec<String> {
+    name.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect()
+}
+
+struct Entry<'a> {
+    name: &'a str,
+    opens: &'a str,
+    words: Vec<String>,
+}
+
 fn pick_app(name: &str, list: &str) -> Result<(String, String), String> {
-    let wanted = name.to_lowercase();
-    let apps: Vec<(&str, &str)> = list.lines().filter_map(|l| l.trim_end().split_once('\t')).collect();
-    let owned = |(n, id): &(&str, &str)| (n.to_string(), id.to_string());
-    if let Some(app) = apps.iter().find(|(n, _)| n.to_lowercase() == wanted) {
+    let wanted = spoken(name);
+    if wanted.is_empty() {
+        return Err("The request has no name to look for.".into());
+    }
+    let mut apps: Vec<Entry> = list
+        .lines()
+        .filter_map(|l| l.trim_end().split_once('\t'))
+        .map(|(name, opens)| Entry { name, opens, words: spoken(name) })
+        .collect();
+    apps.sort_by_key(|e| e.opens.starts_with("http")); // some programs leave a link to their site under the same name
+    let owned = |e: &Entry| (e.name.to_string(), e.opens.to_string());
+    if let Some(app) = apps.iter().find(|e| e.words == wanted) {
         return Ok(owned(app));
     }
-    let near: Vec<_> = apps
+    let all = wanted.join(" ");
+    let mut seen = std::collections::HashSet::new();
+    let near: Vec<&Entry> = apps
         .iter()
-        .filter(|(n, _)| n.to_lowercase().contains(&wanted) && !n.to_lowercase().contains("uninstall"))
+        .filter(|e| e.words.join(" ").contains(&all) || wanted.iter().all(|w| e.words.contains(w)))
+        .filter(|e| !e.words.iter().any(|w| w.contains("uninstall")))
+        .filter(|e| seen.insert(e.words.clone()))
         .collect();
     match near.as_slice() {
-        [] => Err(format!("There's no app called {name} in the Start menu.")),
+        [] => Err(format!("There's no app or game called {name} on this PC.")),
         [one] => Ok(owned(one)),
         many => {
-            let names: Vec<&str> = many.iter().take(5).map(|(n, _)| *n).collect();
+            let names: Vec<&str> = many.iter().take(5).map(|e| e.name).collect();
             Err(format!("Which one: {}?", names.join(", ")))
         }
     }
 }
 
 pub fn open_app(id: &str) -> Result<(), String> {
+    let path = Path::new(id);
+    let on_its_own = id.starts_with("steam://") || (path.is_absolute() && path.is_file());
     std::process::Command::new("explorer.exe")
-        .arg(format!("shell:AppsFolder\\{id}"))
+        .arg(if on_its_own { id.to_string() } else { format!("shell:AppsFolder\\{id}") })
         .spawn()
         .map(|_| ())
         .map_err(said("Couldn't open it"))
@@ -581,6 +635,20 @@ mod tests {
         assert_eq!(pick_app("studio code", list).unwrap().1, "code");
         assert!(pick_app("visual studio", list).unwrap_err().contains("Which one"));
         assert!(pick_app("zed", list).is_err());
+    }
+
+    #[test]
+    fn games_are_found_however_their_name_is_written() {
+        let list = "Discord\thttps://a.test/discord\nDiscord\tcom.squirrel.Discord\nSteam\tsteam://open/main\n\
+            Steam Support Center\thttps://help.test\nHollow Knight\tsteam://rungameid/1\n\
+            Hollow Knight: Silksong\tsteam://rungameid/2\nHollow Knight: Silksong\tC:\\Desktop\\Silksong.url\n";
+        for name in ["Hollow Knight Silksong", "hollow knight: silksong", "silksong", "Silksong Hollow Knight"] {
+            assert_eq!(pick_app(name, list).unwrap().1, "steam://rungameid/2", "{name}");
+        }
+        assert_eq!(pick_app("hollow knight", list).unwrap().1, "steam://rungameid/1");
+        assert_eq!(pick_app("Steam", list).unwrap().1, "steam://open/main");
+        assert_eq!(pick_app("discord", list).unwrap().1, "com.squirrel.Discord");
+        assert!(pick_app("!!", list).is_err());
     }
 
     #[test]

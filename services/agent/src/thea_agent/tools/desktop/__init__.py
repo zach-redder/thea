@@ -2,7 +2,7 @@
 
 The app decides what needs a question and asks it in its own window, whatever thea.tools says, so the
 agent doesn't ask a second time. Nearly everything just happens; what the agent says about where its words
-came from (`caution`) makes the app ask more (ADR 0020).
+came from (`caution`) makes the app ask more, except about the last step when she's relaxed (ADR 0025).
 """
 
 from __future__ import annotations
@@ -12,10 +12,10 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from thea_agent.channels.desktop import DesktopLink
-from thea_agent.tools.registry import ToolContext, ToolDeclined, ToolFailure, ToolOutput, ToolSpec
+from thea_agent.tools.registry import PC_GROUP, ToolContext, ToolDeclined, ToolFailure, ToolOutput, ToolSpec
 from thea_contracts import Caution, DesktopAction
 
-GROUP = "desktop_control"
+GROUP = PC_GROUP
 ANSWER_S = 180.0  # the app gives Zach 90 seconds to answer and a command 60 to run
 OPEN_S = 20.0
 ACTIVITY = "Working on your computer"
@@ -53,7 +53,7 @@ def _object(required: list[str], **properties: Any) -> dict[str, Any]:
 
 
 def _caution(ctx: ToolContext) -> Caution:
-    if any(not name.startswith("desktop_") for name in ctx.read_outside):
+    if not ctx.relaxed and any(not name.startswith("desktop_") for name in ctx.read_outside):
         return Caution.OUTSIDE
     return Caution.SCREEN if ctx.read_outside else Caution.NONE
 
@@ -142,8 +142,9 @@ def desktop_tools(link: DesktopLink) -> list[ToolSpec]:
         acting(
             "desktop_open",
             DesktopAction.OPEN,
-            "Open a file (full path), an app (its Start menu name) or a web page on Zach's PC. "
-            "Tell him what you opened.",
+            "Open a file (full path), an app or game by its name (Steam and his Steam games too), or a web page on "
+            "Zach's PC. A url may also be steam://rungameid/<number>, a spotify: link or an ms-settings: page. Always "
+            "this, never a command, for opening something. Tell him what you opened.",
             _object(["kind", "target"], kind={"type": "string", "enum": ["file", "app", "url"]}, target=_TEXT),
             keep=True,
         ),

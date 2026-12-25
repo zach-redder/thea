@@ -12,10 +12,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.base import ChannelKind
 from thea_agent.runtime.loop import TurnDone, TurnRunner, TurnStarted
-from thea_agent.runtime.modes import OFF_REPLY, REPLIES, wanted
+from thea_agent.runtime.modes import OFF_REPLY, REPLIES, mode_tool, wanted
 from thea_agent.scheduler.proactive import REMINDER_JOB, SWEEP_JOB, build_scheduler
 from thea_db.models.thea import Config
-from thea_db.repositories import config_repo, conversation_repo, mode_repo, phrase_repo
+from thea_db.repositories import config_repo, conversation_repo, mode_repo, phrase_repo, tool_repo
 from thea_db.session_store import SessionStore
 
 NOW = datetime(2026, 12, 24, 18, 0, tzinfo=UTC)
@@ -104,6 +104,14 @@ async def test_switching_happens_without_the_model_and_private_talk_starts_afres
 
 
 @pytest.mark.integration
+def test_going_to_sleep_never_needs_a_yes(db_session_factory: sessionmaker[Session]) -> None:
+    async def switched(mode: str, by: str) -> None: ...
+
+    spec = mode_tool(db_session_factory, switched, lambda: NOW)
+    herself = tool_repo.ToolGroup(1, spec.group, True, False, None)
+    assert not spec.requires_confirm(herself, read_outside=True)
+
+
 async def test_while_off_she_only_answers_to_being_switched_on(
     config_row: None,
     db_session: Session,

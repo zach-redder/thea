@@ -54,6 +54,11 @@ pub enum FromAgent {
     DesktopCancel {
         request_id: String,
     },
+    /// What Zach said to a question that's on screen (ADR 0025).
+    DesktopAnswer {
+        request_id: String,
+        yes: bool,
+    },
     DesktopNote {
         title: String,
         body: String,
@@ -76,6 +81,11 @@ pub enum ToAgent {
     DesktopHello {
         computer: String,
         actions: Vec<Action>,
+    },
+    /// A question is on screen, so she can say it out loud too.
+    DesktopAsking {
+        request_id: String,
+        title: String,
     },
     DesktopResult {
         request_id: String,
@@ -117,6 +127,16 @@ mod tests {
     fn an_action_it_does_not_know_is_not_read() {
         let raw = json!({"id": "a1", "kind": "desktop_request", "action": "format_disk"});
         assert!(serde_json::from_value::<FromAgent>(raw).is_err());
+    }
+
+    #[test]
+    fn a_question_can_be_answered_out_loud() {
+        let asking = ToAgent::DesktopAsking { request_id: "a1".into(), title: "Run this command?".into() };
+        let expected = json!({"kind": "desktop_asking", "request_id": "a1", "title": "Run this command?"});
+        assert_eq!(serde_json::to_value(asking).unwrap(), expected);
+        let raw = json!({"id": "b", "kind": "desktop_answer", "request_id": "a1", "yes": true});
+        let answer = FromAgent::DesktopAnswer { request_id: "a1".into(), yes: true };
+        assert_eq!(serde_json::from_value::<FromAgent>(raw).unwrap(), answer);
     }
 
     #[test]

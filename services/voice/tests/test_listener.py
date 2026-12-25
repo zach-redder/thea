@@ -611,3 +611,21 @@ def test_his_voice_over_hers_stops_her_whatever_he_says(room: Room) -> None:
     for _ in range(round(1.6 / FRAME_S)):
         room.listener.feed(FRAME, 0.9)
     assert room.speaker.interrupted == 1
+
+
+@pytest.mark.parametrize(
+    ("words", "voice"), [("Yes.", "owner"), ("Yeah, go ahead.", None), ("No.", None), ("Nope.", "owner")]
+)
+def test_a_bare_yes_or_no_gets_through_right_after_she_asked(room: Room, words: str, voice: Who | None) -> None:
+    """What she says when something needs a yes ends in a question (ADR 0025)."""
+    room.knows, room.voice = True, "owner"
+    room.say("Hey Thea, delete that folder for good.")
+    room.speaker.speaking, room.speaker.asked_back = True, True
+    room.speaker.her_words = "I need your okay. Run this command?"
+    room.quiet(1)
+    room.speaker.speaking = False
+    room.quiet(1)
+    room.voice = voice
+    room.say(words)
+    assert [s.transcript for s in room.sent][1:] == [words]
+    assert room.sent[-1].speaker != "unclear" and not room.sent[-1].over_her

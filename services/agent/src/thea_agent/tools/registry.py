@@ -8,18 +8,20 @@ never reach the model (every offered tool costs tokens on every call).
 Confirmation (ADR 0013): a tool that changes anything outside THEA requires Zach's approval. The
 only exception is a write marked `act_then_tell` (harmless, reversible: a timer, the lights) whose
 group row has requires_confirm turned off, and even that asks if it's `wary` and the turn has read
-something other people wrote (ADR 0017). Reads never ask. For desktop tools (`asks_elsewhere`) the app
-on the PC decides and asks.
+something other people wrote (ADR 0017), unless Zach has set her to relaxed (ADR 0025). Reads never ask.
+For desktop tools (`asks_elsewhere`) the app on the PC decides and asks.
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
 from thea_db.repositories.tool_repo import ToolGroup
+
+PC_GROUP = "desktop_control"
 
 
 @dataclass
@@ -30,6 +32,7 @@ class ToolContext:
     location: str | None
     # `outside` tools that have run in this turn; the executor adds to it.
     read_outside: set[str] = field(default_factory=set)
+    relaxed: bool = False  # what she has read doesn't make her ask more; the executor sets it
     went_private: bool = False  # a tool switched her to private during this turn
 
 
@@ -58,6 +61,12 @@ class ToolOutput(str):
 
 
 ToolHandler = Callable[[dict[str, Any], ToolContext], Awaitable[str]]
+
+
+def is_relaxed(groups: Mapping[str, ToolGroup]) -> bool:
+    """The switch in Settings: the desktop row's requires_confirm. Without the row she's careful."""
+    pc = groups.get(PC_GROUP)
+    return pc is not None and not pc.requires_confirm
 
 
 def _always_available() -> bool:

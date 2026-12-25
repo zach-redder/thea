@@ -97,6 +97,40 @@ body::before {
   }
 }
 
+/* Scrollbars: a thin line of arc light in no visible track, brighter under the pointer. */
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  min-height: 3rem;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--color-arc) 25%, transparent),
+      color-mix(in oklab, var(--color-arc) 75%, transparent) 50%,
+      color-mix(in oklab, var(--color-arc) 25%, transparent)
+    )
+    padding-box;
+}
+*::-webkit-scrollbar-thumb:hover,
+*::-webkit-scrollbar-thumb:active {
+  border-width: 2px;
+  background: linear-gradient(180deg, var(--color-arc), var(--color-glint) 50%, var(--color-arc))
+    padding-box;
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--color-arc) 55%, transparent) transparent;
+  }
+}
+
 ::selection {
   background: color-mix(in oklab, var(--color-arc) 35%, transparent);
 }

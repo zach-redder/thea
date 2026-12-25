@@ -31,7 +31,7 @@ export function micButton({ desktop, her, ears, mode }: Ears): { lit: boolean; l
 /** What she's doing and what you can do about it, in one line. */
 export function statusLine(now: Ears): string {
   const { desktop, her, ears, mode, orb, hearing, activity, approvals } = now
-  if (approvals.length > 0) return 'Waiting for your go-ahead'
+  if (approvals.length > 0) return 'Waiting for your yes or no'
   if (orb === 'listening') {
     if (mode === 'hold') return 'Listening. Let go when you’re done'
     return hearing ? 'I’m listening' : 'Go ahead, I’m listening'

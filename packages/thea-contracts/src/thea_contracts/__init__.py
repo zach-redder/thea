@@ -23,6 +23,8 @@ from thea_contracts.commands import (
 from thea_contracts.desktop import (
     Caution,
     DesktopAction,
+    DesktopAnswer,
+    DesktopAsking,
     DesktopCancel,
     DesktopFocus,
     DesktopHello,
@@ -41,6 +43,8 @@ __all__ = [
     "SPEECH_SAMPLE_RATE",
     "Command",
     "DesktopAction",
+    "DesktopAnswer",
+    "DesktopAsking",
     "DesktopCancel",
     "DesktopFocus",
     "DesktopHello",

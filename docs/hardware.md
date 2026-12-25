@@ -83,7 +83,8 @@ speaker, on a computer that stays on.
 - [ ] `just voice-model`, then Settings → **Knows your voice** and read the text aloud from where
   you normally talk. Until then **anyone in the room can talk to her**.
 
-Approvals are never by voice, so nothing that asks first can be approved that way.
+A spoken yes approves what she asks about, so without a learned voice anyone could give it. Locks always need a voice
+she knows, or a tap.
 
 ## 3. More rooms
 

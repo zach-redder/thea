@@ -51,6 +51,22 @@ test('a finished reply that is never spoken leaves nobody thinking', () => {
   assert.equal(play([heard('Hi'), { type: 'error', detail: 'x', reply: 'Hm.' }]).orb, 'idle')
 })
 
+test('a question goes away once it is answered somewhere else', () => {
+  const tool = { type: 'tool', sessionId: 4, callId: 'a', name: 'x', label: null } as const
+  const approval = {
+    type: 'approval',
+    sessionId: 4,
+    approvalId: 'a',
+    tool: 'x',
+    summary: 'Send it',
+    arguments: {},
+    expiresAt: '',
+  } as const
+  const now = play([heard('Hi'), { ...tool, status: 'running' }, approval])
+  assert.equal(now.approvals.length, 1)
+  assert.equal(play([{ ...tool, status: 'done' }], now).approvals.length, 0)
+})
+
 test('what she is doing shows while a tool runs', () => {
   const tool = { type: 'tool', sessionId: 4, callId: 'a', name: 'x', label: 'Checking' } as const
   const now = play([heard('Hi'), { ...tool, status: 'running' }])

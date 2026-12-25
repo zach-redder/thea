@@ -32,6 +32,7 @@ from thea_agent.channels.push import Note
 from thea_agent.channels.voice import VoiceUnavailable
 from thea_agent.core.services import AppServices, Services
 from thea_agent.memory.operations import MemoryOp
+from thea_agent.runtime.answers import SAY, Settled
 from thea_agent.runtime.speech import speakable
 from thea_agent.stats.habits import utc_now
 from thea_contracts import SPEECH_SAMPLE_RATE, PhoneContext
@@ -44,7 +45,8 @@ logger = logging.getLogger(__name__)
 
 ANSWER_WITHIN_S = 25.0
 REPLY_TTL_S = 60 * 60
-NEEDS_APPROVAL = "I need your okay for that. It's in your notifications."
+NEEDS_APPROVAL = "I need your okay for that. It's in your notifications, or press again and say yes."
+SETTLED: dict[Settled, str] = {**SAY, "yes": "On it.", "no": "Okay, I won't."}
 STILL_WORKING = "Still working on it. I'll send you a notification when it's done."
 NOTHING_HEARD = "I didn't catch anything."
 BROKE = "Something went wrong on my end. Try that again."
@@ -130,6 +132,10 @@ async def action_button(request: PhoneAction, services: Services) -> PhoneReply:
         raise HTTPException(status.HTTP_409_CONFLICT, "No phrase is on the button yet. Choose one in the app.")
     if not message.strip():
         return PhoneReply(reply=NOTHING_HEARD)
+
+    settled = await services.answers.settle(message)
+    if settled is not None and settled in SETTLED:
+        return PhoneReply(reply=SETTLED[settled])
 
     async def later(reply: str) -> None:
         await _notify(services, reply)

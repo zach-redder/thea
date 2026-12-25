@@ -259,6 +259,23 @@ class ApprovalDecision(BaseModel):
     approved: bool
 
 
+class SpokenAnswer(BaseModel):
+    text: str = Field(max_length=MAX_MESSAGE_CHARS)
+
+
+class AnswerSettled(BaseModel):
+    """`answer`: what the words did to the question that was waiting. None: they weren't an answer."""
+
+    answer: str | None
+    say: str | None = None  # why it isn't settled yet
+
+
+class AskSwitch(BaseModel):
+    """Relaxed: she only asks about what can't be undone or reaches other people (ADR 0025)."""
+
+    relaxed: bool
+
+
 class ApprovalResolved(BaseModel):
     approval_id: str
     decision: str  # what counts: yours, or the timeout/stop that got there first

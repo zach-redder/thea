@@ -13,10 +13,11 @@ She does harmless, reversible things and tells you afterwards ([ADR 0017](decisi
 | Reminders, habits, goals, belongings, memories | Deleting files or records |
 | Events on your own calendar (it can't invite anyone) | Sending an email, message, post or comment |
 | New Notion pages, new Drive files, email drafts | Money |
-| On the PC: nearly everything, from clicking and typing to files and commands ([ADR 0020](decisions/0020-asking-only-when-it-counts.md)) | On the PC: deleting, sending, installing, shutting down, and commands she can't be sure of after reading the screen or the web |
+| On the PC: nearly everything, from clicking and typing to games, files and commands ([ADR 0025](decisions/0025-relaxed-and-a-spoken-yes.md)) | On the PC: deleting for good, sending, installing, shutting down, and commands that reach the web after she has read something. Answer with a click, or say yes or no |
 
 **Once she has read something other people wrote** (an email, a web page, a PR, a shared document) in a turn, the
-writes that could be steered by it ask again for the rest of that turn. Lights, music and reminders don't.
+writes that could be steered by it ask again for the rest of that turn. Lights, music, reminders and her own mode don't. With "Relaxed
+about permission" on in Settings, none of them do.
 
 ## Modes
 

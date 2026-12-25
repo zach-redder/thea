@@ -1,4 +1,4 @@
-"""Her mode, how he wants her to be, the phrases that stand for a request, the morning brief, turn timings."""
+"""Her mode, how he wants her to be and how much she asks, phrases, the morning brief, turn timings."""
 
 import asyncio
 import logging
@@ -7,6 +7,7 @@ from datetime import time
 from fastapi import APIRouter, HTTPException, status
 
 from thea_agent.api.v1.schemas import (
+    AskSwitch,
     BriefTime,
     DeleteResponse,
     ModeState,
@@ -24,8 +25,9 @@ from thea_agent.channels.voice import VoiceUnavailable
 from thea_agent.core.services import Services
 from thea_agent.runtime import preferences
 from thea_agent.stats.habits import utc_now
+from thea_agent.tools.registry import PC_GROUP, is_relaxed
 from thea_db.db import transaction
-from thea_db.repositories import config_repo, mode_repo, phrase_repo, prompts_repo
+from thea_db.repositories import config_repo, mode_repo, phrase_repo, prompts_repo, tool_repo
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["modes"])
@@ -97,6 +99,25 @@ async def set_remarks(request: RemarkSwitch, services: Services) -> RemarkSwitch
     if not request.on:
         services.companion.forget()
     return request
+
+
+@router.get("/permissions")
+async def get_permissions(services: Services) -> AskSwitch:
+    def read() -> bool:
+        with transaction(services.session_factory) as session:
+            return is_relaxed(tool_repo.tool_groups(session))
+
+    return AskSwitch(relaxed=await asyncio.to_thread(read))
+
+
+@router.post("/permissions")
+async def set_permissions(request: AskSwitch, services: Services) -> AskSwitch:
+    def save() -> None:
+        with transaction(services.session_factory) as session:
+            tool_repo.set_requires_confirm(session, PC_GROUP, not request.relaxed)
+
+    await asyncio.to_thread(save)
+    return await get_permissions(services)
 
 
 @router.get("/phrases")

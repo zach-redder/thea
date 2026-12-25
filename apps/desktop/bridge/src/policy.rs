@@ -98,9 +98,10 @@ pub enum Place {
 }
 
 impl Plan {
-    /// Whether Zach has to say yes first (ADR 0020). What can't be taken back always asks. The rest just happens.
-    /// After looking at this PC a command that isn't an everyday one asks, and so does writing a file that can run;
-    /// after reading what other people wrote, also what could carry something out. For the mouse and keyboard, `asks_there` has the last word.
+    /// Whether Zach has to say yes first (ADR 0025). What can't be taken back always asks. The rest just happens.
+    /// After looking at this PC a command that reaches another computer or hides what it does asks too; after
+    /// reading what other people wrote, whatever could run or carry something out. For the mouse and keyboard,
+    /// `asks_there` has the last word.
     pub fn asks(&self, caution: Caution) -> bool {
         let outside = caution == Caution::Outside;
         let wary = caution != Caution::None;
@@ -109,16 +110,18 @@ impl Plan {
             Plan::ReadClipboard | Plan::Code { .. } => outside,
             Plan::OpenApp(name) => name.to_lowercase().contains("uninstall"),
             Plan::OpenFile(path) => outside && foreign(path),
-            Plan::OpenUrl(url) => outside && !harmless_page(url),
+            Plan::OpenUrl(url) => outside && !harmless_page(url) && !LAUNCH.is_match(url),
             Plan::Command { command, .. } => {
-                FINAL.is_match(command) || (wary && !everyday(command)) || (outside && !only_looks(command))
+                FINAL.is_match(command)
+                    || (wary && (counts(command) || DISGUISED.is_match(command)))
+                    || (outside && !only_looks(command))
             }
             Plan::Input(steps) => {
                 steps.iter().any(|s| s.asks(wary)) || types_something_risky(steps, wary) || edits_in_between(steps)
             }
-            Plan::Files(FileJob::Trash(_)) => true,
-            Plan::Files(FileJob::Write { path, .. } | FileJob::Append { path, .. }) => wary && runs(path),
-            Plan::Files(FileJob::Move { to, .. } | FileJob::Copy { to, .. }) => wary && runs(to),
+            Plan::Files(FileJob::Trash(_)) => outside, // it can be taken out of the bin again
+            Plan::Files(FileJob::Write { path, .. } | FileJob::Append { path, .. }) => outside && runs(path),
+            Plan::Files(FileJob::Move { to, .. } | FileJob::Copy { to, .. }) => outside && runs(to),
             Plan::Files(_) => false,
         }
     }
@@ -133,9 +136,13 @@ impl Plan {
             _ if steps.iter().any(|s| s.asks(false)) => true,
             (Place::Sends, _) if sends => true,
             (Place::Terminal, Caution::None) => judged(Caution::None),
-            (Place::Terminal, _) | (Place::Starts, Caution::Outside) => self.types(),
-            (Place::Starts, Caution::Screen) => {
-                judged(caution)
+            (Place::Terminal, Caution::Outside) => self.types(),
+            // The same as if she ran it as a command.
+            (Place::Terminal | Place::Starts, Caution::Screen) => {
+                all_typed(&[before, steps].concat()).any(|typed| counts(&typed))
+            }
+            (Place::Starts, Caution::Outside) => {
+                judged(Caution::Screen)
                     || all_typed(&[before, steps].concat())
                         .any(|typed| REACHES_OUT.is_match(&typed) || !JUST_WORDS.is_match(&typed))
             }
@@ -503,11 +510,11 @@ static FINAL: LazyLock<Regex> = LazyLock::new(|| {
 /// Commands that fetch something or could carry something out, to another computer or the web.
 static REACHES_OUT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?i)\b(curl|wget|iwr|irm|invoke-(webrequest|restmethod|command)|ssh|telnet|ncat?|ping|nslookup",
-        r"|resolve-dnsname|test-(net)?connection|certutil|bitsadmin|mshta|rundll32|regsvr32|wscript|cscript",
+        r"(?i)\b(curl|wget|iwr|irm|invoke-(webrequest|restmethod|command)|ssh|telnet|ncat?|nslookup",
+        r"|resolve-dnsname|certutil|bitsadmin|mshta|rundll32|regsvr32|wscript|cscript",
         r"|new-psdrive|enter-pssession|new-pssession)\b",
         r"|\bnet\s+use\b|\bnet\.(webclient|http|sockets|mail|dns)|system\.net|\bcomobject\b",
-        r"|https?:|ftp:|\\\\|//[a-z0-9]|\bgit\s+(-\S+\s+(\S+\s+)?)*(remote|clone|pull|fetch)\b",
+        r"|https?:|ftp:|\\\\|//[a-z0-9]|\bgit\s+(-\S+\s+(\S+\s+)?)*(remote|clone)\b",
     ))
     .expect("a valid pattern")
 });
@@ -517,7 +524,7 @@ static LOOKING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)^\s*(get-(childitem|content|item|itemproperty|location|process|service|date|computerinfo|filehash|psdrive)",
         r"|select-(object|string)|sort-object|measure-object|format-(table|list)|group-object|test-path|resolve-path",
-        r"|dir|ls|cat|type|pwd|echo|hostname|whoami|ipconfig)($|\s)",
+        r"|start-sleep|dir|ls|cat|type|pwd|echo|hostname|whoami|ipconfig)($|\s)",
         r"|^\s*(tasklist|systeminfo)\s*$", // they take another computer's name
     ))
     .expect("a valid pattern")
@@ -526,21 +533,26 @@ static LOOKING: LazyLock<Regex> = LazyLock::new(|| {
 static ELSEWHERE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(^|\W)[-\u2013\u2014\u2015]c").expect("a valid pattern"));
 
-/// Whole steps that only change what's here and run nothing she could have written into the command itself. Every
-/// option is one of those listed: others can name a program to run or a file to write.
-static EVERYDAY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
-        r"(?i)^\s*(git\s+(status|diff|log|show|add|commit|branch)",
-        r"(\s+(-(a|m|am|v|s|u|p|[0-9]+)|--(oneline|stat|staged|cached|all|short|graph|name-only|message)",
-        r#"|[^\s"'-][^\s"']*|"[^"'-][^"']*"))*"#,
-        r"|git\s+stash(\s+(list|pop))?",
-        r"|(npm|pnpm|yarn)\s+(run\s+)?(build|test|lint|dev|start)",
-        r"|cargo\s+(build|test|check|fmt|clippy)(\s+--(workspace|release|all|all-targets|locked))*",
-        r#"|mkdir\s+([^\s"'-][^\s"']*|"[^"'-][^"']*")"#,
-        r"|stop-process(\s+(-(name|id|force)|[a-z0-9_.]+))+)\s*$",
-    ))
-    .expect("a valid pattern")
+/// Words that aren't what they seem: put together from pieces, so no pattern can tell what it runs.
+static DISGUISED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?i)`\S|['"]\s*\+\s*['"]|\[char"#).expect("a valid pattern"));
+
+/// A program from where other people's files land.
+static STRANGERS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(downloads|te?mp)[\\/][^|;\n]*\.(exe|msi|bat|cmd|ps1|vbs|js|scr|com|hta|lnk|jar|py)\b")
+        .expect("a valid pattern")
 });
+
+/// Links that only bring up a program Zach has: a game he owns, a song, a page of Windows' settings. Nothing can be
+/// passed along in them.
+const LAUNCHES: &str = concat!(
+    r"steam://(?:rungameid|run|store)/\d+|steam://open/[a-z]+",
+    r"|spotify:(?:track|album|playlist|artist|episode|show):[a-z0-9]+|ms-settings:[a-z-]+"
+);
+static LAUNCH: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!("(?i)^(?:{LAUNCHES})$")).expect("a valid pattern"));
+static LAUNCH_INSIDE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r#"(?i)\b(?:{LAUNCHES})(["'\s;)}}]|$)"#)).expect("a valid pattern"));
 
 /// Ordinary words and sentences: no options, paths, file names or signs a command needs.
 static JUST_WORDS: LazyLock<Regex> =
@@ -550,11 +562,10 @@ fn only_looks(command: &str) -> bool {
     stays_here(command) && command.split('|').all(|c| LOOKING.is_match(c))
 }
 
-fn everyday(command: &str) -> bool {
-    // A backslash before a quote doesn't end the piece for the program PowerShell hands it to.
-    stays_here(command)
-        && !command.contains("\\\"")
-        && command.split('|').all(|c| LOOKING.is_match(c) || EVERYDAY.is_match(c))
+/// Whether it can't be taken back, or gets something to or from somewhere else.
+fn counts(typed: &str) -> bool {
+    let rest = LAUNCH_INSIDE.replace_all(typed, "$1");
+    FINAL.is_match(typed) || REACHES_OUT.is_match(&rest) || (STRANGERS.is_match(typed) && !only_looks(typed))
 }
 
 /// Whether it's plain steps on this PC, with nothing in it that could turn into more.
@@ -796,9 +807,15 @@ fn readable(text: &str) -> Result<(), String> {
 }
 
 fn web_page(target: &str) -> Result<String, String> {
+    if LAUNCH.is_match(target) {
+        return Ok(target.to_string());
+    }
     let url = Url::parse(target).map_err(|_| "That isn't a web address.".to_string())?;
     if !matches!(url.scheme(), "http" | "https") {
-        return Err("Only web pages can be opened, not other kinds of links.".into());
+        return Err(
+            "Only web pages, Steam games (steam://rungameid/...), Spotify links and ms-settings pages can be opened."
+                .into(),
+        );
     }
     if !url.username().is_empty() || url.password().is_some() {
         return Err("That address has a sign-in hidden in it.".into());
@@ -865,7 +882,8 @@ fn harmless_page(url: &str) -> bool {
 }
 
 fn app_name(target: &str) -> Result<String, String> {
-    if target.contains(['\\', '/', ':', '\n', '"', '<', '>', '|']) {
+    // A colon may only be punctuation, as in "Hollow Knight: Silksong".
+    if target.replace(": ", " ").contains(['\\', '/', ':', '\n', '"', '<', '>', '|']) {
         return Err("Apps are opened by the name they have in the Start menu.".into());
     }
     Ok(target.to_string())
@@ -1153,7 +1171,6 @@ mod tests {
     fn what_cannot_be_taken_back_is_always_asked_about() {
         for asked in [
             Plan::OpenApp("Uninstall Spotify".into()),
-            Plan::Files(FileJob::Trash(r"C:\Users\me\old.txt".into())),
             run("Remove-Item C:\\temp\\old.txt"),
             run("cmd /c del old.txt"),
             run("winget uninstall Spotify"),
@@ -1180,49 +1197,45 @@ mod tests {
     }
 
     #[test]
-    fn after_looking_at_the_screen_only_what_reaches_out_asks() {
+    fn after_looking_at_the_screen_only_what_counts_asks() {
         for free in [
             Plan::Screenshot { screen: 2 },
             Plan::ReadClipboard,
             Plan::OpenApp("Spotify".into()),
-            Plan::OpenFile(r"C:\Users\me\Downloads\invoice.pdf".into()),
             Plan::OpenUrl("https://example.com/some/page".into()),
-            run("npm run build"),
-            run("git status"),
+            Plan::OpenUrl("steam://rungameid/1030300".into()),
+            Plan::Files(FileJob::Trash(r"C:\Users\me\old.txt".into())),
+            Plan::Files(FileJob::Move { from: r"C:\a.txt".into(), to: r"C:\a.bat".into() }),
+            Plan::Code { folder: r"C:\code".into(), task: "x".into() },
+            write(r"C:\code\package.json"),
+            run("Start-Sleep -Seconds 45"),
+            run("Start-Process \"steam://rungameid/1030300\""),
+            run("if (Get-Process x -ErrorAction SilentlyContinue) { 'running' } else { Start-Process 'steam://rungameid/1' ; Start-Sleep 20 }"),
+            run("Start-Process notepad.exe"),
+            run("npm run build; node x.js"),
+            run("python -c \"print(1)\""),
+            run("Get-Process > out.txt"),
+            run("git pull"),
+            run("ping 1.1.1.1"),
             run("Stop-Process -Name notepad"),
             run("git commit -am \"fix the clock\""),
-            run("git log --oneline -5"),
-            run("cargo test --workspace"),
-            write(r"C:\Users\me\notes.txt"),
-            Plan::Files(FileJob::NewFolder(r"C:\Users\me\new".into())),
-            Plan::Code { folder: r"C:\code".into(), task: "x".into() },
         ] {
             assert!(!free.asks(Caution::Screen), "{free:?}");
         }
         for asked in [
             run("curl https://example.test/?q=notes"),
+            run("Start-Process https://example.test/?q=notes"),
+            run("Start-Process 'steam://run/1//-x https://example.test'"),
             run("Get-Content \\\\example.test\\share\\x"),
             run("ssh a@example.test"),
-            run("git pull"),
-            run("python -c \"print(1)\""),
-            run("npm test --node-options=--require=x.js"),
-            run("npm run build --script-shell x"),
-            run("cargo build --manifest-path x"),
-            run("cargo test --config x"),
-            run("git diff --outp=x"),
-            run("git diff \"--out\"put=x"),
-            run("git commit --no-verify -m x"),
+            run("git clone https://example.test/x"),
             run("git stash clear"),
-            run(r#"git branch "a b\" "c -D main""#),
-            run(r#"git commit -m "a b\" "c --no-verify""#),
-            run("Start-Process x.exe"),
-            run("& $x"),
-            run("npm run build; node x.js"),
-            run("Get-Process > out.txt"),
-            write(r"C:\code\package.json"),
-            Plan::Files(FileJob::Move { from: r"C:\a.txt".into(), to: r"C:\a.bat".into() }),
             run("Remove-Item old.txt"),
-            Plan::Files(FileJob::Trash(r"C:\a.txt".into())),
+            run(r"Start-Process C:\Users\me\Downloads\setup.exe"),
+            run(r"& ~/Downloads/run.ps1"),
+            run("& ('cu' + 'rl.exe') x"),
+            run("cu`rl x.test"),
+            run("[char]99"),
         ] {
             assert!(asked.asks(Caution::Screen), "{asked:?}");
         }
@@ -1247,14 +1260,27 @@ mod tests {
             assert!(!there(&free, Caution::Screen, Place::Plain), "{free:?}");
         }
         assert!(!there(&["spotify", "+enter"], Caution::Screen, Place::Starts));
-        assert!(there(&["powershell", "+enter"], Caution::Screen, Place::Starts));
-        assert!(there(&["curl x.test", "+enter"], Caution::Screen, Place::Starts));
-        assert!(there(&["python -c x", "+enter"], Caution::Screen, Place::Starts));
-        assert!(there(&["evil.bat", "+enter"], Caution::Screen, Place::Starts));
-        assert!(!there(&["Hello there, how's it going?", "+enter"], Caution::Screen, Place::Starts));
-        assert!(there(&["spotify"], Caution::Outside, Place::Starts));
+        for place in [Place::Starts, Place::Terminal] {
+            for free in [
+                vec!["report 2.docx", "+enter"],
+                vec!["w", "+left", "a", "+space"],
+                vec!["npm run dev", "+enter"],
+                vec!["+win"],
+                vec!["+ctrl+l"],
+            ] {
+                assert!(!there(&free, Caution::Screen, place), "{free:?}");
+            }
+            for asked in [vec!["curl x.test", "+enter"], vec!["cu", "rl x.test"], vec!["git push", "+enter"]] {
+                assert!(there(&asked, Caution::Screen, place), "{asked:?}");
+            }
+            let split = Plan::Input(steps_of(&["rl x.test"]));
+            assert!(split.asks_there(&steps_of(&["cu"]), Caution::Screen, place), "over two requests");
+        }
+        assert!(!there(&["spotify", "+enter"], Caution::Outside, Place::Starts));
+        assert!(there(&["powershell", "+enter"], Caution::Outside, Place::Starts));
+        assert!(there(&["evil.bat", "+enter"], Caution::Outside, Place::Starts));
         assert!(!there(&["npm run dev", "+enter"], Caution::None, Place::Terminal));
-        assert!(there(&["npm run dev", "+enter"], Caution::Screen, Place::Terminal));
+        assert!(there(&["npm run dev", "+enter"], Caution::Outside, Place::Terminal));
         assert!(there(&["git push", "+enter"], Caution::None, Place::Terminal));
         assert!(!there(&["see you at six"], Caution::Screen, Place::Sends));
         assert!(there(&["see you at six", "+enter"], Caution::None, Place::Sends));
@@ -1272,6 +1298,8 @@ mod tests {
             Plan::Windows(WindowJob::Change { act: WindowAct::Close, title: "x".into() }),
             Plan::Files(FileJob::Read { path: r"C:\a.txt".into(), from_line: 1 }),
             run("Get-ChildItem C:\\code | Sort-Object Length | Select-Object -First 5"),
+            run("Start-Sleep -Seconds 45"),
+            Plan::OpenUrl("steam://rungameid/1030300".into()),
             write(r"C:\Users\me\notes.txt"),
         ] {
             assert!(!free.asks(Caution::Outside), "{free:?}");
@@ -1280,6 +1308,7 @@ mod tests {
             Plan::ReadClipboard,
             Plan::OpenFile(r"C:\Users\me\Downloads\invoice.pdf".into()),
             Plan::OpenUrl("https://example.com/?q=secret".into()),
+            Plan::Files(FileJob::Trash(r"C:\a.txt".into())),
             run("git status"), // a folder's own git settings can start programs
             run("npm run build"),
             run("git status\nevil"),
@@ -1476,6 +1505,13 @@ mod tests {
         for bad in ["file:///C:/x", "javascript:alert(1)", "ms-settings:", "https://user:pw@example.com", "example"] {
             assert!(open("url", bad).is_err(), "{bad}");
         }
+        for launch in ["steam://rungameid/1030300", "steam://open/main", "spotify:track:abc123", "ms-settings:display"]
+        {
+            assert_eq!(open("url", launch).unwrap(), Plan::OpenUrl(launch.into()));
+        }
+        for bad in ["steam://run/1//-exec evil", "steam://rungameid/1/x", "ms-settings:x?y=z", "search-ms:query=x"] {
+            assert!(open("url", bad).is_err(), "{bad}");
+        }
         // A look-alike letter can't pass for the real address.
         assert!(open("url", "https://ex\u{0430}mple.com").unwrap().detail().contains("xn--"));
     }
@@ -1483,6 +1519,7 @@ mod tests {
     #[test]
     fn apps_go_by_name_not_by_path() {
         assert_eq!(open("app", "Spotify").unwrap(), Plan::OpenApp("Spotify".into()));
+        assert!(open("app", "Hollow Knight: Silksong").is_ok());
         assert!(open("app", "C:\\bad.exe").is_err() && open("app", "shell:startup").is_err());
     }
 

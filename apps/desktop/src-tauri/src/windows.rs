@@ -13,6 +13,15 @@ use crate::settings::{self, Settings};
 pub const BROWSER: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
                        --autoplay-policy=no-user-gesture-required";
 
+/// F11, as in a browser. The window follows the page into fullscreen by itself (tauri-runtime-wry).
+const FULLSCREEN: &str = "if (window.top === window) window.addEventListener('keydown', (e) => { \
+    if (e.key !== 'F11') return; \
+    e.preventDefault(); \
+    if (e.repeat) return; \
+    if (document.fullscreenElement) document.exitFullscreen(); \
+    else document.documentElement.requestFullscreen({ navigationUI: 'hide' }); \
+}, true);";
+
 pub fn show(app: &AppHandle) {
     match app.get_webview_window("main") {
         Some(window) => {
@@ -40,6 +49,7 @@ fn main(app: &AppHandle) -> Result<(), String> {
         .min_inner_size(360.0, 600.0)
         .additional_browser_args(BROWSER)
         .initialization_script(pair(&settings.web, &token))
+        .initialization_script(FULLSCREEN)
         .on_navigation(move |url| {
             if url.origin() == origin || url.scheme() == "about" {
                 return true;

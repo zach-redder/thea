@@ -1,8 +1,8 @@
 """Answers someone who spoke in a room: the turn runs here, her voice comes out of that room's speaker.
 
 The voice service only passes on words meant for her (docs/voice-pipeline.md). A voice that isn't surely Zach's is
-answered in a conversation of its own, without tools or anything of his (runtime/guests.py, ADR 0021). A voice can be
-imitated or played back, so nothing risky is ever approved by voice: approvals stay on the phone and the app.
+answered in a conversation of its own, without tools or anything of his (runtime/guests.py, ADR 0021). When something
+needs a yes she says so, and he can answer it out loud (runtime/answers.py, ADR 0025).
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ from thea_agent.api.v1.turns import stream_turn
 from thea_agent.channels.base import ChannelKind
 from thea_agent.channels.voice import RoomVoice
 from thea_agent.core.services import Answering, AppServices
+from thea_agent.runtime.answers import SAY
 from thea_agent.runtime.modes import REPLIES, wanted
 from thea_agent.stats.habits import utc_now
 from thea_contracts import VoiceUtterance
@@ -42,14 +43,20 @@ logger = logging.getLogger(__name__)
 
 # How sure the voice service must be that words without her name were for her (docs/ambient-and-home.md).
 ANSWER_FROM = 0.85
-NEEDS_APPROVAL = "I need your okay for that. It's on your phone. "
+MAX_ASKED = 160  # the rest of a long one is on the screen
 
 
-async def _with_approvals_said(events: AsyncIterator[StreamEvent]) -> AsyncIterator[StreamEvent]:
+def asked(what: str) -> str:
+    """Ends as a question, which is how the room knows that a bare "yeah" is meant for her."""
+    what = " ".join(what.split()).rstrip(" .?!")
+    return f"I need your okay on this one: {what if len(what) <= MAX_ASKED else what[:MAX_ASKED] + '...'}? "
+
+
+async def with_approvals_said(events: AsyncIterator[StreamEvent]) -> AsyncIterator[StreamEvent]:
     async for event in events:
         yield event
         if isinstance(event, StreamApproval):
-            yield StreamDelta(text=NEEDS_APPROVAL)
+            yield StreamDelta(text=asked(event.summary))
 
 
 async def answer(
@@ -66,29 +73,64 @@ async def answer(
             return
         await services.presence.noticed(room, at=utc_now(), source="voice")
         request = ChatRequest(message=heard.transcript[:MAX_MESSAGE_CHARS], channel=ChannelKind.VOICE, room=room)
-        events = _with_approvals_said(stream_turn(services.runner, request, unsure=unsure, uncalled=heard.uncalled))
+        events = with_approvals_said(stream_turn(services.runner, request, unsure=unsure, uncalled=heard.uncalled))
         speaker = RoomVoice(services.voice, room, uuid.uuid4().hex)
-        spoken = speak_along(events, speaker, await asyncio.to_thread(voice_id))
+        chosen = await asyncio.to_thread(voice_id)
+        services.room_voice = (speaker, chosen) if chosen else None
+        spoken = speak_along(events, speaker, chosen)
         waiting: list[StreamEvent] | None = [] if heard.uncalled else None  # she may find it wasn't for her
         if waiting is None:
             services.live.publish(LiveHeard(room=room, text=request.message))
-        async for event in timed(spoken, services.timings, request.channel):
-            if waiting is not None and isinstance(event, StreamSession):
-                waiting.append(event)
-                continue
-            if waiting is not None:
-                if services.answering is not None:
-                    services.answering.maybe = ""
-                services.live.publish(LiveHeard(room=room, text=request.message))
-                for held in waiting:
-                    services.live.publish(held)
-                waiting = None
-            if not isinstance(event, StreamAudio):
-                services.live.publish(event)
-            if isinstance(event, StreamTool) and services.answering is not None:
-                services.answering.acted = True
-            if isinstance(event, StreamSpeechFailed) and not speaker.interrupted:
-                logger.warning("couldn't answer out loud: %s", event.detail)
+        try:
+            async for event in timed(spoken, services.timings, request.channel):
+                if waiting is not None and isinstance(event, StreamSession):
+                    waiting.append(event)
+                    continue
+                if waiting is not None:
+                    if services.answering is not None:
+                        services.answering.maybe = ""
+                    services.live.publish(LiveHeard(room=room, text=request.message))
+                    for held in waiting:
+                        services.live.publish(held)
+                    waiting = None
+                if not isinstance(event, StreamAudio):
+                    services.live.publish(event)
+                if isinstance(event, StreamTool) and services.answering is not None:
+                    services.answering.acted = True
+                if isinstance(event, StreamSpeechFailed) and not speaker.interrupted:
+                    logger.warning("couldn't answer out loud: %s", event.detail)
+        finally:
+            services.room_voice = None
+
+
+def ask_aloud(services: AppServices, title: str) -> None:
+    """A question that came up on the PC, said by whoever is answering in the room. The window shows the rest."""
+    if services.room_voice is None:
+        return
+    speaker, chosen = services.room_voice
+
+    async def say() -> None:
+        async for _ in speaker.synthesize(f"I need your okay. {title}", chosen, None):
+            pass
+
+    _in_background(services, say())
+
+
+async def hear(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None]) -> None:
+    """A yes or no goes to what she's asking; anything else is a request."""
+    settled = await services.answers.settle(heard.transcript, speaker=heard.speaker, over_her=heard.over_her)
+    if settled is not None and services.room_voice is not None:
+        services.room_voice[0].carry_on()
+    if settled in SAY:
+        _in_background(services, _say(services, SAY[settled], heard.room or "room", voice_id))
+    if settled is None or settled == "no, but":
+        start(services, heard, voice_id)
+
+
+async def _say(services: AppServices, text: str, room: str, voice_id: Callable[[], str | None]) -> None:
+    if (chosen := await asyncio.to_thread(voice_id)) is not None:
+        async for _ in RoomVoice(services.voice, room, uuid.uuid4().hex).synthesize(text, chosen, None):
+            pass
 
 
 def _mode(services: AppServices) -> str:

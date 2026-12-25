@@ -89,6 +89,5 @@ def mode_tool(
         handler=switch,
         writes=True,
         act_then_tell=True,
-        wary=True,
         activity="Switching mode",
     )

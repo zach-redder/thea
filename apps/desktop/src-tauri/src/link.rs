@@ -114,6 +114,7 @@ async fn session(app: &AppHandle, settings: &settings::Settings, token: &str) ->
                     let _ = work.send((id, action, arguments, caution));
                 }
                 Ok(FromAgent::DesktopCancel { request_id }) => cancelled.add(request_id),
+                Ok(FromAgent::DesktopAnswer { request_id, yes }) => ask::answered_aloud(app, &request_id, yes),
                 Ok(FromAgent::DesktopNote { title, body }) => {
                     let _ = app.notification().builder().title(title).body(body).show();
                 }
@@ -213,6 +214,7 @@ async fn handle(
     let asks = plan.asks_there(&act::unsent(), caution, windows::place_in_front());
     let free = !asks && settings::load(app).is_some_and(|s| s.free);
     if !free {
+        let _ = send.send(ToAgent::DesktopAsking { request_id: id.into(), title: plan.title().into() });
         match ask::ask(app, id, &plan).await {
             Some(true) => {}
             Some(false) => return end(Status::Denied, String::new(), None),

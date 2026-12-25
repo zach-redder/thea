@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -18,6 +19,8 @@ from thea_agent.tools.registry import ToolFailure
 from thea_contracts import (
     Caution,
     DesktopAction,
+    DesktopAnswer,
+    DesktopAsking,
     DesktopCancel,
     DesktopHello,
     DesktopNote,
@@ -59,16 +62,29 @@ class Job:
     output: str = ""
 
 
+@dataclass(frozen=True)
+class Question:
+    """What the app has on screen, waiting for a yes or no."""
+
+    request_id: UUID
+    age_s: float
+
+
 async def _nobody(title: str, body: str) -> None: ...
 
 
 class DesktopLink:
-    def __init__(self, control: StopSignal, *, poll_s: float = 0.25) -> None:
+    def __init__(
+        self, control: StopSignal, *, poll_s: float = 0.25, monotonic: Callable[[], float] = time.monotonic
+    ) -> None:
         self._control = control
         self._poll_s = poll_s
         self._app: DesktopApp | None = None
         self._actions: frozenset[DesktopAction] = frozenset()
         self._waiting: dict[UUID, asyncio.Future[DesktopResult]] = {}
+        self._monotonic = monotonic
+        self._asking: tuple[UUID, float] | None = None  # the question on screen, and since when
+        self.on_asking: Callable[[str], None] = lambda title: None  # so she can say it out loud
         self.jobs: list[Job] = []
         self.on_report: Callable[[str, str], Awaitable[None]] = _nobody
 
@@ -106,6 +122,27 @@ class DesktopLink:
         future = self._waiting.get(result.request_id) if app is self._app else None
         if future is not None and not future.done():
             future.set_result(result)
+
+    @property
+    def question(self) -> Question | None:
+        if self._asking is None:
+            return None
+        request_id, since = self._asking
+        return Question(request_id, self._monotonic() - since)
+
+    def asking(self, app: DesktopApp, asked: DesktopAsking) -> None:
+        if app is self._app and asked.request_id in self._waiting:
+            self._asking = asked.request_id, self._monotonic()
+            self.on_asking(asked.title)
+
+    async def answer(self, yes: bool) -> bool:
+        """Passes on what Zach said to the question on screen. False when there is none."""
+        app, asking = self._app, self._asking
+        if app is None or asking is None:
+            return False
+        self._asking = None
+        await self._send(app, DesktopAnswer(request_id=asking[0], yes=yes))
+        return self._app is app
 
     async def ask(
         self,
@@ -147,6 +184,8 @@ class DesktopLink:
                     return "timeout"
         finally:
             del self._waiting[request.id]
+            if self._asking is not None and self._asking[0] == request.id:
+                self._asking = None
             if not ended and app is self._app:
                 await self._send(app, DesktopCancel(request_id=request.id))
 

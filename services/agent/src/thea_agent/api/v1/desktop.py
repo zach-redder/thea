@@ -4,19 +4,31 @@ Same handshake as /ws: {"type": "auth", "token"} first, then {"type": "ready"}. 
 with what it allows, gets {"type": "attached"}, and the desktop tools exist until the socket closes.
 """
 
+from functools import partial
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 from pydantic import TypeAdapter, ValidationError
 
 from thea_agent.api.v1.realtime import authenticated
+from thea_agent.api.v1.room_turns import ask_aloud
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.security import configured_token
 from thea_agent.core.services import AppServices
-from thea_contracts import DesktopFocus, DesktopHello, DesktopReport, DesktopResult, FromDesktop, ToDesktop
+from thea_contracts import (
+    DesktopAsking,
+    DesktopFocus,
+    DesktopHello,
+    DesktopReport,
+    DesktopResult,
+    FromDesktop,
+    ToDesktop,
+)
 
 router = APIRouter(tags=["desktop"])
-_messages: TypeAdapter[DesktopHello | DesktopResult | DesktopReport | DesktopFocus] = TypeAdapter(FromDesktop)
+_messages: TypeAdapter[DesktopHello | DesktopAsking | DesktopResult | DesktopReport | DesktopFocus] = TypeAdapter(
+    FromDesktop
+)
 
 
 class _App:
@@ -38,6 +50,7 @@ async def desktop(websocket: WebSocket, settings: Annotated[Settings, Depends(ge
         await websocket.close(code=status.WS_1011_INTERNAL_ERROR)
         return
     link, app = services.desktop, _App(websocket)
+    link.on_asking = partial(ask_aloud, services)
     await websocket.send_json({"type": "ready"})
     try:
         while True:
@@ -50,6 +63,8 @@ async def desktop(websocket: WebSocket, settings: Annotated[Settings, Depends(ge
                 await websocket.send_json({"type": "attached"})
                 if not message.actions:  # switched off: whatever was in front is none of her business now
                     services.companion.forget()
+            elif isinstance(message, DesktopAsking):
+                link.asking(app, message)
             elif isinstance(message, DesktopResult):
                 link.receive(app, message)
             elif isinstance(message, DesktopFocus):

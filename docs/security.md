@@ -45,16 +45,18 @@ can act on all of them. Treat her like a password manager with arms.
 
 - `thea.tools.requires_confirm` marks tools that need a human yes. The agent
   pauses, asks over the originating channel (or pushes an approval), and waits
-  for `POST /api/v1/approvals/resolve`.
+  for `POST /api/v1/approvals/resolve`, or a yes or no in his own words
+  ([ADR 0025](decisions/0025-relaxed-and-a-spoken-yes.md)).
 - These should always require confirmation:
   - unlocking doors or disarming anything
   - spending or moving money
   - sending messages as you
-  - deleting data
-  - on your PC: deleting, installing, uploading, publishing, and more once she
+  - deleting data for good
+  - on your PC: deleting for good, installing, uploading, publishing, and more once she
     has read something that could steer her ([desktop.md](desktop.md#safety))
 - Harmless, reversible writes happen without a question, until text other people
-  wrote is read in that turn ([ADR 0017](decisions/0017-acting-without-asking.md)).
+  wrote is read in that turn ([ADR 0017](decisions/0017-acting-without-asking.md)). With "Relaxed about permission" on,
+  not even then.
 - Only tools whose integration is configured and enabled are offered to the
   model at all (the registry's availability check).
 

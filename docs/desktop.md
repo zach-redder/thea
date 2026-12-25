@@ -9,8 +9,9 @@ The desktop app (`apps/desktop`, Tauri 2) does two things:
    Claude Code. The app asks you first about what can't be taken back.
 
 Decisions: [ADR 0006](decisions/0006-tauri-desktop.md),
-[ADR 0016](decisions/0016-desktop-bridge-inside-the-app.md) and
-[ADR 0020](decisions/0020-asking-only-when-it-counts.md).
+[ADR 0016](decisions/0016-desktop-bridge-inside-the-app.md),
+[ADR 0020](decisions/0020-asking-only-when-it-counts.md) and
+[ADR 0025](decisions/0025-relaxed-and-a-spoken-yes.md).
 
 ## Using it
 
@@ -27,6 +28,7 @@ Decisions: [ADR 0006](decisions/0006-tauri-desktop.md),
 |---|---|
 | Hold Ctrl+Alt+Space | Talk; let go to send |
 | Tap it | Hands-free; tap again to stop |
+| F11 | Full screen, and back |
 
 ## How a request travels
 
@@ -41,7 +43,7 @@ sequenceDiagram
     App->>App: checks it (policy.rs)
     opt it can't be taken back, or she has read something that could steer her
         App->>You: "Open this file?" + the real path
-        You->>App: Allow once
+        You->>App: Allow once, or say yes
     end
     App->>App: does it
     App->>Agent: result
@@ -79,7 +81,7 @@ something for 20 seconds, she may say one thing about it, and usually doesn't
 
 | Tool | Notes |
 |---|---|
-| `desktop_open` | A folder, a common document, picture, sound or video, a web page, or an app by its Start menu name |
+| `desktop_open` | A folder, a common document, picture, sound or video, a web page, a Spotify link, a Windows settings page, or an app or Steam game by name: from the Start menu, Steam's libraries, the desktop's shortcuts and registered programs |
 | `desktop_read` | Clipboard text, or the title of the window in front |
 | `desktop_screenshot` | One screen, scaled to 1280 px. 1 is the main one |
 | `desktop_command` | PowerShell, up to 60 s |
@@ -95,14 +97,14 @@ something for 20 seconds, she may say one thing about it, and usually doesn't
 
   | THEA has read | Asks first |
   |---|---|
-  | Nothing | Deleting, installing, uploading, publishing, registry and service changes, Shift+Delete |
-  | Your screen or your files | Also commands beyond the everyday ones (showing, building, testing, local git), files that can run or that configure programs |
-  | Mail, web pages, downloads, or words that may not be yours | Also any command that does more than show something, unknown web pages, downloaded files, the clipboard, Claude Code |
+  | Nothing | Deleting for good, installing, uploading, publishing, registry and service changes, Shift+Delete, Enter in a chat or mail program |
+  | Your screen or your files | Also commands that reach another computer or the web, run something from Downloads, or hide what they do |
+  | Mail, web pages, downloads, or words that may not be yours | **Only when "Relaxed about permission" is off:** also any command that does more than show something, files that can run, the Recycle Bin, unknown web pages, downloaded files, the clipboard, Claude Code. When it's on, the same as the row above |
 
   Everything else just happens: clicking, typing, searching, opening programs, pages and documents, moving windows
   and files.
-- **Typing is judged by where it lands** (`place` in `bridge/src/windows.rs`). A terminal or code editor asks once
-  anything was read. The Start menu, dialogs, folder windows and programs it doesn't know ask for words that start programs. Enter in a chat
+- **Typing is judged by where it lands** (`place` in `bridge/src/windows.rs`). In a terminal, a
+  code editor, the Start menu, dialogs, folder windows and programs it doesn't know, typed words are judged like a command. Enter in a chat
   or mail program always asks, because it sends.
 - **The app can't tell what a click does.** THEA is told to ask before the click that
   sends, posts, buys or deletes, but that is judgment, not a lock.
@@ -123,7 +125,9 @@ something for 20 seconds, she may say one thing about it, and usually doesn't
   installed programs, AppData and startup folders. This is a backstop, not a
   sandbox (ADR 0016).
 - Every request and its answer is in the audit log (`thea.tool_calls`).
-- Approvals are never given by voice.
+- **You can answer out loud** ("yes", "go ahead", "no"), and she says the question if you were talking in the room. A
+  yes counts only when it's nothing but a yes, one thing is waiting, and it isn't someone else's voice. Your own words
+  decide that in code (`runtime/answers.py`), never the model.
 
 ## Code
 

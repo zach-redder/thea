@@ -14,12 +14,15 @@ export function Composer({ talk, disabled }: { talk: Conversation; disabled: boo
   const [draft, setDraft] = useState('')
   const aloud = useReadAloud()
   // She can be stopped as long as she's at it, in the room too.
-  const working = talk.busy || (!draft.trim() && ['thinking', 'speaking'].includes(talk.orb))
+  const asked = talk.approvals.length > 0 // a typed yes or no is the answer
+  const working =
+    (talk.busy && !(asked && draft.trim())) ||
+    (!draft.trim() && ['thinking', 'speaking'].includes(talk.orb))
 
   function send(event: React.FormEvent) {
     event.preventDefault()
     const message = draft.trim()
-    if (!message || talk.busy) return
+    if (!message || (talk.busy && !asked)) return
     setDraft('')
     conversation.sendTyped(message)
   }
@@ -35,7 +38,7 @@ export function Composer({ talk, disabled }: { talk: Conversation; disabled: boo
           id="message"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Ask THEA anything"
+          placeholder={asked ? 'Yes or no?' : 'Ask THEA anything'}
           autoComplete="off"
           enterKeyHint="send"
           className="min-h-12 min-w-0 flex-1 bg-transparent pl-5 text-base placeholder:text-muted focus-visible:outline-none"
@@ -89,7 +92,9 @@ function MicButton({ talk, disabled }: { talk: Conversation; disabled: boolean }
   return (
     <button
       type="button"
-      disabled={disabled || (talk.busy && !live && talk.orb !== 'speaking')}
+      disabled={
+        disabled || (talk.busy && !live && talk.orb !== 'speaking' && talk.approvals.length === 0)
+      }
       aria-pressed={lit}
       aria-label={label}
       title={label}

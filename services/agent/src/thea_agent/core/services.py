@@ -50,6 +50,7 @@ from thea_agent.memory.session_end import SessionCloser
 from thea_agent.memory.tools import memory_tools
 from thea_agent.memory.transcripts import Transcripts, transcript_tools
 from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
+from thea_agent.runtime.answers import Answers
 from thea_agent.runtime.arrival import Arrival
 from thea_agent.runtime.companion import Companion, quiet_hours
 from thea_agent.runtime.context_builder import ClaudeRequest
@@ -134,6 +135,9 @@ class AppServices:
     guests: Guests
     nudges: Nudges
     arrival: Arrival
+    answers: Answers
+    # Who is talking in the room right now, and with which voice, so a question on the PC can be said there too.
+    room_voice: tuple[RoomVoice, str] | None = None
     answering: Answering | None = None  # the newest spoken turn
     answering_guest: Answering | None = None  # and the newest answer to someone who isn't surely Zach
     background: set[asyncio.Task[None]] = field(default_factory=set)  # answers being given in a room
@@ -463,6 +467,7 @@ def assemble_services(
         voice=voice,
         live=live,
         room_turn=room_turn,
+        answers=Answers(control, desktop, clock),
         companion=companion,
         helpers=helpers,
         guests=Guests(session_factory, llm, clock),

@@ -16,4 +16,4 @@ async def receive_trigger(trigger: Trigger, services: Services) -> None:
     """Words heard in a room are answered there, in the background. The phone has its own endpoint."""
     if not isinstance(trigger, VoiceUtterance):
         not_implemented("trigger handling")
-    room_turns.start(services, trigger, lambda: chosen_voice(services))
+    await room_turns.hear(services, trigger, lambda: chosen_voice(services))

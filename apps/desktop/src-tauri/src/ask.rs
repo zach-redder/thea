@@ -1,5 +1,5 @@
-//! The question in front of everything the bridge does. Its page ships with the app and is the only one
-//! that may answer; no answer is a no.
+//! The question in front of what needs a yes. Its page ships with the app and is the only one that may answer, apart
+//! from Zach saying yes or no out loud, which the agent passes on (ADR 0025). No answer is a no.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -69,6 +69,11 @@ pub fn decide(window: WebviewWindow, desk: State<'_, Desk>, id: String, yes: boo
     if desk.answer(&id, yes, Instant::now()) {
         let _ = window.hide();
     }
+}
+
+/// Said instead of clicked. `ask` hides the window.
+pub fn answered_aloud(app: &AppHandle, id: &str, yes: bool) {
+    app.state::<Desk>().answer(id, yes, Instant::now());
 }
 
 /// Clears the question and hides the window however the asking ends, a stop included.
