@@ -149,16 +149,19 @@ fn is_hers(program: String, title: &str) -> bool {
     hers(&program, title, own.as_deref().unwrap_or("thea-desktop.exe"))
 }
 
-/// The app, or a browser showing the same pages: every one of them is titled THEA.
+/// The app, or a browser showing the same pages: every one of them is titled THEA. A program that
+/// isn't known counts as a browser.
 fn hers(program: &str, title: &str, own: &str) -> bool {
-    const BROWSERS: [&str; 9] = ["chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "arc", "zen"];
+    // The project's folder is called thea too.
+    const NO_BROWSER: &str = "code cursor windsurf devenv idea64 pycharm64 webstorm64 rider64 studio64 sublime_text \
+        zed explorer notepad windowsterminal conhost powershell pwsh cmd obsidian notion spotify githubdesktop";
     let (program, title) = (program.to_lowercase(), title.trim().to_lowercase());
     let name = program.strip_suffix(".exe").unwrap_or(&program);
     if program == own.to_lowercase() || ["thea", "thea-desktop"].contains(&name) {
         return true;
     }
     let rest = title.strip_prefix("thea");
-    BROWSERS.contains(&name)
+    !NO_BROWSER.split_whitespace().any(|n| n == name)
         && rest.is_some_and(|r| {
             r.is_empty() || [" - ", " \u{2013} ", " \u{2014} ", " and "].iter().any(|s| r.starts_with(s))
         })
@@ -480,7 +483,9 @@ mod tests {
             ("chrome.exe", "THEA - Google Chrome"),
             ("msedge.exe", "THEA and 3 more pages - Personal - Microsoft Edge"),
             ("firefox.exe", "THEA \u{2014} Mozilla Firefox"),
-            ("chrome.exe", "THEA"), // installed from the browser
+            ("chrome.exe", "THEA"),                       // installed from the browser
+            ("librewolf.exe", "THEA \u{2014} LibreWolf"), // a browser nobody listed
+            ("", "THEA - Google Chrome"),                 // an elevated one doesn't say what it is
         ] {
             assert!(hers(program, title, "bridge-test.exe"), "{program} {title}");
         }

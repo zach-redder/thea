@@ -114,8 +114,9 @@ something for 20 seconds, she may say one thing about it, and usually doesn't
 - Stopping her also stops the mouse and keyboard, before the next step or within
   20 letters. No question is shown while she's using them.
 - **She can't answer her own questions.** The app refuses clicks and keys in THEA's own window, in the app or in a
-  browser tab, even after a yes. The agent sends no mouse or keyboard work while an approval is waiting, and stops
-  what is under way when a new one comes up.
+  browser tab, even after a yes. The agent sends no clicks, keys or commands while an approval is waiting, and stops
+  the mouse and keyboard when a new one comes up. A command that presses keys or drives windows always asks. A script
+  that hides it could still get through, so this is a backstop too.
 - Off limits: folders like `.ssh`, `.env` and key files, browser and Windows
   credential stores, network paths, and commands that delete folders, touch
   disks, switch off protection or hide what they do. For files also Windows,

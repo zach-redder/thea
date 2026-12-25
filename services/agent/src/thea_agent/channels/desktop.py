@@ -32,8 +32,8 @@ logger = logging.getLogger(__name__)
 NOT_OPEN = "The THEA app isn't open on the computer."
 CLOSED = "The THEA app closed before that was done."
 QUESTION_FIRST = (
-    "A question is waiting for Zach, and the mouse and keyboard stay still until it's answered: "
-    "a click could answer it. Tell them what it's waiting for."
+    "A question is waiting for Zach, so no mouse, keyboard or commands until it's answered: "
+    "they could answer it. Tell them what it's waiting for."
 )
 KEEP_JOBS = 10
 
@@ -123,7 +123,8 @@ class DesktopLink:
         if action not in self._actions:
             raise ToolFailure("That's switched off in the THEA app on the computer.")
         hands = action is DesktopAction.INPUT
-        if hands and await self._control.pending_approvals():
+        # A command can press keys too. One already running is left to finish: half done is worse.
+        if (hands or action is DesktopAction.COMMAND) and await self._control.pending_approvals():
             raise ToolFailure(QUESTION_FIRST)
         request = DesktopRequest(action=action, arguments=arguments, caution=caution)
         loop = asyncio.get_running_loop()

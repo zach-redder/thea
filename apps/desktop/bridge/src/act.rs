@@ -223,10 +223,10 @@ fn answers_herself(step: &Step, front: bool, under: bool) -> bool {
     match step {
         Step::Click { .. } | Step::DoubleClick { .. } | Step::RightClick { .. } => under,
         Step::Type { .. } => front,
-        // The Windows key and Alt+Tab only lead out of it.
+        // These only lead out of it. In exactly this order: "enter+win" would press Enter first.
         Step::Press { keys } => {
             let keys = keys.to_lowercase().replace(' ', "");
-            front && keys != "alt+tab" && !keys.split('+').any(|k| k == "win")
+            front && !["win", "win+d", "win+e", "win+r", "win+s", "alt+tab"].contains(&keys.as_str())
         }
         Step::Move { .. } | Step::Scroll { .. } => false,
     }
@@ -306,20 +306,28 @@ fn perform(hands: &mut Enigo, step: &Step, view: View) -> Result<(), String> {
         let (x, y) = view.place(x, y)?;
         hands.move_mouse(x, y, Coordinate::Abs).map_err(text)
     };
+    // Looked at again for every press of the button: a window can come up while the mouse is on its way.
+    let press = |hands: &mut Enigo, button: Button, x: i32, y: i32| {
+        let (x, y) = view.place(x, y)?;
+        if windows::hers_at(x, y) {
+            return Err(HER_OWN.to_string());
+        }
+        hands.button(button, Direction::Click).map_err(text)
+    };
     match step {
         Step::Move { x, y } => go(hands, *x, *y),
         Step::Click { x, y } => {
             go(hands, *x, *y)?;
-            hands.button(Button::Left, Direction::Click).map_err(text)
+            press(hands, Button::Left, *x, *y)
         }
         Step::DoubleClick { x, y } => {
             go(hands, *x, *y)?;
-            hands.button(Button::Left, Direction::Click).map_err(text)?;
-            hands.button(Button::Left, Direction::Click).map_err(text)
+            press(hands, Button::Left, *x, *y)?;
+            press(hands, Button::Left, *x, *y)
         }
         Step::RightClick { x, y } => {
             go(hands, *x, *y)?;
-            hands.button(Button::Right, Direction::Click).map_err(text)
+            press(hands, Button::Right, *x, *y)
         }
         Step::Scroll { x, y, amount } => {
             if let (Some(x), Some(y)) = (x, y) {
@@ -778,7 +786,18 @@ mod tests {
             assert!(answers_herself(step, false, true), "{step:?}");
             assert!(!answers_herself(step, true, false), "what is clicked counts, not what is in front: {step:?}");
         }
-        for step in [typed("yes"), press("enter"), press("space"), press("tab"), press("ctrl+v")] {
+        for step in [
+            typed("yes"),
+            press("enter"),
+            press("space"),
+            press("tab"),
+            press("ctrl+v"),
+            press("enter+win"),
+            press("space+win"),
+            press("tab+win"),
+            press("win+enter"),
+            press("enter+alt+tab"),
+        ] {
             assert!(answers_herself(&step, true, false), "{step:?}");
             assert!(!answers_herself(&step, false, true), "{step:?}");
         }

@@ -271,6 +271,8 @@ async def test_no_mouse_or_keyboard_while_a_question_waits_for_zach() -> None:
     control.pending = ["a question"]
     with pytest.raises(ToolFailure, match="waiting for Zach"):
         await link.ask(DesktopAction.INPUT, {"steps": []}, since=datetime.now(UTC), limit_s=5)
+    with pytest.raises(ToolFailure, match="waiting for Zach"):  # a command can press keys too
+        await link.ask(DesktopAction.COMMAND, {"command": "x"}, since=datetime.now(UTC), limit_s=5)
     assert app.got == []
     done = await link.ask(DesktopAction.SCREENSHOT, {}, since=datetime.now(UTC), limit_s=5)
     assert isinstance(done, DesktopResult), "looking is fine"

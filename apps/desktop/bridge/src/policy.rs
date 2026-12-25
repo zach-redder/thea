@@ -493,6 +493,9 @@ static FINAL: LazyLock<Regex> = LazyLock::new(|| {
         r"|\b(curl(\.exe)?|wget|iwr|irm|invoke-(webrequest|restmethod))\b[^|;\n]*\s(-d|-f|-t|-x|--data\S*|--form\S*|--upload-file|--request|-method|-body|-infile|--post\S*)\b",
         r"|\breg(\.exe)?\s+add\b|\b(set|new|rename)-item(property)?\b[^|;\n]*\bhk(cu|lm|cr|u):?",
         r"|\b(set|stop|new)-service\b|\bsc(\.exe)?\s+(config|create|stop|delete)\b",
+        // Pressing keys, clicking and driving windows from a script goes around every check on her hands.
+        r"|sendkeys|sendwait|appactivate|sendinput|(mouse|keybd)_event|(post|send)message|setcursorpos",
+        r"|uiautomation|user32|dllimport|\badd-type\b|pyautogui|pynput|autohotkey|\bnircmd",
     ))
     .expect("a valid pattern")
 });
@@ -1582,5 +1585,25 @@ mod tests {
         ] {
             assert!(check(Action::Input, &json!({ "steps": bad })).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_command_that_presses_keys_or_clicks_always_asks() {
+        for text in [
+            "(New-Object -ComObject WScript.Shell).SendKeys('{ENTER}')",
+            "[System.Windows.Forms.SendKeys]::SendWait(' ')",
+            "$w.AppActivate('THEA')",
+            "Add-Type -MemberDefinition $code -Name U -Namespace W",
+            "[DllImport(\"user32.dll\")]",
+            "[U]::mouse_event(2,0,0,0,0)",
+            "[U]::keybd_event(13,0,0,0)",
+            "[U]::SendInput(1,$i,28)",
+            "[U]::PostMessage($h,0x100,13,0)",
+            "Add-Type -AssemblyName UIAutomationClient",
+            "python -c \"import pyautogui; pyautogui.click(5,5)\"",
+        ] {
+            assert!(run(text).asks(Caution::None), "{text}");
+        }
+        assert!(!run("Get-Process").asks(Caution::None));
     }
 }
