@@ -19,6 +19,7 @@ from thea_contracts.commands import (
     phrase_key,
 )
 from thea_contracts.desktop import (
+    Caution,
     DesktopAction,
     DesktopCancel,
     DesktopHello,
@@ -32,6 +33,7 @@ from thea_contracts.desktop import (
 from thea_contracts.events import PhoneContext, RoomActivity, Trigger, TriggerSource, VisionEvent, VoiceUtterance
 
 __all__ = [
+    "Caution",
     "MAX_RECORDING_BYTES",
     "SPEECH_SAMPLE_RATE",
     "Command",

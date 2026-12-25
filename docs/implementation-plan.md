@@ -493,6 +493,8 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
 - [x] The bridge: file/app/URL, clipboard/active window, screenshot, command,
   mouse and keyboard. Inside the app, with no port (ADR 0016).
 - [x] Per-action confirmation in the app's own window; deny list; audit log.
+- [x] Full use of the PC: files, windows, any screen, longer jobs; asks only about
+  what can't be taken back, and more after reading something (ADR 0018).
 - [x] Claude Code dispatch: start a session (always confirmed), report back when it
   finishes.
 - *Accept:* ✅ THEA opened a file after a confirmation (live, 2026-12-24); quitting

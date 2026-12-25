@@ -4,12 +4,13 @@ The desktop app (`apps/desktop`, Tauri 2) does two things:
 
 1. **THEA on your desktop:** her window, a tray icon, native notifications, and
    push-to-talk from any program with **Ctrl+Alt+Space**.
-2. **THEA using your desktop:** she can ask to open things, look at the screen,
-   run a command, use the mouse and keyboard, or start Claude Code. You approve
-   each request in the app.
+2. **THEA using your desktop:** she opens things, looks at the screen, works with
+   files and windows, runs commands, uses the mouse and keyboard, and starts
+   Claude Code. The app asks you first about what can't be taken back.
 
-Decisions: [ADR 0006](decisions/0006-tauri-desktop.md) and
-[ADR 0016](decisions/0016-desktop-bridge-inside-the-app.md).
+Decisions: [ADR 0006](decisions/0006-tauri-desktop.md),
+[ADR 0016](decisions/0016-desktop-bridge-inside-the-app.md) and
+[ADR 0018](decisions/0018-full-use-of-the-pc.md).
 
 ## Using it
 
@@ -19,7 +20,8 @@ Decisions: [ADR 0006](decisions/0006-tauri-desktop.md) and
    Tailscale setup) and the `THEA_API_TOKEN` from `.env`.
 3. Closing the window keeps her in the tray. **Quit** in the tray menu ends
    everything, her access to the PC included. **Let THEA ask to use this PC** in
-   the same menu takes only that access away.
+   the same menu takes only that access away. **Use this PC without asking each
+   time**, when switched off, makes it ask about everything.
 
 | Shortcut | Does |
 |---|---|
@@ -37,34 +39,47 @@ sequenceDiagram
     App->>Agent: connects out, token first, then what it can do
     Agent->>App: request: open C:\...\lease.pdf
     App->>App: checks it (policy.rs)
-    App->>You: "Open this file?" + the real path
-    You->>App: Allow once
+    opt it can't be taken back, or she has read something that could steer her
+        App->>You: "Open this file?" + the real path
+        You->>App: Allow once
+    end
     App->>App: does it
     App->>Agent: result
 ```
 
 - The PC never accepts a connection. Nothing in the app listens on a port.
 - The tools (`thea_agent/tools/desktop/`) are offered to the model only while the
-  app is connected. The tool list is chosen again when the prompt cache has gone
-  cold (5 minutes of quiet), so opening the app mid-conversation can take that
-  long to count. Closing it counts at once: a request then fails.
+  app is connected. Opening it counts from the next thing you say. Closing it
+  counts at once: a request then fails.
+- A job on the PC gets up to 20 steps instead of 6, on the better model, and
+  only the last two screenshots are kept.
 - Switch the whole group off in `thea.tools` (`desktop_control`).
 
 | Tool | Notes |
 |---|---|
 | `desktop_open` | A folder, a common document, picture, sound or video, a web page, or an app by its Start menu name |
 | `desktop_read` | Clipboard text, or the title of the window in front |
-| `desktop_screenshot` | The main screen, scaled to 1280 px |
+| `desktop_screenshot` | One screen, scaled to 1280 px. 1 is the main one |
 | `desktop_command` | PowerShell, up to 60 s |
+| `desktop_files` | List, search, read, write, append, move, copy, new folder, Recycle Bin. A replaced file goes to the Recycle Bin first; move and copy never overwrite |
+| `desktop_windows` | List the open windows; focus, minimize, maximize or close one |
 | `desktop_input` | Up to 10 clicks, keys or texts, placed on the last screenshot |
 | `desktop_code` | `claude -p` in a folder. She reports back when it's done; up to an hour. It edits files but can't run commands, so no tests, and the folder's own Claude settings, hooks and MCP servers are ignored |
 
 ## Safety
 
-- **The app decides what it asks about**, not the agent. Opening a Start menu app,
-  a document or a fixed list of well-known pages, and reading the front window's
-  title, happen at once. Everything else is asked every time. A switch in the
-  app makes it ask about all of it ([ADR 0017](decisions/0017-acting-without-asking.md)).
+- **The app decides what it asks about**, not the agent. It depends on what she has
+  read since you spoke:
+
+  | She has read | Just happens | Asks first |
+  |---|---|---|
+  | Nothing | Nearly everything | Deleting, installing, uploading, publishing, registry and service changes |
+  | Your screen or your files | Looking, clicking, typing, apps, documents, moving files, commands that only show something | Also the clipboard, other commands, unknown web pages, Win+R, files that can run, Claude Code |
+  | Mail, web pages, downloads, or words that may not be yours | Screenshot, window titles | Everything else |
+
+- **The app can't tell what a click does.** She's told to ask before the click that
+  sends, posts, buys or deletes, but that is her judgment, not a lock.
+- After reading anything, she can't type into a terminal window without a yes.
 - The question shows what will happen, resolved: the real path, the app's real
   name, the full command. Text with hidden characters or padding is refused.
 - The window doesn't take the keyboard, and Allow works only after a moment, so
@@ -74,7 +89,8 @@ sequenceDiagram
   20 letters. No question is shown while she's using them.
 - Off limits: folders like `.ssh`, `.env` and key files, browser and Windows
   credential stores, network paths, and commands that delete folders, touch
-  disks, switch off protection or hide what they do. This is a backstop, not a
+  disks, switch off protection or hide what they do. For files also Windows,
+  installed programs, AppData and startup folders. This is a backstop, not a
   sandbox (ADR 0016).
 - Every request and its answer is in the audit log (`thea.tool_calls`).
 - Approvals are never given by voice.
@@ -84,7 +100,7 @@ sequenceDiagram
 | Path | Role |
 |---|---|
 | `apps/desktop/bridge/src/policy.rs` | What may be asked, and what the question says |
-| `apps/desktop/bridge/src/act.rs` | Doing it |
+| `apps/desktop/bridge/src/act.rs`, `files.rs`, `windows.rs` | Doing it |
 | `apps/desktop/bridge/src/protocol.rs` | The messages, mirroring `thea_contracts/desktop.py` |
 | `apps/desktop/src-tauri/src/link.rs` | The connection |
 | `apps/desktop/src-tauri/src/ask.rs`, `ui/ask.*` | The question |

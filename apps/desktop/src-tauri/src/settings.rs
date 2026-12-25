@@ -17,7 +17,7 @@ pub struct Settings {
     #[serde(default = "on")]
     pub access: bool, // whether THEA may ask to use this PC at all
     #[serde(default = "on")]
-    pub free: bool, // whether harmless things happen without a question (policy::Plan::harmless)
+    pub free: bool, // whether she only asks about what policy::Plan::asks says; off: about everything
 }
 
 fn on() -> bool {

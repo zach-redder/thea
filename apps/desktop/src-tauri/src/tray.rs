@@ -19,7 +19,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open THEA", true, None::<&str>)?;
     let access = CheckMenuItem::with_id(app, "access", "Let THEA ask to use this PC", true, allowed, None::<&str>)?;
     let free = settings::load(app).is_none_or(|s| s.free);
-    let free = CheckMenuItem::with_id(app, "free", "Open apps and documents without asking", true, free, None::<&str>)?;
+    let free = CheckMenuItem::with_id(app, "free", "Use this PC without asking each time", true, free, None::<&str>)?;
     let connection = MenuItem::with_id(app, "connection", "Connection...", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;

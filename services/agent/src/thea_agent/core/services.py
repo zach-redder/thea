@@ -74,6 +74,7 @@ from thea_db.transcript_store import TranscriptStore
 @dataclass
 class Answering:
     task: asyncio.Task[None]
+    unsure: bool = False  # it may have been her own voice
     acted: bool = False  # it has started a tool, so it can't be thrown away and begun again
 
 

@@ -9,9 +9,9 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
-use thea_bridge::act;
-use thea_bridge::policy::{self, Plan};
-use thea_bridge::protocol::{Action, FromAgent, Status, ToAgent, EVERY_ACTION};
+use thea_bridge::policy::{self, Plan, WindowJob};
+use thea_bridge::protocol::{Action, Caution, FromAgent, Status, ToAgent, EVERY_ACTION};
+use thea_bridge::{act, files, windows};
 use tokio::sync::{mpsc, Notify};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
@@ -77,13 +77,13 @@ async fn session(app: &AppHandle, settings: &settings::Settings, token: &str) ->
     let _ = send.send(ToAgent::DesktopHello { computer, actions });
     tray::say(app, if settings.access { "THEA: connected" } else { "THEA: connected, no access to this PC" });
 
-    let (work, mut jobs) = mpsc::unbounded_channel::<(String, Action, Value, bool)>();
+    let (work, mut jobs) = mpsc::unbounded_channel::<(String, Action, Value, Caution)>();
     let cancelled = Cancelled::default();
     let access = settings.access;
     let handling = async {
-        while let Some((id, action, arguments, careful)) = jobs.recv().await {
+        while let Some((id, action, arguments, caution)) = jobs.recv().await {
             let answer = tokio::select! {
-                answer = handle(app, &id, (action, &arguments), careful, access, &send) => answer,
+                answer = handle(app, &id, (action, &arguments), caution, access, &send) => answer,
                 () = cancelled.wait_for(&id) => continue, // the agent has moved on; dropping it ends it
             };
             let _ = send.send(answer);
@@ -109,8 +109,8 @@ async fn session(app: &AppHandle, settings: &settings::Settings, token: &str) ->
         while let Ok(Some(Ok(message))) = tokio::time::timeout(ALIVE_EVERY * 3, read.next()).await {
             let Message::Text(text) = message else { continue };
             match serde_json::from_str::<FromAgent>(&text) {
-                Ok(FromAgent::DesktopRequest { id, action, arguments, careful }) => {
-                    let _ = work.send((id, action, arguments, careful));
+                Ok(FromAgent::DesktopRequest { id, action, arguments, caution }) => {
+                    let _ = work.send((id, action, arguments, caution));
                 }
                 Ok(FromAgent::DesktopCancel { request_id }) => cancelled.add(request_id),
                 Ok(FromAgent::DesktopNote { title, body }) => {
@@ -154,7 +154,7 @@ async fn handle(
     app: &AppHandle,
     id: &str,
     (action, arguments): (Action, &Value),
-    careful: bool,
+    caution: Caution,
     access: bool,
     send: &mpsc::UnboundedSender<ToAgent>,
 ) -> ToAgent {
@@ -182,11 +182,17 @@ async fn handle(
             Err(why) => return end(Status::Error, why, None),
         }
     }
+    if let Plan::Windows(WindowJob::Change { act, title }) = &plan {
+        match windows::find(title) {
+            Ok(title) => plan = Plan::Windows(WindowJob::Change { act: *act, title }),
+            Err(why) => return end(Status::Error, why, None),
+        }
+    }
     while act::hands_busy() {
         tokio::time::sleep(Duration::from_millis(20)).await; // a stopped one finishing its last step
     }
     // Read now, not when it connected: the tray switch counts from the next request on.
-    let free = !careful && plan.harmless() && settings::load(app).is_some_and(|s| s.free);
+    let free = !plan.asks(caution) && settings::load(app).is_some_and(|s| s.free);
     if !free {
         match ask::ask(app, id, &plan).await {
             Some(true) => {}
@@ -194,7 +200,7 @@ async fn handle(
             None => return end(Status::Timeout, String::new(), None),
         }
     }
-    match perform(app, id, plan, entry, send).await {
+    match perform(app, id, plan, entry, !free || caution == Caution::None, send).await {
         Ok((output, image)) => {
             ToAgent::DesktopResult { request_id: id.into(), status: Status::Done, asked: !free, output, image }
         }
@@ -219,6 +225,7 @@ async fn perform(
     id: &str,
     plan: Plan,
     entry: Option<String>,
+    terminals: bool,
     send: &mpsc::UnboundedSender<ToAgent>,
 ) -> Done {
     let opened = |result: Result<(), tauri_plugin_opener::Error>| match result {
@@ -233,17 +240,20 @@ async fn perform(
             Ok((format!("Opened {name}."), None))
         }
         Plan::ReadClipboard => blocking(act::clipboard).await.map(|text| (text, None)),
-        Plan::ReadActiveWindow => act::active_window().map(|title| (title, None)),
-        Plan::Screenshot => look().await,
+        Plan::ReadActiveWindow => windows::active().map(|title| (title, None)),
+        Plan::Screenshot { screen } => look(screen).await,
         Plan::Command { command, folder } => act::command(&command, folder.as_deref()).await.map(|out| (out, None)),
         Plan::Input(steps) => {
             tokio::time::sleep(Duration::from_millis(250)).await; // the question has to be gone first
             let stop = StopOnDrop::default();
             let flag = stop.0.clone();
-            blocking(move || act::input(&steps, &flag)).await?;
+            blocking(move || act::input(&steps, &flag, terminals)).await?;
             tokio::time::sleep(Duration::from_millis(700)).await; // and the screen has to catch up
-            look().await
+            look(act::last_screen()).await
         }
+        Plan::Files(job) => blocking(move || files::run(&job)).await.map(|text| (text, None)),
+        Plan::Windows(WindowJob::List) => windows::list().map(|text| (text, None)),
+        Plan::Windows(WindowJob::Change { act, title }) => windows::change(act, &title).map(|text| (text, None)),
         Plan::Code { folder, task } => {
             let link = app.state::<Link>();
             if link.coding.swap(true, Ordering::SeqCst) {
@@ -270,8 +280,8 @@ async fn perform(
     }
 }
 
-async fn look() -> Done {
-    blocking(act::screenshot).await.map(|(text, picture)| (text, Some(picture)))
+async fn look(screen: usize) -> Done {
+    blocking(move || act::screenshot(screen)).await.map(|(text, picture)| (text, Some(picture)))
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {

@@ -12,13 +12,31 @@ pub enum Action {
     Command,
     Input,
     Code,
+    Files,
+    Windows,
 }
 
-pub const EVERY_ACTION: [Action; 6] =
-    [Action::Open, Action::Read, Action::Screenshot, Action::Command, Action::Input, Action::Code];
+pub const EVERY_ACTION: [Action; 8] = [
+    Action::Open,
+    Action::Read,
+    Action::Screenshot,
+    Action::Command,
+    Action::Input,
+    Action::Code,
+    Action::Files,
+    Action::Windows,
+];
 
-fn yes() -> bool {
-    true
+/// What she has read this turn that could have been written to steer her.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Caution {
+    None,
+    /// What was on this PC's screen or in its files.
+    Screen,
+    /// Mail, web pages, messages.
+    #[default]
+    Outside,
 }
 
 /// Agent -> app.
@@ -30,9 +48,8 @@ pub enum FromAgent {
         action: Action,
         #[serde(default)]
         arguments: Value,
-        /// She has read text other people wrote, so nothing counts as harmless.
-        #[serde(default = "yes")]
-        careful: bool,
+        #[serde(default)]
+        caution: Caution,
     },
     DesktopCancel {
         request_id: String,
@@ -84,11 +101,11 @@ mod tests {
     fn reads_what_the_agent_sends_extra_fields_included() {
         let raw = json!({"id": "a1", "created_at": "2026-12-24T00:00:00Z", "kind": "desktop_request",
                          "action": "open", "arguments": {"kind": "url", "target": "https://example.com"}});
-        let FromAgent::DesktopRequest { id, action, careful, .. } = serde_json::from_value(raw).unwrap() else {
+        let FromAgent::DesktopRequest { id, action, caution, .. } = serde_json::from_value(raw).unwrap() else {
             panic!("not a request")
         };
         assert_eq!((id.as_str(), action), ("a1", Action::Open));
-        assert!(careful, "an agent that doesn't say counts as careful");
+        assert_eq!(caution, Caution::Outside, "an agent that doesn't say gets the most careful");
     }
 
     #[test]

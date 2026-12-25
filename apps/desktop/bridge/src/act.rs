@@ -13,6 +13,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 
 use crate::policy::Step;
+use crate::windows;
 
 pub const COMMAND_TIME: Duration = Duration::from_secs(60);
 pub const CODE_TIME: Duration = Duration::from_secs(60 * 60);
@@ -31,6 +32,7 @@ struct View {
     width: u32,
     height: u32,
     scale: f64,
+    screen: usize,
 }
 
 static VIEW: Mutex<Option<View>> = Mutex::new(None);
@@ -59,30 +61,18 @@ pub fn clipboard() -> Result<String, String> {
     }
 }
 
-#[cfg(windows)]
-pub fn active_window() -> Result<String, String> {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW};
-    let mut title = [0u16; 512];
-    // SAFETY: the buffer outlives the call and its real length is passed; a null window returns 0.
-    let length = unsafe { GetWindowTextW(GetForegroundWindow(), title.as_mut_ptr(), title.len() as i32) };
-    let title = String::from_utf16_lossy(&title[..length.max(0) as usize]);
-    Ok(if title.is_empty() { "No window is in front.".into() } else { title })
+/// The screen she looked at last, so what she sees after clicking is the same one.
+pub fn last_screen() -> usize {
+    VIEW.lock().unwrap_or_else(|e| e.into_inner()).map_or(1, |v| v.screen)
 }
 
-#[cfg(not(windows))]
-pub fn active_window() -> Result<String, String> {
-    Err("That only works on Windows.".into())
-}
-
-/// The main screen as (description, base64 JPEG), small enough for the model to read cheaply.
-pub fn screenshot() -> Result<(String, String), String> {
+/// A screen as (description, base64 JPEG), small enough for the model to read cheaply. 1 is the main one.
+pub fn screenshot(screen: usize) -> Result<(String, String), String> {
     let failed = "Couldn't take a screenshot";
-    let monitors = xcap::Monitor::all().map_err(said(failed))?;
-    let main = monitors
-        .iter()
-        .find(|m| m.is_primary().unwrap_or(false))
-        .or(monitors.first())
-        .ok_or("There's no screen to look at.")?;
+    let mut monitors = xcap::Monitor::all().map_err(said(failed))?;
+    monitors.sort_by_key(|m| !m.is_primary().unwrap_or(false));
+    let count = monitors.len();
+    let main = monitors.get(screen - 1).ok_or(format!("There's no screen {screen}, only {count}."))?;
     let shot = main.capture_image().map_err(said(failed))?;
     let (full_width, full_height) = shot.dimensions();
     let scale = (f64::from(full_width.max(full_height)) / f64::from(LONGEST_EDGE)).max(1.0);
@@ -93,8 +83,8 @@ pub fn screenshot() -> Result<(String, String), String> {
     let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY);
     image::DynamicImage::ImageRgba8(picture).to_rgb8().write_with_encoder(encoder).map_err(said(failed))?;
     let (left, top) = (main.x().unwrap_or(0), main.y().unwrap_or(0));
-    *VIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some(View { left, top, width, height, scale });
-    Ok((format!("The main screen, {width} by {height}."), BASE64_STANDARD.encode(jpeg)))
+    *VIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some(View { left, top, width, height, scale, screen });
+    Ok((format!("Screen {screen} of {count}, {width} by {height}."), BASE64_STANDARD.encode(jpeg)))
 }
 
 /// Keys held together, like ctrl+shift+t.
@@ -142,13 +132,20 @@ pub fn hands_busy() -> bool {
     matches!(HANDS.try_lock(), Err(std::sync::TryLockError::WouldBlock))
 }
 
-/// `stop` is looked at before every step and every few letters.
-pub fn input(steps: &[Step], stop: &AtomicBool) -> Result<(), String> {
+const IN_A_TERMINAL: &str = "A terminal is in front, and typing there runs things. Use a command instead.";
+
+/// `stop` is looked at before every step and every few letters. `terminals`: whether she may type into one.
+pub fn input(steps: &[Step], stop: &AtomicBool, terminals: bool) -> Result<(), String> {
     let _hands = HANDS.lock().unwrap_or_else(|e| e.into_inner());
     let view = VIEW.lock().unwrap_or_else(|e| e.into_inner()).ok_or("Take a screenshot first.")?;
     let failed = "The mouse or keyboard didn't respond";
     let mut hands = Enigo::new(&Settings::default()).map_err(said(failed))?;
-    each_step(steps, view, stop, |step| perform(&mut hands, step, view).map_err(|err| format!("{failed} ({err}).")))
+    each_step(steps, view, stop, |step| {
+        if !terminals && matches!(step, Step::Type { .. } | Step::Press { .. }) && windows::terminal_in_front() {
+            return Err(IN_A_TERMINAL.into());
+        }
+        perform(&mut hands, step, view).map_err(|err| format!("{failed} ({err})."))
+    })
 }
 
 fn each_step(
@@ -405,7 +402,7 @@ fn read_report(ok: bool, out: &str, err: &str) -> (bool, String) {
     }
 }
 
-fn shorten(text: &str) -> String {
+pub(crate) fn shorten(text: &str) -> String {
     if text.chars().count() <= MAX_OUTPUT {
         return text.to_string();
     }
@@ -421,7 +418,7 @@ mod tests {
 
     #[test]
     fn clicks_land_where_the_picture_showed_them() {
-        let view = View { left: 100, top: 0, width: 1280, height: 720, scale: 2.0 };
+        let view = View { left: 100, top: 0, width: 1280, height: 720, scale: 2.0, screen: 1 };
         assert_eq!(view.place(10, 20), Ok((120, 40)));
         assert!(view.place(1280, 0).is_err() && view.place(-1, 0).is_err());
     }
@@ -445,7 +442,7 @@ mod tests {
     fn stopped_input_does_nothing_more() {
         let stop = AtomicBool::new(true);
         let steps = [Step::Type { text: "x".into() }];
-        let view = View { left: 0, top: 0, width: 10, height: 10, scale: 1.0 };
+        let view = View { left: 0, top: 0, width: 10, height: 10, scale: 1.0, screen: 1 };
         let mut done = 0;
         let result = each_step(&steps, view, &stop, |_| {
             done += 1;
@@ -458,7 +455,7 @@ mod tests {
     #[test]
     fn long_text_is_typed_in_pieces_so_a_stop_can_land() {
         let stop = AtomicBool::new(false);
-        let view = View { left: 0, top: 0, width: 10, height: 10, scale: 1.0 };
+        let view = View { left: 0, top: 0, width: 10, height: 10, scale: 1.0, screen: 1 };
         let mut typed = Vec::new();
         let result = each_step(&[Step::Type { text: "x".repeat(100) }], view, &stop, |step| {
             if let Step::Type { text } = step {

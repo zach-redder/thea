@@ -3,6 +3,8 @@
 Real Postgres + Redis; the model is a script of steps (text, or tool calls) and tools are fakes.
 """
 
+import dataclasses
+import itertools
 import re
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
@@ -20,7 +22,7 @@ from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.loop import GAVE_UP_REPLY, MAX_TOOL_ROUNDS, STOPPED_REPLY, TurnDone, TurnRunner
 from thea_agent.tools.catalog import build_registry
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolFinished, ToolStarted, fence
-from thea_agent.tools.registry import ToolContext, ToolRegistry, ToolSpec
+from thea_agent.tools.registry import ToolContext, ToolOutput, ToolRegistry, ToolSpec
 from thea_db.control_store import ControlStore, PendingApproval
 from thea_db.models.thea import Config, Tools
 from thea_db.repositories import tool_repo
@@ -472,3 +474,65 @@ async def test_private_output_reaches_her_but_not_the_audit_log(
 
 def test_bank_tool_output_is_never_kept() -> None:
     assert [s.name for s in build_registry().all() if not s.keep_output] == ["get_financial_summary"]
+
+
+def pc_specs(*names: str) -> list[ToolSpec]:
+    async def look(args: dict[str, Any], ctx: ToolContext) -> str:
+        return ToolOutput("Screen 1 of 1.", f"picture{next(count)}")
+
+    count = itertools.count(1)
+    return [ToolSpec(n, "writing", "Look.", SCHEMA, look, writes=True, asks_elsewhere=True) for n in names]
+
+
+async def test_a_job_on_the_pc_gets_more_steps_a_better_model_and_only_recent_pictures(
+    config_row: None, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    llm = ScriptedLLM(*[[("desktop_screenshot", {"q": "x"})]] * 12, "All set.")
+    r, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry(pc_specs("desktop_screenshot")))
+    models: list[str] = []
+    original = llm.stream_reply
+
+    async def noting(request: ClaudeRequest, **kwargs: Any) -> AsyncIterator[StreamEvent]:
+        models.append(kwargs["model"])
+        async for event in original(request, **kwargs):
+            yield event
+
+    llm.stream_reply = noting  # type: ignore[method-assign]
+    events = [e async for e in r.run("Click it.", channel=ChannelKind.VOICE)]
+    assert events[-1].reply == "All set."  # type: ignore[union-attr]
+    assert models[0] == "model-small" and set(models[1:]) == {"model-big"}
+    pictures = [
+        part["source"]["data"]
+        for m in llm.calls[-1].messages
+        if isinstance(m["content"], list)
+        for block in m["content"]
+        if block["type"] == "tool_result" and isinstance(block["content"], list)
+        for part in block["content"]
+        if part["type"] == "image"
+    ]
+    assert pictures == ["picture11", "picture12"]
+
+
+async def test_a_tool_that_becomes_available_is_offered_at_once(
+    config_row: None, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    there = {"open": False}
+    [late] = pc_specs("desktop_open")
+    late = dataclasses.replace(late, is_available=lambda: there["open"])
+    llm = ScriptedLLM("Hey.", "Hey.", "Hey.")
+    r, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry([*specs(Recorder(), Recorder()), late]))
+    for now in (False, True, False):  # gone again: the list stays, so the prompt prefix does too
+        there["open"] = now
+        _ = [e async for e in r.run("Hi", channel=ChannelKind.WEB)]
+    assert ["desktop_open" in [t["name"] for t in c.tools] for c in llm.calls] == [False, True, True]
+
+
+async def test_words_that_may_be_her_own_voice_do_not_switch_modes(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    llm = ScriptedLLM("Say that again?", "Ok.")
+    r, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry([]))
+    _ = [e async for e in r.run("Go to sleep.", channel=ChannelKind.VOICE, unsure=True)]
+    assert len(llm.calls) == 1  # she answered instead of switching
+    _ = [e async for e in r.run("Go to sleep.", channel=ChannelKind.VOICE)]
+    assert len(llm.calls) == 1

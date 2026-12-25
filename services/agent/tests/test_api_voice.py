@@ -324,10 +324,19 @@ def test_adding_to_a_request_replaces_the_answer_being_thought_up(
 
     llm.stream_reply = stream_reply
     client = make_client(llm)
-    hear(client, "open Spotify")
+    careful: list[bool] = []
+    run = client.app.state.services.runner.run  # type: ignore[attr-defined]
+
+    def noting(*args: Any, **kwargs: Any) -> Any:
+        careful.append(kwargs["unsure"])
+        return run(*args, **kwargs)
+
+    client.app.state.services.runner.run = noting  # type: ignore[attr-defined]
+    hear(client, "open Spotify", over_her=True)
     until(lambda: len(llm.calls) == 1)
     hear(client, "and play something quiet", continues=True)
     until(lambda: [s["text"] for s in voice.in_room] == ["Both, then."])
+    assert careful == [True, True]  # adding to words that may be hers doesn't make them his
     asked = llm.calls[-1][0].messages[-1]["content"]
     assert asked == "open Spotify\n\nand play something quiet"
 

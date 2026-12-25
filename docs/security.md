@@ -51,8 +51,8 @@ can act on all of them. Treat her like a password manager with arms.
   - spending or moving money
   - sending messages as you
   - deleting data
-  - on your PC: commands, mouse and keyboard, screenshots, the clipboard, Claude
-    Code and any web address off the fixed list ([desktop.md](desktop.md))
+  - on your PC: deleting, installing, uploading, publishing, and more once she
+    has read something that could steer her ([desktop.md](desktop.md#safety))
 - Harmless, reversible writes happen without a question, until text other people
   wrote is read in that turn ([ADR 0017](decisions/0017-acting-without-asking.md)).
 - Only tools whose integration is configured and enabled are offered to the

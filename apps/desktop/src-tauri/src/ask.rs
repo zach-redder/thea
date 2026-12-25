@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn only_the_question_on_screen_can_be_answered() {
         let desk = Desk::default();
-        let mut heard = desk.put("a", &Plan::Screenshot);
+        let mut heard = desk.put("a", &Plan::Screenshot { screen: 1 });
         assert!(!desk.answer("b", true, Instant::now() + LATER));
         assert!(desk.answer("a", true, Instant::now() + LATER));
         assert_eq!(heard.try_recv(), Ok(true));
@@ -145,7 +145,7 @@ mod tests {
     #[test]
     fn a_click_meant_for_something_else_is_not_a_yes() {
         let desk = Desk::default();
-        let _heard = desk.put("a", &Plan::Screenshot);
+        let _heard = desk.put("a", &Plan::Screenshot { screen: 1 });
         assert!(!desk.answer("a", true, Instant::now()));
         assert!(desk.answer("a", false, Instant::now())); // a no always counts
     }

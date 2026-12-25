@@ -56,7 +56,7 @@ def _asleep(services: AppServices) -> bool:
 
 
 async def answer(
-    services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None], *, since: datetime
+    services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None], *, since: datetime, unsure: bool
 ) -> None:
     room = heard.room or "room"
     async with services.room_turn:  # one conversation per house: a second sentence waits for the first
@@ -69,7 +69,7 @@ async def answer(
             return
         await services.presence.noticed(room, at=utc_now(), source="voice")
         request = ChatRequest(message=heard.transcript[:MAX_MESSAGE_CHARS], channel=ChannelKind.VOICE, room=room)
-        events = _with_approvals_said(stream_turn(services.runner, request, unsure=heard.over_her))
+        events = _with_approvals_said(stream_turn(services.runner, request, unsure=unsure))
         speaker = RoomVoice(services.voice, room, uuid.uuid4().hex)
         spoken = speak_along(events, speaker, await asyncio.to_thread(voice_id))
         services.live.publish(LiveHeard(room=room, text=request.message))
@@ -88,17 +88,19 @@ def start(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], s
         return
     since = utc_now()
     before = services.answering
+    # Adding to words that may have been her own doesn't make them Zach's.
+    unsure = heard.over_her or (heard.continues and before is not None and before.unsure)
     if heard.continues and before is not None and not before.acted:
         # They weren't done. What was asked is saved, so the next turn answers both parts as one.
         before.task.cancel()
 
     async def run() -> None:
         try:
-            await answer(services, heard, voice_id, since=since)
+            await answer(services, heard, voice_id, since=since, unsure=unsure)
         except Exception as err:  # nobody is waiting on this task; never log the words
             logger.error("a spoken turn failed (%s)", type(err).__name__)
 
     task = asyncio.create_task(run())
-    services.answering = Answering(task)
+    services.answering = Answering(task, unsure)
     services.background.add(task)
     task.add_done_callback(services.background.discard)

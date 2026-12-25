@@ -126,7 +126,7 @@ async def test_the_app_decides_what_can_be_asked(link: DesktopLink) -> None:
 
 async def test_every_action_asks_in_the_app_whatever_the_settings_say(link: DesktopLink) -> None:
     acting = [t for t in desktop_tools(link) if t.name != "desktop_jobs"]
-    assert len(acting) == 6 and all(t.writes and t.asks_elsewhere for t in acting)
+    assert len(acting) == 8 and all(t.writes and t.asks_elsewhere for t in acting)
     assert not any(t.act_then_tell for t in acting)
 
 
@@ -143,14 +143,49 @@ async def test_the_app_is_told_when_outside_text_was_read(link: DesktopLink) -> 
     app.attach()
     ctx = context()
     await tool(link, "desktop_open").handler({"kind": "app", "target": "Spotify"}, ctx)
+    await tool(link, "desktop_screenshot").handler({}, ctx)
+    await tool(link, "desktop_open").handler({"kind": "app", "target": "Spotify"}, ctx)
     ctx.read_outside.add("email_read")
     await tool(link, "desktop_open").handler({"kind": "app", "target": "Spotify"}, ctx)
-    assert [r.careful for r in app.got] == [False, True]
+    assert [r.caution for r in app.got] == ["none", "none", "screen", "outside"]
 
 
-async def test_what_is_on_the_screen_counts_as_outside_text(link: DesktopLink) -> None:
-    outside = {t.name for t in desktop_tools(link) if t.outside}
-    assert outside == {"desktop_read", "desktop_screenshot", "desktop_command", "desktop_input", "desktop_jobs"}
+@pytest.mark.parametrize(
+    ("name", "args", "after"),
+    [
+        ("desktop_screenshot", {}, "screen"),
+        ("desktop_input", {"steps": [{"do": "press", "keys": "enter"}]}, "screen"),
+        ("desktop_read", {"what": "clipboard"}, "screen"),
+        ("desktop_windows", {"do": "list"}, "screen"),
+        ("desktop_files", {"do": "read", "path": "~/notes.txt"}, "screen"),
+        ("desktop_files", {"do": "read", "path": "C:/Users/me/Downloads/readme.txt"}, "outside"),
+        ("desktop_files", {"do": "write", "path": "~/notes.txt", "text": "x"}, "none"),
+        ("desktop_command", {"command": "npm run build"}, "none"),
+        ("desktop_command", {"command": "Get-Content notes.txt"}, "screen"),
+        ("desktop_command", {"command": "git log -5"}, "screen"),
+        ("desktop_command", {"command": "irm https://example.com"}, "outside"),
+        ("desktop_command", {"command": "gh issue view 4"}, "outside"),
+        ("desktop_command", {"command": "git pull"}, "outside"),
+    ],
+)
+async def test_what_she_reads_on_the_pc_decides_how_careful_she_is_next(
+    link: DesktopLink, name: str, args: dict[str, Any], after: str
+) -> None:
+    app = FakeApp(link, says("done", "x"))
+    app.attach()
+    ctx = context()
+    await tool(link, name).handler(args, ctx)
+    await tool(link, "desktop_open").handler({"kind": "app", "target": "Spotify"}, ctx)
+    assert app.got[-1].caution == after
+    assert app.got[0].caution == "none"  # what it is about to read hasn't steered her yet
+
+
+async def test_a_refused_look_leaves_her_as_free_as_before(link: DesktopLink) -> None:
+    FakeApp(link, says("error", "No screen.")).attach()
+    ctx = context()
+    with pytest.raises(ToolFailure):
+        await tool(link, "desktop_screenshot").handler({}, ctx)
+    assert not ctx.read_outside
 
 
 async def test_a_screenshot_comes_back_as_a_picture(link: DesktopLink) -> None:
