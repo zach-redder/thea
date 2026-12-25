@@ -7,6 +7,7 @@ Creating them doesn't connect anywhere; the first query or command does.
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -22,7 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from thea_agent.channels.desktop import DesktopLink
 from thea_agent.channels.live import LiveFeed
 from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, send_web_push
-from thea_agent.channels.voice import VoiceClient
+from thea_agent.channels.voice import RoomVoice, VoiceClient, VoiceUnavailable
 from thea_agent.core.config import Settings
 from thea_agent.integrations.credentials import CredentialVault
 from thea_agent.integrations.github import GitHub, GitHubSync, MergedPullRequests
@@ -43,6 +44,7 @@ from thea_agent.memory.session_end import SessionCloser
 from thea_agent.memory.tools import memory_tools
 from thea_agent.memory.transcripts import Transcripts, transcript_tools
 from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
+from thea_agent.runtime.companion import Companion
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.loop import LLM, TurnRunner
 from thea_agent.runtime.reflexes import Reflexes
@@ -65,7 +67,7 @@ from thea_db.link_store import LinkStore
 from thea_db.oauth_state_store import OAuthStateStore
 from thea_db.phone_store import PhoneStore
 from thea_db.presence_store import PresenceStore
-from thea_db.repositories import home_repo
+from thea_db.repositories import config_repo, home_repo
 from thea_db.session_store import SessionStore
 from thea_db.timing_store import TimingStore
 from thea_db.transcript_store import TranscriptStore
@@ -110,8 +112,9 @@ class AppServices:
     home: HomeAssistant
     whereabouts: Whereabouts
     syncs: list[Sync]  # background awareness jobs, one per connected integration
-    live: LiveFeed = field(default_factory=LiveFeed)
-    room_turn: asyncio.Lock = field(default_factory=asyncio.Lock)
+    live: LiveFeed
+    room_turn: asyncio.Lock  # held while someone in a room is being answered
+    companion: Companion
     answering: Answering | None = None  # the newest spoken turn
     background: set[asyncio.Task[None]] = field(default_factory=set)  # answers being given in a room
 
@@ -229,6 +232,44 @@ def assemble_services(
         registry, session_factory, control, clock=clock, on_waiting=lambda a: notifier.nudge(a, control)
     )
     today = TodayView(session_factory, calendar, habits, awareness, reminders)
+    voice = voice or VoiceClient(DEFAULT_VOICE_URL, None)
+    live, room_turn = LiveFeed(), asyncio.Lock()
+
+    async def in_the_middle_of_something() -> bool:
+        return room_turn.locked() or await transcripts.started() is not None
+
+    def her_voice() -> str | None:
+        with transaction(session_factory) as session:
+            config = config_repo.get_config(session)
+            return config.voice if config else None
+
+    async def say(text: str) -> bool:
+        """Out loud in the room, if one is listening: he has to be able to answer."""
+        chosen = await asyncio.to_thread(her_voice)
+        if chosen is None:
+            return False
+        try:
+            async with room_turn:
+                room = await voice.room()
+                if room.room is None or not room.listening:
+                    return False
+                async for _ in RoomVoice(voice, room.room, uuid.uuid4().hex).synthesize(text, chosen, None):
+                    pass
+        except VoiceUnavailable:
+            return False
+        return True
+
+    companion = Companion(
+        session_factory,
+        store,
+        redis,
+        extraction_llm,
+        live,
+        say=say,
+        note=desktop.note,
+        busy=in_the_middle_of_something,
+        clock=clock,
+    )
     return AppServices(
         engine=engine,
         session_factory=session_factory,
@@ -271,7 +312,10 @@ def assemble_services(
         reminders=reminders,
         transcripts=transcripts,
         timings=TimingStore(redis),
-        voice=voice or VoiceClient(DEFAULT_VOICE_URL, None),
+        voice=voice,
+        live=live,
+        room_turn=room_turn,
+        companion=companion,
         presence=presence,
         desktop=desktop,
         home=home,
@@ -318,6 +362,7 @@ def build_services(settings: Settings) -> AppServices:
 
 
 async def close_services(services: AppServices) -> None:
+    await services.companion.close()
     for task in services.background:
         task.cancel()
     await asyncio.gather(*services.background, return_exceptions=True)

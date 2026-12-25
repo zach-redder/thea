@@ -108,6 +108,7 @@ See [modes-and-commands.md](modes-and-commands.md).
 | GET | `/api/v1/mode` | n/a | `{mode, since, recording}`; `mode` is `active`, `private`, `asleep` or `off`; `recording` means a transcript is running |
 | POST | `/api/v1/mode` | `{mode}` | Switch → the same |
 | GET, POST | `/api/v1/brief` | `{at}` | When the morning brief arrives, `"07:30"` on his clock, or null for none |
+| GET, POST | `/api/v1/remarks` | `{on}` | Whether she may say something unasked about what's on the PC |
 | GET | `/api/v1/phrases` | n/a | `{items: [{id, phrase, request, on_button}]}` |
 | POST | `/api/v1/phrases` | `{phrase, request, on_button?}` | Add one; the same words again replace it |
 | POST | `/api/v1/phrases/delete` | `?id=` | Remove one |

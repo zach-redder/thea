@@ -37,6 +37,9 @@ class ConfigSnapshot:
     is_listening: bool = False  # the switch for every room microphone
     mode: str = "active"  # active, private, asleep or off (mode_repo.py)
     morning_brief_at: time | None = None  # on his clock; None: no brief
+    comments_unasked: bool = True  # whether she may remark on what he's doing (runtime/companion.py)
+    do_not_disturb_start: time | None = None  # on his clock; nothing unasked is said out loud from here
+    do_not_disturb_end: time | None = None
 
 
 def _float(value: Any) -> float | None:
@@ -71,6 +74,9 @@ def get_config(session: Session) -> ConfigSnapshot | None:
         is_listening=bool(row["is_listening"]),
         mode=mode,
         morning_brief_at=row["morning_brief_at"],
+        comments_unasked=row["comments_unasked"] is not False,
+        do_not_disturb_start=row["do_not_disturb_start"],
+        do_not_disturb_end=row["do_not_disturb_end"],
     )
 
 
@@ -82,6 +88,11 @@ def set_listening(session: Session, on: bool) -> None:
 def set_morning_brief(session: Session, at: time | None) -> None:
     first = select(_config.c.id).order_by(_config.c.id).limit(1).scalar_subquery()
     session.execute(update(_config).where(_config.c.id == first).values(morning_brief_at=at))
+
+
+def set_comments_unasked(session: Session, on: bool) -> None:
+    first = select(_config.c.id).order_by(_config.c.id).limit(1).scalar_subquery()
+    session.execute(update(_config).where(_config.c.id == first).values(comments_unasked=on))
 
 
 def set_privacy(session: Session, on: bool) -> None:

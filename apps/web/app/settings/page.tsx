@@ -4,6 +4,7 @@ import { ListeningToggle } from '@/components/listening-toggle'
 import { PairingCard } from '@/components/pairing-card'
 import { PhraseList } from '@/components/phrase-list'
 import { PushToggle } from '@/components/push-toggle'
+import { RemarksToggle } from '@/components/remarks-toggle'
 import { SoundToggle } from '@/components/sound-toggle'
 
 export default function SettingsPage() {
@@ -21,6 +22,7 @@ export default function SettingsPage() {
         <div className="flex flex-col gap-5 max-xl:-order-1">
           <PairingCard />
           <ListeningToggle />
+          <RemarksToggle />
           <PushToggle />
           <BriefCard />
           <SoundToggle />

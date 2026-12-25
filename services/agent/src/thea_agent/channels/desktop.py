@@ -73,6 +73,10 @@ class DesktopLink:
     def allows(self, action: DesktopAction) -> bool:
         return self._app is not None and action in self._actions
 
+    def sees(self, app: DesktopApp) -> bool:
+        """Whether this is the app in use, and it gives her any access at all."""
+        return app is self._app and bool(self._actions)
+
     def attach(self, app: DesktopApp, hello: DesktopHello) -> None:
         if app is not self._app:
             self._drop_waiting()

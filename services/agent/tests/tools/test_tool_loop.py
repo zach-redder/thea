@@ -25,7 +25,7 @@ from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolFinis
 from thea_agent.tools.registry import ToolContext, ToolOutput, ToolRegistry, ToolSpec
 from thea_db.control_store import ControlStore, PendingApproval
 from thea_db.models.thea import Config, Tools
-from thea_db.repositories import tool_repo
+from thea_db.repositories import conversation_repo, tool_repo
 from thea_db.session_store import SessionStore
 
 pytestmark = pytest.mark.integration
@@ -536,3 +536,26 @@ async def test_words_that_may_be_her_own_voice_do_not_switch_modes(
     assert len(llm.calls) == 1  # she answered instead of switching
     _ = [e async for e in r.run("Go to sleep.", channel=ChannelKind.VOICE)]
     assert len(llm.calls) == 1
+
+
+async def test_a_reply_to_something_the_screen_made_her_say_is_careful_on_the_pc(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    read: list[set[str]] = []
+
+    async def opening(args: dict[str, Any], ctx: ToolContext) -> str:
+        read.append(set(ctx.read_outside))
+        return "Opened."
+
+    spec = ToolSpec("desktop_open", "writing", "Open.", SCHEMA, opening, writes=True, asks_elsewhere=True)
+    convo = conversation_repo.create_conversation(db_session, channel="desktop", started_at=NOW)
+    conversation_repo.append_message(
+        db_session, convo.id, role="assistant", content="Want that open?", channel="desktop", created_at=NOW
+    )
+    await SessionStore(redis_async).set_remark(convo.id, "Want that open?")
+    llm = ScriptedLLM([("desktop_open", {"q": "x"})], "Done.", [("desktop_open", {"q": "x"})], "Done.")
+    r, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry([spec]))
+    for words in ("yes", "and again"):
+        _ = [e async for e in r.run(words, channel=ChannelKind.DESKTOP)]
+    assert read == [{"desktop_remark"}, set()]
+    assert "Want that open?" in str(llm.calls[0].messages)

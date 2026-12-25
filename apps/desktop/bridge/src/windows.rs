@@ -52,6 +52,76 @@ pub fn active() -> Result<String, String> {
     Ok(if title.is_empty() { "No window is in front.".into() } else { title })
 }
 
+/// The window he's in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Front {
+    pub program: String,
+    pub title: String,
+}
+
+const AWAY_MS: u32 = 5 * 60 * 1000;
+
+/// What he's in now, for her to say something about. None when he's away from the PC, in her own window, or in
+/// something that is nobody's business.
+pub fn in_front() -> Option<Front> {
+    if system::idle_ms() > AWAY_MS {
+        return None;
+    }
+    let own = std::env::current_exe().ok()?.file_name()?.to_string_lossy().into_owned();
+    tellable(Some(Front { program: system::front_program(), title: system::front().0 }), &own)
+}
+
+fn tellable(front: Option<Front>, own: &str) -> Option<Front> {
+    // Best effort: a browser only gives private windows away by their title.
+    const PRIVATE: [&str; 14] = [
+        "inprivate",
+        "incognito",
+        "private browsing",
+        "private window",
+        "password",
+        "passkey",
+        "sign in",
+        "log in",
+        "login",
+        "bank",
+        "1password",
+        "bitwarden",
+        "keepass",
+        "credential",
+    ];
+    front.filter(|f| {
+        let all = format!("{} {}", f.program, f.title).to_lowercase();
+        !f.program.is_empty()
+            && !f.title.trim().is_empty()
+            && !f.program.eq_ignore_ascii_case(own)
+            && !PRIVATE.iter().any(|word| all.contains(word))
+    })
+}
+
+/// Notices when he has moved on to something else. Asked every couple of seconds; a window counts once it has
+/// been there twice in a row, and a counter or a spinner in a title isn't a change.
+#[derive(Default)]
+pub struct Watch {
+    before: Option<String>,
+    told: Option<String>,
+}
+
+impl Watch {
+    /// What to tell her, if anything: the window, or that there's nothing to tell any more.
+    pub fn next(&mut self, front: Option<Front>) -> Option<Option<Front>> {
+        let key = front.as_ref().map_or(String::new(), |f| {
+            f.title.chars().filter(|c| c.is_alphabetic()).collect::<String>() + "|" + &f.program
+        });
+        let settled = self.before.replace(key.clone()).is_some_and(|b| b == key);
+        let known = self.told.as_deref().unwrap_or_default() == key;
+        if !settled || known {
+            return None;
+        }
+        self.told = Some(key);
+        Some(front)
+    }
+}
+
 /// Whether words typed now could be run. True for everything not known to be safe: a terminal, the Start menu,
 /// the Run box, a folder's address bar, an editor with a terminal inside, whatever comes next.
 pub fn runs_words_in_front() -> bool {
@@ -87,9 +157,11 @@ fn runs_words(class: &str, program: &str) -> bool {
 mod system {
     use windows_sys::core::BOOL;
     use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextW,
         GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow, ShowWindow,
@@ -113,6 +185,18 @@ mod system {
         let window = unsafe { GetForegroundWindow() };
         let length = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
         (title(window), String::from_utf16_lossy(&class[..length.max(0) as usize]))
+    }
+
+    /// How long the mouse and keyboard have been still.
+    pub fn idle_ms() -> u32 {
+        let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        // SAFETY: the struct outlives the call and says its own size.
+        unsafe {
+            if GetLastInputInfo(&mut last) == 0 {
+                return 0;
+            }
+            GetTickCount().wrapping_sub(last.dwTime)
+        }
     }
 
     /// The file name of the program in front, or nothing if Windows won't say.
@@ -203,6 +287,9 @@ mod system {
     pub fn front_program() -> String {
         String::new()
     }
+    pub fn idle_ms() -> u32 {
+        0
+    }
     pub fn open() -> Vec<Open> {
         vec![]
     }
@@ -224,6 +311,42 @@ mod tests {
         assert_eq!(pick("inbox", &open).unwrap().handle, 0);
         assert!(pick("chrome", &open).unwrap_err().contains("Which one"));
         assert!(pick("word", &open).is_err());
+    }
+
+    fn front(program: &str, title: &str) -> Option<Front> {
+        Some(Front { program: program.into(), title: title.into() })
+    }
+
+    #[test]
+    fn some_windows_are_nobodys_business() {
+        for (program, title) in [
+            ("msedge.exe", "New tab - [InPrivate] - Microsoft Edge"),
+            ("chrome.exe", "Something - Google Chrome (Incognito)"),
+            ("firefox.exe", "Page — Mozilla Firefox Private Browsing"),
+            ("Bitwarden.exe", "Bitwarden"),
+            ("chrome.exe", "Sign in - Some Bank"),
+            ("chrome.exe", "Reset your password"),
+            ("excel.exe", ""),
+            ("", "No name"),
+        ] {
+            assert!(tellable(front(program, title), "thea.exe").is_none(), "{program} {title}");
+        }
+        assert!(tellable(front("THEA.exe", "THEA"), "thea.exe").is_none());
+        assert!(tellable(front("excel.exe", "Budget"), "thea.exe").is_some());
+    }
+
+    #[test]
+    fn a_window_is_told_once_he_stays_in_it_and_again_only_when_it_changes() {
+        let mut watch = Watch::default();
+        assert_eq!(watch.next(front("a.exe", "One")), None);
+        assert_eq!(watch.next(front("a.exe", "One")), Some(front("a.exe", "One")));
+        assert_eq!(watch.next(front("a.exe", "(3) One")), None, "a counter isn't a change");
+        assert_eq!(watch.next(front("b.exe", "Two")), None);
+        assert_eq!(watch.next(front("a.exe", "One")), None, "back before it counted");
+        assert_eq!(watch.next(front("a.exe", "One")), None);
+        assert_eq!(watch.next(None), None);
+        assert_eq!(watch.next(None), Some(None), "gone is told too");
+        assert_eq!(watch.next(None), None);
     }
 
     #[test]

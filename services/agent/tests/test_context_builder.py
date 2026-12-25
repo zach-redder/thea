@@ -98,9 +98,15 @@ def test_messages_strictly_alternate_and_end_with_the_new_user_message() -> None
     ]
 
 
-def test_normalize_merges_repeated_roles_and_drops_a_leading_assistant() -> None:
+def test_a_conversation_she_began_keeps_what_she_said() -> None:
+    turns = [Turn("assistant", "Third spreadsheet today."), Turn("user", "taxes")]
+    first, *rest = normalize_turns(turns)
+    assert first.role == "user" and rest == turns
+
+
+def test_normalize_merges_repeated_roles() -> None:
     # A failed turn leaves an unanswered user message; the next one must not break alternation.
-    turns = [Turn("assistant", "stray"), Turn("user", "a"), Turn("user", "a again"), Turn("assistant", "b")]
+    turns = [Turn("user", "a"), Turn("user", "a again"), Turn("assistant", "b")]
     assert normalize_turns(turns) == [Turn("user", "a\n\na again"), Turn("assistant", "b")]
 
 

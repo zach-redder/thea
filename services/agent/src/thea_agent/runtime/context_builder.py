@@ -42,6 +42,7 @@ CHANNEL_STYLES: dict[ChannelKind, str] = {
 }
 
 ROLES = ("user", "assistant")
+SILENCE = "…"
 
 
 @dataclass(frozen=True)
@@ -165,7 +166,7 @@ def live_context_text(live: LiveContext, channel: ChannelKind, memories: Sequenc
 
 
 def normalize_turns(turns: list[Turn]) -> list[Turn]:
-    """Strict user/assistant alternation starting with user.
+    """Strict user/assistant alternation starting with user. When she spoke first, a silent turn goes before it.
 
     A failed reply leaves an unanswered user message behind; merging it into the next one keeps
     alternation without inventing an assistant turn.
@@ -175,7 +176,7 @@ def normalize_turns(turns: list[Turn]) -> list[Turn]:
         if turn.role not in ROLES or not turn.content:
             continue
         if not out and turn.role == "assistant":
-            continue
+            out.append(Turn("user", SILENCE))
         if out and out[-1].role == turn.role:
             out[-1] = Turn(turn.role, f"{out[-1].content}\n\n{turn.content}")
         else:

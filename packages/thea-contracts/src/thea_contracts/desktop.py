@@ -89,5 +89,16 @@ class DesktopReport(Message):
     output: str = Field(default="", max_length=20_000)
 
 
-FromDesktop = Annotated[DesktopHello | DesktopResult | DesktopReport, Field(discriminator="kind")]
+class DesktopFocus(Message):
+    """App -> agent: what Zach is in now, so she can say something about it unasked (docs/desktop.md).
+
+    Sent when it changes. Empty: he's away, or it's something the app keeps to itself.
+    """
+
+    kind: Literal["desktop_focus"] = "desktop_focus"
+    app: str = Field(default="", max_length=100)
+    title: str = Field(default="", max_length=300)
+
+
+FromDesktop = Annotated[DesktopHello | DesktopResult | DesktopReport | DesktopFocus, Field(discriminator="kind")]
 ToDesktop = DesktopRequest | DesktopCancel | DesktopNote

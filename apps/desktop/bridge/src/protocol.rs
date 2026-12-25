@@ -90,6 +90,11 @@ pub enum ToAgent {
         ok: bool,
         output: String,
     },
+    /// What he's in now; both empty when there's nothing to tell.
+    DesktopFocus {
+        app: String,
+        title: String,
+    },
 }
 
 #[cfg(test)]
@@ -112,6 +117,13 @@ mod tests {
     fn an_action_it_does_not_know_is_not_read() {
         let raw = json!({"id": "a1", "kind": "desktop_request", "action": "format_disk"});
         assert!(serde_json::from_value::<FromAgent>(raw).is_err());
+    }
+
+    #[test]
+    fn says_what_he_is_in() {
+        let focus = ToAgent::DesktopFocus { app: "excel.exe".into(), title: "Budget".into() };
+        let expected = json!({"kind": "desktop_focus", "app": "excel.exe", "title": "Budget"});
+        assert_eq!(serde_json::to_value(focus).unwrap(), expected);
     }
 
     #[test]

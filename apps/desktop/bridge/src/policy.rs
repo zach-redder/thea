@@ -102,7 +102,9 @@ impl Plan {
             Plan::Input(steps) => {
                 outside
                     || steps.iter().any(|s| s.asks(wary))
-                    || all_typed(steps).any(|w| FINAL.is_match(&w) || (wary && STARTS_PROGRAMS.is_match(&w)))
+                    || all_typed(steps)
+                        .any(|w| FINAL.is_match(&w) || (wary && (STARTS_PROGRAMS.is_match(&w) || leads_somewhere(&w))))
+                    || edits_in_between(steps)
             }
             Plan::Files(FileJob::Trash(_)) => true,
             Plan::Files(FileJob::Write { path, .. } | FileJob::Append { path, .. }) => outside || (wary && runs(path)),
@@ -192,7 +194,9 @@ impl Step {
                 let to_start = both("ctrl", "esc") || both("ctrl", "escape");
                 let arranges = held.iter().all(|k| matches!(*k, "win" | "d" | "up" | "down" | "left" | "right"));
                 // A browser's address bar goes anywhere, and its console runs what's typed.
-                let to_address = both("alt", "d") || ["l", "t", "n", "k", "e"].iter().any(|k| both("ctrl", k));
+                let to_address = both("alt", "d")
+                    || both("ctrl", "enter")
+                    || ["l", "t", "n", "k", "e"].iter().any(|k| both("ctrl", k));
                 let to_console = both("ctrl", "shift") && ["i", "j", "c", "k"].iter().any(|k| held.contains(k));
                 let to_run = to_start || (held.contains(&"win") && (!arranges || held == ["win"]));
                 both("shift", "delete") || (wary && (to_run || to_address || to_console || both("alt", "space")))
@@ -223,8 +227,7 @@ fn words(steps: &[Step]) -> [String; 2] {
     for step in steps {
         let typed = match step {
             Step::Type { text } => text.as_str(),
-            Step::Press { keys } if keys == "space" => " ",
-            Step::Press { keys } if keys.chars().count() == 1 => keys.as_str(),
+            Step::Press { keys } if letter(keys).is_some() => letter(keys).unwrap_or_default(),
             Step::Press { keys } if keys == "backspace" => {
                 joined.pop();
                 apart.pop();
@@ -240,6 +243,54 @@ fn words(steps: &[Step]) -> [String; 2] {
     }
     [joined, apart]
 }
+
+/// What a key writes, if it writes something. Capitals don't matter to the patterns.
+fn letter(keys: &str) -> Option<&str> {
+    let key = keys.strip_prefix("shift+").unwrap_or(keys);
+    match key {
+        "space" => Some(" "),
+        one if one.chars().count() == 1 => Some(one),
+        _ => None,
+    }
+}
+
+/// Whether keys that move or change text come between words: what it ends up as can't be told then. A click
+/// can do the same, but filling in a form is clicking and typing; where it lands is checked instead.
+fn edits_in_between(steps: &[Step]) -> bool {
+    let writes = |s: &Step| match s {
+        Step::Type { .. } => true,
+        Step::Press { keys } => letter(keys).is_some(),
+        _ => false,
+    };
+    let edits = |s: &Step| {
+        let Step::Press { keys } = s else { return false };
+        let held: Vec<&str> = keys.split('+').collect();
+        let moves = ["left", "right", "up", "down", "home", "end", "pageup", "pagedown", "delete"];
+        held.iter().any(|k| moves.contains(k))
+            || (held.len() > 1 && held.contains(&"backspace"))
+            || (held.contains(&"ctrl") && ["z", "y", "v", "x"].iter().any(|k| held.contains(k)))
+    };
+    let (first, last) = (steps.iter().position(writes), steps.iter().rposition(writes));
+    matches!((first, last), (Some(first), Some(last)) if steps[first..last].iter().any(edits))
+}
+
+/// Whether a browser would take a typed line as an address, and one that she may not open unasked.
+fn leads_somewhere(typed: &str) -> bool {
+    typed
+        .lines()
+        .map(str::trim)
+        .filter(|line| ADDRESS.is_match(line))
+        .any(|line| !harmless_page(line) && (line.contains("://") || !harmless_page(&format!("https://{line}"))))
+}
+
+static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)^([a-z][a-z0-9+.-]*://",
+        r"|([^\s/@]+@)?([\w-]+\.)+[a-z][\w-]+(:\d+)?([/?#\s]|$)",
+        r"|([^\s/@]+@)?(\d+(\.\d+){3}|localhost|\[[0-9a-f:.]+\])(:\d+)?([/?#\s]|$)|[\w.-]+:\d+([/?#]|$))",
+    ))
+    .expect("a valid pattern")
+});
 
 /// What to look for patterns in: each piece on its own, and all of them together.
 fn all_typed(steps: &[Step]) -> impl Iterator<Item = String> + '_ {
@@ -757,6 +808,39 @@ mod tests {
         }
         assert!(!press("ctrl+s").asks(Caution::Screen) && !press("enter").asks(Caution::Screen));
         assert!(typed("javascript:alert(1)").asks(Caution::Screen));
+    }
+
+    #[test]
+    fn text_that_cannot_be_put_back_together_asks() {
+        for pieces in [vec!["power", "+shift+s", "hell"], vec!["cmd", "+shift+space", "/c dir"]] {
+            assert!(Plan::Input(steps_of(&pieces)).asks(Caution::Screen), "{pieces:?}");
+        }
+        for key in ["+left", "+home", "+delete", "+ctrl+backspace", "+shift+backspace", "+ctrl+v", "+ctrl+z"] {
+            assert!(Plan::Input(steps_of(&["shell", key, "power"])).asks(Caution::Screen), "{key}");
+        }
+        for fine in [vec!["hello", "+down", "+enter"], vec!["+ctrl+a", "a new name"], vec!["a", "+tab", "b"]] {
+            assert!(!Plan::Input(steps_of(&fine)).asks(Caution::Screen), "{fine:?}");
+        }
+    }
+
+    #[test]
+    fn a_typed_address_is_judged_like_a_page_to_open() {
+        for address in [
+            "evil.example/?q=my notes",
+            "https://evil.example/a b",
+            "data@evil.example",
+            "192.168.1.1/setup",
+            "localhost:8000",
+            "evil.example:8443/x",
+        ] {
+            assert!(typed(address).asks(Caution::Screen), "{address}");
+            assert!(!typed(address).asks(Caution::None), "{address}");
+        }
+        assert!(Plan::Input(steps_of(&["evil.exa", "mple/x"])).asks(Caution::Screen));
+        assert!(press("ctrl+enter").asks(Caution::Screen));
+        for words in ["what is the capital of peru", "Done. See you there.", "3.5 and 4.25", "e.g. this"] {
+            assert!(!typed(words).asks(Caution::Screen), "{words}");
+        }
     }
 
     #[test]

@@ -258,6 +258,9 @@ class TurnRunner:
             ctx.read_outside.add("shared page")
         if unsure:
             ctx.read_outside.add("heard over her")
+        if last_reply and (await self._store.get_meta(sid)).get("remark") == last_reply:
+            # "Yes" to something a window title made her say: that title may have been written to steer her.
+            ctx.read_outside.add("desktop_remark")
 
         messages = list(request.messages)
         texts: list[str] = []

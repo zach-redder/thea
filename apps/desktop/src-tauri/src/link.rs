@@ -22,6 +22,7 @@ const RETRY_FIRST: Duration = Duration::from_secs(2);
 const RETRY_MOST: Duration = Duration::from_secs(60);
 const HANDSHAKE: Duration = Duration::from_secs(10);
 const ALIVE_EVERY: Duration = Duration::from_secs(30);
+const LOOK_EVERY: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub struct Link {
@@ -120,8 +121,25 @@ async fn session(app: &AppHandle, settings: &settings::Settings, token: &str) ->
             }
         }
     };
-    tokio::select! { () = handling => {}, () = writing => {}, () = reading => {} }
+    let watching = async {
+        if !access {
+            return std::future::pending().await; // she isn't told anything
+        }
+        let mut watch = windows::Watch::default();
+        loop {
+            tokio::time::sleep(LOOK_EVERY).await;
+            let Some(now) = watch.next(windows::in_front()) else { continue };
+            let (app, title) = now.map_or_else(Default::default, |f| (cut(&f.program, 100), cut(&f.title, 300)));
+            let _ = send.send(ToAgent::DesktopFocus { app, title });
+        }
+    };
+    tokio::select! { () = handling => {}, () = writing => {}, () = reading => {}, () = watching => {} }
     true
+}
+
+/// No longer than the contract allows, or the agent drops the message.
+fn cut(text: &str, most: usize) -> String {
+    text.chars().take(most).collect()
 }
 
 /// Requests the agent took back, including ones still waiting their turn.

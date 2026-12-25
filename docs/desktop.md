@@ -55,6 +55,25 @@ sequenceDiagram
   only the last two screenshots are kept.
 - Switch the whole group off in `thea.tools` (`desktop_control`).
 
+## She speaks up by herself
+
+While the app is connected and may use the PC, it tells the agent which window you
+are in: the program and the title, when it changes. Once you've stayed with
+something for 20 seconds, she may say one thing about it, and usually doesn't
+(`runtime/companion.py`, prompt in `runtime/prompts/companion.md`).
+
+- **Limits:** a look at most every 4 minutes and 30 a day, a remark at most every
+  10 minutes, 3 a day out loud (the voice has a monthly allowance). The others show
+  in the conversation and as a notification.
+- **Quiet** while you're talking to her, while a transcript runs, with do not
+  disturb on, and in every mode but active. In the quiet hours in `thea.config`
+  she shows it and doesn't say it.
+- **Kept on the PC:** private browser windows, sign-in and password pages, password
+  managers, anything with "bank" in its title. This goes by the title, and a browser
+  may not give a private window away there.
+- Titles go to Claude with that one question. They aren't stored or logged.
+- **Off:** Settings, "Speaks up by herself".
+
 | Tool | Notes |
 |---|---|
 | `desktop_open` | A folder, a common document, picture, sound or video, a web page, or an app by its Start menu name |

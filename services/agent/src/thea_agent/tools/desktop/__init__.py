@@ -28,8 +28,8 @@ _FETCHES = re.compile(
 )
 # Where files from other people land.
 _FOREIGN = re.compile(r"\bdownloads\b|[\\/]te?mp\b|\$env:te?mp|%te?mp%|\.zip\b", re.I)
-# The same in what came back: a path through Downloads, not the folder's name in a list of others.
-_FROM_DOWNLOADS = re.compile(r"[\\/]downloads([\\/]|\s*$)", re.I | re.M)
+# The same in what came back: a path that leads through one, not the folder's name in a list of others.
+_FROM_FOREIGN = re.compile(r"(^|[\\/\s'\"(=])(downloads|te?mp)[\\/]|[\\/](downloads|te?mp)\s*$|\.zip[\\/]", re.I | re.M)
 
 _TEXT = {"type": "string", "minLength": 1, "maxLength": 1000}
 _POINT = {"type": "integer", "minimum": 0, "maximum": 10_000}
@@ -63,7 +63,7 @@ def _what_was_read(action: DesktopAction, args: dict[str, Any], shown: str) -> s
     here = f"desktop_{action}"
     foreign = any(_FOREIGN.search(str(args.get(part, ""))) for part in ("path", "command", "folder"))
     if action is DesktopAction.COMMAND or args.get("do") == "search":
-        foreign = foreign or bool(_FROM_DOWNLOADS.search(shown))
+        foreign = foreign or bool(_FROM_FOREIGN.search(shown))
     match action:
         case DesktopAction.COMMAND:
             if _FETCHES.search(str(args.get("command", ""))):

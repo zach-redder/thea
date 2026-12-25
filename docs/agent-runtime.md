@@ -116,6 +116,7 @@ interruption**:
 - **Event triggers** (a PR finishes, a stream goes live, a door opens, a
   calendar item approaches) go through a *worth-interrupting?* check: urgency
   × relevance × his current state (in a meeting, asleep, DND, focused).
+- **What he's doing on the PC** is the first of these that's built: [desktop.md](desktop.md#she-speaks-up-by-herself).
 - **Scheduled jobs:** morning brief, evening wrap-up, stale-data nudges,
   nightly synthesis, weekly review.
 - **Respect state.** `do_not_disturb`, meetings (calendar), sleep, and

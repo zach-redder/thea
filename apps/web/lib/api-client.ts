@@ -387,6 +387,10 @@ export const theaApi = {
   brief: () => request<{ at: string | null }>('GET', '/api/v1/brief'),
   setBrief: (at: string | null) => request<{ at: string | null }>('POST', '/api/v1/brief', { at }),
 
+  /** Whether she may say something unasked about what's on the PC. */
+  remarks: () => request<{ on: boolean }>('GET', '/api/v1/remarks'),
+  setRemarks: (on: boolean) => request<{ on: boolean }>('POST', '/api/v1/remarks', { on }),
+
   phrases: () => request<{ items: Phrase[] }>('GET', '/api/v1/phrases'),
   /** The same words again replace what they stood for. */
   addPhrase: (body: Omit<Phrase, 'id'>) => request<Phrase>('POST', '/api/v1/phrases', body),

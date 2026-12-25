@@ -521,7 +521,10 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
   (`thea.preferences`, workbook).
 - [ ] Ambient memory rules (only when addressed or alone and stating a durable
   fact); no capture during calls/guests.
-- [ ] Worth-interrupting gate; DND, meeting and sleep suppression; rate limit.
+- [x] She comments by herself on what he's doing on the PC, with a limit a day, quiet
+  hours and a switch ([desktop.md](desktop.md#she-speaks-up-by-herself)).
+- [ ] The same worth-interrupting gate for other events (PRs, calendar, doors);
+  meeting suppression.
 - [x] Morning brief as a notification (`scheduler/brief.py`).
 - [ ] Speak the brief in the room he's in; `stale_data_check`, evening wrap-up,
   weekly review.

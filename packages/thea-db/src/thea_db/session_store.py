@@ -100,6 +100,13 @@ class SessionStore:
     async def get_meta(self, session_id: int) -> dict[str, str]:
         return cast(dict[str, str], await cast(Any, self._redis.hgetall(_meta_key(session_id))))
 
+    async def set_remark(self, session_id: int, text: str) -> None:
+        """The last thing she said there unasked, so a reply to it can be told apart."""
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.hset(_meta_key(session_id), mapping={"remark": text})
+            pipe.expire(_meta_key(session_id), self._ttl_s)
+            await pipe.execute()
+
     async def record_extraction_failure(self, session_id: int) -> int:
         """Count failed memory passes for a conversation, so a permanent failure can't retry forever."""
         key = f"session:{session_id}:extract_failures"

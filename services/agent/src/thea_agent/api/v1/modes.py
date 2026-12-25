@@ -13,6 +13,7 @@ from thea_agent.api.v1.schemas import (
     NewPhrase,
     PhraseItem,
     PhraseList,
+    RemarkSwitch,
     TimingList,
 )
 from thea_agent.core.services import Services
@@ -55,6 +56,26 @@ async def get_brief(services: Services) -> BriefTime:
 @router.post("/brief")
 async def set_brief(request: BriefTime, services: Services) -> BriefTime:
     await services.brief.set(time.fromisoformat(request.at) if request.at else None)
+    return request
+
+
+@router.get("/remarks")
+async def get_remarks(services: Services) -> RemarkSwitch:
+    def read() -> bool:
+        with transaction(services.session_factory) as session:
+            config = config_repo.get_config(session)
+            return config is None or config.comments_unasked
+
+    return RemarkSwitch(on=await asyncio.to_thread(read))
+
+
+@router.post("/remarks")
+async def set_remarks(request: RemarkSwitch, services: Services) -> RemarkSwitch:
+    def save() -> None:
+        with transaction(services.session_factory) as session:
+            config_repo.set_comments_unasked(session, request.on)
+
+    await asyncio.to_thread(save)
     return request
 
 

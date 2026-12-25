@@ -346,3 +346,22 @@ def test_the_app_wakes_the_room(make_client: Callable[..., TestClient], fake_llm
     assert client.post("/api/v1/voice/wake", headers=AUTH).status_code == 202
     voice.fail = httpx.Response(409, json={"detail": "The room isn't listening."})
     assert client.post("/api/v1/voice/wake", headers=AUTH).status_code == 409
+
+
+def test_a_remark_is_said_only_in_a_room_that_is_listening(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    client = make_client(fake_llm())
+    say = client.app.state.services.companion._say  # type: ignore[attr-defined]
+    assert client.portal.call(say, "Third spreadsheet today.") is True  # type: ignore[union-attr]
+    assert [(s["text"], s["rooms"]) for s in voice.in_room] == [("Third spreadsheet today.", ["office"])]
+    voice.fail = httpx.Response(503, json={"detail": "no"})
+    assert client.portal.call(say, "Again.") is False  # type: ignore[union-attr]
+
+
+def test_remarks_have_a_switch(make_client: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make_client(fake_llm())
+    assert client.get("/api/v1/remarks").status_code == 401
+    assert client.get("/api/v1/remarks", headers=AUTH).json() == {"on": True}
+    assert client.post("/api/v1/remarks", json={"on": False}, headers=AUTH).json() == {"on": False}
+    assert client.get("/api/v1/remarks", headers=AUTH).json() == {"on": False}

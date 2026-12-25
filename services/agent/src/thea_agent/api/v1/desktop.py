@@ -13,10 +13,10 @@ from thea_agent.api.v1.realtime import authenticated
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.security import configured_token
 from thea_agent.core.services import AppServices
-from thea_contracts import DesktopHello, DesktopReport, DesktopResult, FromDesktop, ToDesktop
+from thea_contracts import DesktopFocus, DesktopHello, DesktopReport, DesktopResult, FromDesktop, ToDesktop
 
 router = APIRouter(tags=["desktop"])
-_messages: TypeAdapter[DesktopHello | DesktopResult | DesktopReport] = TypeAdapter(FromDesktop)
+_messages: TypeAdapter[DesktopHello | DesktopResult | DesktopReport | DesktopFocus] = TypeAdapter(FromDesktop)
 
 
 class _App:
@@ -48,11 +48,18 @@ async def desktop(websocket: WebSocket, settings: Annotated[Settings, Depends(ge
             if isinstance(message, DesktopHello):  # again whenever Zach flips the switch in the tray
                 link.attach(app, message)
                 await websocket.send_json({"type": "attached"})
+                if not message.actions:  # switched off: whatever was in front is none of her business now
+                    services.companion.noticed("", "")
             elif isinstance(message, DesktopResult):
                 link.receive(app, message)
+            elif isinstance(message, DesktopFocus):
+                if link.sees(app):
+                    services.companion.noticed(message.app, message.title)
             else:
                 await link.report(app, message)
     except WebSocketDisconnect:
         return
     finally:
+        if link.sees(app):
+            services.companion.noticed("", "")
         link.detach(app)

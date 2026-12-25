@@ -598,6 +598,12 @@ class BriefTime(BaseModel):
     at: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
+class RemarkSwitch(BaseModel):
+    """Whether she may say something unasked about what he's doing on the PC."""
+
+    on: bool
+
+
 class NewPhrase(BaseModel):
     phrase: str = Field(min_length=1, max_length=80)
     request: str = Field(min_length=1, max_length=1000)

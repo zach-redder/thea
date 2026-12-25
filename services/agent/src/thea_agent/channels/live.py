@@ -8,10 +8,19 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Literal
 
 from pydantic import BaseModel
 
 MAX_BEHIND = 500
+
+
+class LiveRemark(BaseModel):
+    """She said something nobody asked for. It's already in that conversation."""
+
+    type: Literal["remark"] = "remark"
+    session_id: int
+    text: str
 
 
 class LiveFeed:

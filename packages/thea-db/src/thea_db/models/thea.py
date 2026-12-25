@@ -33,6 +33,7 @@ class Config(Base):
     notes = Column(Text)
     updated_at = Column(DateTime(timezone=True))
     morning_brief_at = Column(Time)
+    comments_unasked = Column(Boolean)
 
 
 class Prompts(Base):

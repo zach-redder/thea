@@ -21,7 +21,8 @@ CREATE TABLE thea.config (
     do_not_disturb_end TIME,
     notes TEXT,
     updated_at TIMESTAMPTZ,
-    morning_brief_at TIME
+    morning_brief_at TIME,
+    comments_unasked BOOLEAN
 );
 
 -- System prompts per context that define how THEA thinks and responds

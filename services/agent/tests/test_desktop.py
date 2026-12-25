@@ -196,6 +196,10 @@ async def test_what_she_reads_on_the_pc_decides_how_careful_she_is_next(
     [
         ("desktop_files", {"do": "search", "name": "a"}, "C:\\Users\\me\\Downloads\\a.txt", "outside"),
         ("desktop_command", {"command": "dir ~ -Recurse"}, "Directory: C:\\Users\\me\\Downloads\n a.txt", "outside"),
+        ("desktop_command", {"command": "git status"}, "?? Downloads/a.txt", "outside"),
+        ("desktop_command", {"command": "ls -Name"}, "'downloads\\a.txt'", "outside"),
+        ("desktop_command", {"command": "ls"}, "C:\\Windows\\Temp\\a.txt", "outside"),
+        ("desktop_command", {"command": "ls"}, "old.zip\\a.txt", "outside"),
         ("desktop_files", {"do": "list", "path": "~"}, "Documents\nDownloads", "screen"),
         ("desktop_command", {"command": "dir ~"}, "d----  Downloads", "screen"),
     ],
@@ -380,3 +384,21 @@ async def test_a_failure_that_says_something_counts_as_read(link: DesktopLink) -
     with pytest.raises(ToolFailure):
         await tool(link, "desktop_windows").handler({"do": "focus", "window": "mail"}, ctx)
     assert ctx.read_outside
+
+
+def test_the_app_says_what_he_is_in_only_while_it_gives_access(make_client: Callable[..., TestClient]) -> None:
+    client = make_client(_NoKeyLLM())
+    services = client.app.state.services  # type: ignore[attr-defined]
+    seen: list[tuple[str, str]] = []
+    services.companion.noticed = lambda app, title: seen.append((app, title))
+    focus = {"kind": "desktop_focus", "app": "excel.exe", "title": "Budget"}
+    with client.websocket_connect("/api/v1/desktop") as ws:
+        ws.send_json({"type": "auth", "token": TOKEN})
+        ws.receive_json()
+        for actions in ([], ["read"]):
+            ws.send_json({"kind": "desktop_hello", "computer": "test-pc", "actions": actions})
+            assert ws.receive_json() == {"type": "attached"}
+            ws.send_json(focus)
+        ws.send_json({"kind": "desktop_hello", "computer": "test-pc", "actions": []})
+        ws.receive_json()
+    assert seen == [("", ""), ("excel.exe", "Budget"), ("", "")]  # taking the access away ends it
