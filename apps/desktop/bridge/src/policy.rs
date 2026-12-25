@@ -135,7 +135,9 @@ impl Plan {
             (Place::Terminal, Caution::None) => judged(Caution::None),
             (Place::Terminal, _) | (Place::Starts, Caution::Outside) => self.types(),
             (Place::Starts, Caution::Screen) => {
-                judged(caution) || all_typed(&[before, steps].concat()).any(|typed| REACHES_OUT.is_match(&typed))
+                judged(caution)
+                    || all_typed(&[before, steps].concat())
+                        .any(|typed| REACHES_OUT.is_match(&typed) || !JUST_WORDS.is_match(&typed))
             }
             (Place::Starts, _) => judged(caution),
             (_, Caution::Outside) => judged(Caution::Screen),
@@ -521,14 +523,25 @@ static LOOKING: LazyLock<Regex> = LazyLock::new(|| {
 static ELSEWHERE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(^|\W)[-\u2013\u2014\u2015]c").expect("a valid pattern"));
 
-/// Steps that only change what's here and run nothing she could have written into the command itself.
+/// Whole steps that only change what's here and run nothing she could have written into the command itself. Every
+/// option is one of those listed: others can name a program to run or a file to write.
 static EVERYDAY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?i)^\s*(git\s+(status|diff|log|show|add|commit|branch|stash)|(npm|pnpm|yarn)\s+(run\s+)?(build|test|lint|dev|start)",
-        r"|cargo\s+(build|test|check|fmt|clippy)|mkdir|stop-process)($|\s)",
+        r"(?i)^\s*(git\s+(status|diff|log|show|add|commit|branch)",
+        r"(\s+(-(a|m|am|v|s|u|p|[0-9]+)|--(oneline|stat|staged|cached|all|short|graph|name-only|message)",
+        r#"|[^\s"'-][^\s"']*|"[^"'-][^"']*"))*"#,
+        r"|git\s+stash(\s+(list|pop))?",
+        r"|(npm|pnpm|yarn)\s+(run\s+)?(build|test|lint|dev|start)",
+        r"|cargo\s+(build|test|check|fmt|clippy)(\s+--(workspace|release|all|all-targets|locked))*",
+        r#"|mkdir\s+([^\s"'-][^\s"']*|"[^"'-][^"']*")"#,
+        r"|stop-process(\s+(-(name|id|force)|[a-z0-9_.]+))+)\s*$",
     ))
     .expect("a valid pattern")
 });
+
+/// Ordinary words and sentences: no options, paths, file names or signs a command needs.
+static JUST_WORDS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^([\p{L}\p{N}\s'\u{2019}]|[,.?!:]+(\s|$))*$").expect("a valid pattern"));
 
 fn only_looks(command: &str) -> bool {
     stays_here(command) && command.split('|').all(|c| LOOKING.is_match(c))
@@ -1171,6 +1184,9 @@ mod tests {
             run("npm run build"),
             run("git status"),
             run("Stop-Process -Name notepad"),
+            run("git commit -am \"fix the clock\""),
+            run("git log --oneline -5"),
+            run("cargo test --workspace"),
             write(r"C:\Users\me\notes.txt"),
             Plan::Files(FileJob::NewFolder(r"C:\Users\me\new".into())),
             Plan::Code { folder: r"C:\code".into(), task: "x".into() },
@@ -1183,6 +1199,14 @@ mod tests {
             run("ssh a@example.test"),
             run("git pull"),
             run("python -c \"print(1)\""),
+            run("npm test --node-options=--require=x.js"),
+            run("npm run build --script-shell x"),
+            run("cargo build --manifest-path x"),
+            run("cargo test --config x"),
+            run("git diff --outp=x"),
+            run("git diff \"--out\"put=x"),
+            run("git commit --no-verify -m x"),
+            run("git stash clear"),
             run("Start-Process x.exe"),
             run("& $x"),
             run("npm run build; node x.js"),
@@ -1217,6 +1241,9 @@ mod tests {
         assert!(!there(&["spotify", "+enter"], Caution::Screen, Place::Starts));
         assert!(there(&["powershell", "+enter"], Caution::Screen, Place::Starts));
         assert!(there(&["curl x.test", "+enter"], Caution::Screen, Place::Starts));
+        assert!(there(&["python -c x", "+enter"], Caution::Screen, Place::Starts));
+        assert!(there(&["evil.bat", "+enter"], Caution::Screen, Place::Starts));
+        assert!(!there(&["Hello there, how's it going?", "+enter"], Caution::Screen, Place::Starts));
         assert!(there(&["spotify"], Caution::Outside, Place::Starts));
         assert!(!there(&["npm run dev", "+enter"], Caution::None, Place::Terminal));
         assert!(there(&["npm run dev", "+enter"], Caution::Screen, Place::Terminal));

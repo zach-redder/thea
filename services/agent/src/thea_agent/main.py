@@ -74,7 +74,11 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
     app = FastAPI(title="THEA Agent", version="0.1.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origins,
+        # The same page on this PC, whichever way its address was typed.
+        allow_origins=[
+            *settings.cors_origins,
+            *(o.replace("//localhost", "//127.0.0.1") for o in settings.cors_origins),
+        ],
         allow_credentials=True,
         allow_methods=["GET", "POST"],
         allow_headers=["Authorization", "Content-Type"],

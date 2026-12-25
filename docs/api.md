@@ -114,6 +114,9 @@ See [modes-and-commands.md](modes-and-commands.md).
 | GET | `/api/v1/phrases` | n/a | `{items: [{id, phrase, request, on_button}]}` |
 | POST | `/api/v1/phrases` | `{phrase, request, on_button?}` | Add one; the same words again replace it |
 | POST | `/api/v1/phrases/delete` | `?id=` | Remove one |
+| POST | `/api/v1/records/list` | `{}` | Everything on record about Zach: `{groups: [{kind, single, fields: [{name, type}], items: [{id, values: [{name, value}]}]}]}` |
+| POST | `/api/v1/records/save` | `{kind, id?, fields}` | Add one, or change the given fields → `{id}`; 422 says what's wrong |
+| POST | `/api/v1/records/delete` | `{kind, id}` | Remove one → 204; routines and rooms can't be, other things hang on them |
 | GET | `/api/v1/transcripts` | n/a | `{running, started_at, items: [{name, saved_at}]}` |
 | POST | `/api/v1/transcripts/start` | n/a | 409 when one is running, the microphones are off, or in private mode |
 | POST | `/api/v1/transcripts/stop` | n/a | Write the summary and save → `{name, summary}`; `name` is null when nobody spoke |

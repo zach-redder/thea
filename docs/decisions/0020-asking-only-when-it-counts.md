@@ -21,8 +21,9 @@ asking, and ask about what truly matters, like deleting something for good.
   programs and well-known pages, windows and ordinary files are free.
 - **Typed words are judged by where they land:**
   - A terminal, or a code editor since it has one inside: free only when nothing was read since Zach spoke.
-  - The Start menu, Run box, dialogs, folder windows, and any program not on the list of known ones: words that
-    start programs or fetch something ask, and after `outside` any typing does.
+  - The Start menu, Run box, dialogs, folder windows, and any program not on the list of known ones: ordinary
+    words and sentences are free; options, paths, file names, program names and what fetches something ask. After
+    `outside` any typing does.
   - Browsers, Office and other known programs: they're just words. After `outside` they're still checked for addresses and commands.
 - Off limits even with a yes: unchanged. The switch in the tray that makes it ask about everything: unchanged.
 

@@ -35,6 +35,10 @@ web:
 services-up:
     powershell -NoProfile -ExecutionPolicy Bypass -File infra/local/dev-services.ps1 start
 
+# THEA in the background: start | stop | restart | status | autostart-on | autostart-off
+thea action="status":
+    powershell -NoProfile -ExecutionPolicy Bypass -File infra/local/thea.ps1 {{action}}
+
 # Stop the native Postgres and Garnet
 services-down:
     powershell -NoProfile -ExecutionPolicy Bypass -File infra/local/dev-services.ps1 stop

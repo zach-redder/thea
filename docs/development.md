@@ -35,6 +35,18 @@ On a machine where Docker works, `just db` starts the same services in
 containers (Postgres on 5432; change `DATABASE_URL`), and `just up` runs the
 whole stack (add `--profile perception` for voice and vision).
 
+## Running her in the background
+
+```bash
+just thea start          # databases, agent, voice and web, hidden, restarted if one falls over
+just thea status         # also: stop, restart (after a change to the code or .env)
+just thea autostart-on   # start when you sign in to Windows; autostart-off undoes it
+```
+
+She doesn't need the app or a terminal open: the app is the control panel, she is the services. It runs as you
+rather than as a Windows service, because a service can't reach the microphone. Logs: `%LOCALAPPDATA%\thea\logs`.
+Build the web app first (`corepack pnpm --filter web build`).
+
 ## Everyday commands
 
 | Command | Does |

@@ -29,14 +29,16 @@ A cascade, cheapest signals first. Each stage can decide, defer or discard.
    voice he taught her ([ADR 0019](decisions/0019-knowing-his-voice.md), built). Other
    voices are *guests*: she doesn't act on them. Going private by herself isn't built.
 2. **Is there a wake word?** If yes → explicit.
-3. **Conversation window.** For 8 s after she speaks in a room, a
+3. **Zach's own voice, awake.** When speaker ID is sure it's him, no wake word is
+   needed (built). The model can still decide it wasn't for her (`PASS`), and then nothing is kept.
+4. **Conversation window.** For 12 s after she speaks in a room, a
    follow-up needs no wake word. Passing words ("okay", "hello") don't count.
-4. **Acoustic cues.** Short utterance after a pause, directed energy, speaking
+5. **Acoustic cues.** Short utterance after a pause, directed energy, speaking
    toward a mic. No phone-call cadence. Not overlapping with other voices.
-5. **Contextual cues.** Is he alone? Is he on a call (calendar, mic
+6. **Contextual cues.** Is he alone? Is he on a call (calendar, mic
    activity, headset)? Is the TV on (cross-check with media state)? Is a
    camera showing him facing a device or alone in the room?
-6. **Semantic classifier.** If still ambiguous, a tiny model scores the
+7. **Semantic classifier.** If still ambiguous, a tiny model scores the
    transcript: does it sound like a request, a question to an assistant, or a
    musing for himself? ("What was that library…" → yes. "Ugh, this bug" → no.)
    Output: `{addressed: 0..1, intent_hint}`.

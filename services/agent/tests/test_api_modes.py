@@ -331,3 +331,10 @@ def test_the_dashboard_lists_saves_and_deletes(make: Callable[..., TestClient], 
     assert post("save", {"kind": "people", "fields": {"closeness": "very"}}).status_code == 422
     assert post("delete", {"kind": "people", "id": saved.json()["id"]}).status_code == 204
     assert post("delete", {"kind": "people", "id": saved.json()["id"]}).status_code == 422
+
+
+def test_the_page_works_however_this_pcs_address_was_typed(make: Callable[..., TestClient], fake_llm: Any) -> None:
+    ask = {"Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization"}
+    client = make(fake_llm([]))
+    for origin, code in (("http://127.0.0.1:3000", 200), ("http://localhost:3000", 200), ("https://evil.test", 400)):
+        assert client.options("/api/v1/mode", headers={"Origin": origin, **ask}).status_code == code, origin

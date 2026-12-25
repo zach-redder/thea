@@ -13,7 +13,7 @@ She does harmless, reversible things and tells you afterwards ([ADR 0017](decisi
 | Reminders, habits, goals, belongings, memories | Deleting files or records |
 | Events on your own calendar (it can't invite anyone) | Sending an email, message, post or comment |
 | New Notion pages, new Drive files, email drafts | Money |
-| On the PC: open an app, a document, a well-known page; read the title of the front window | On the PC: commands, mouse and keyboard, screenshots, the clipboard, Claude Code, any other web address |
+| On the PC: nearly everything, from clicking and typing to files and commands ([ADR 0020](decisions/0020-asking-only-when-it-counts.md)) | On the PC: deleting, sending, installing, shutting down, and commands she can't be sure of after reading the screen or the web |
 
 **Once she has read something other people wrote** (an email, a web page, a PR, a shared document) in a turn, the
 writes that could be steered by it ask again for the rest of that turn. Lights, music and reminders don't.
@@ -25,15 +25,22 @@ One mode at a time, in `thea.mode_changes`: one row per stretch, the open row is
 | Mode | Microphones | Answers | Remembers | Speaks up herself |
 |---|---|---|---|---|
 | `active` | on, if the switch is on | yes | yes | yes |
-| `private` | on, if the switch is on | yes | nothing: no memories, no account events, no phone context | yes |
+| `private` | on, if the switch is on | yes | nothing: no memories, no records, no account events, no phone context | only reminders |
 | `asleep` | on, but only "Hey THEA, wake up" counts | in the app | yes | only reminders |
 | `off` | closed | no, says she's off | no | no; reminders wait |
 
 "Crashed" can't be chosen. The dashboard shows it when the agent doesn't answer, or when the database, the
 short-term store or a microphone that should be open doesn't work.
 
+- There's one THEA and one mode. Whoever switches it (the dashboard, a sentence, the microphone in a room), the
+  microphones, the scheduler, the helpers and every open screen follow within a second; the desktop app and the
+  phone only show it. She runs in the background, so it holds with no app open.
+- Awake, Zach's own voice is enough and her name isn't needed, once she has learned it
+  ([ADR 0019](decisions/0019-knowing-his-voice.md)). When it wasn't meant for her she stays quiet and keeps nothing.
+- "Stop", "quiet" and the like always work while she talks or works, from anyone, name or not.
 - Switch by voice or text ("go to sleep", "wake up", "private mode", "back to normal", "shut down") or in the
-  dashboard. This is matched in code, so it works without the model and costs nothing.
+  dashboard. The usual sentences are matched in code, so they work without the model and cost nothing; said any
+  other way, she switches herself with a tool (`mode_switch`).
 - From `off` only the dashboard or typing brings her back: with the microphones closed she can't hear it.
 - "Stop listening" is still the microphone switch. It isn't a mode.
 - `thea.config.privacy_mode` follows the mode in the same transaction. A finished day that overlaps a private

@@ -83,6 +83,28 @@ Safety valves in the loop: a maximum number of tool iterations per turn, a
 per-turn token/cost budget, a wall-clock deadline, and an emergency stop
 (`POST /api/v1/stop`) that cancels in-flight work and any queued actions.
 
+**She checks her own claims.** When a reply says something was done and no tool did it, the loop sends her back to
+do it or to say plainly that it wasn't. When one way fails she's told to look for another before giving up.
+
+**Words that may not be for her.** Heard without her name, a turn may be answered with only `PASS`. Then nothing is
+said, and the words are removed from the conversation, however the turn ended.
+
+## Helpers
+
+A long job goes to a helper (`helpers_start`): the same model and tools in a turn of its own, while she keeps
+talking. Its result comes back as a remark she can use. A helper can't start helpers or switch modes. What it read
+from other people counts as outside text for whoever uses the result, and in private mode it writes nothing down.
+
+## What she knows about Zach
+
+- **In the cached prompt:** profile, personality, style and situation, fenced as data.
+- **In every reply, after the cache:** one short line each for people, likes, goals, projects, routines and places,
+  and which of these are still empty. She may ask one question about an empty one when it comes up by itself.
+- **When it matters:** `records_search`. `record_save` writes, and asks first once she has read outside text.
+
+Zach sees and corrects all of it on the About you page. Finances, health, plates, policies and serial numbers are
+left out everywhere here.
+
 ## Autonomy levels
 
 How much she may do without asking is a setting per *capability*, stored with
@@ -94,7 +116,7 @@ added). Defaults are conservative and loosen as trust is earned.
 | **0: Observe** | Reads and notices, says nothing | Watching GitHub activity, calendar changes |
 | **1: Suggest** | Brings it up when relevant, doesn't act | "You've got a conflict Thursday" |
 | **2: Act, then tell** | Does low-risk, reversible things on her own | Dim lights, set a timer, add a calendar reminder, log a habit |
-| **3: Ask first** | Prepares the action; waits for a yes | Send a message, post, spend, unlock, run a shell command |
+| **3: Ask first** | Prepares the action; waits for a yes | Send a message, post, spend, unlock, delete |
 | **4: Never** | Refuses regardless | Destructive operations on accounts, anything in the deny list |
 
 Defaults by capability class:
@@ -106,7 +128,7 @@ Defaults by capability class:
 | Smart-home security (locks, alarms, garage) | 3 |
 | Writing to accounts (post, comment, email, DM, calendar invite to others) | 3 |
 | Money (Plaid is read-only; any payment) | 3 / never |
-| Desktop bridge | 3 for everything |
+| Desktop bridge | 2, and 3 for what counts ([ADR 0020](decisions/0020-asking-only-when-it-counts.md)) |
 
 ## Proactivity
 

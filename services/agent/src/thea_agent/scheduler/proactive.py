@@ -92,7 +92,8 @@ def build_scheduler(
     on: Callable[[], Awaitable[bool]] = _always,
 ) -> AsyncIOScheduler:
     """`on`: false while she's switched off, and then nothing runs. What came due waits."""
-    scheduler = AsyncIOScheduler(timezone=UTC)
+    # The PC sleeps: what came due meanwhile runs once when it wakes, instead of being skipped as too late.
+    scheduler = AsyncIOScheduler(timezone=UTC, job_defaults={"coalesce": True, "misfire_grace_time": 3600})
     scheduler.add_job(
         _guarded(SWEEP_JOB, lambda: closer.sweep(now=datetime.now(UTC)), on),
         IntervalTrigger(minutes=SWEEP_EVERY_MINUTES, timezone=UTC),
