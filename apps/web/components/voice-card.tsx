@@ -76,12 +76,19 @@ export function VoiceCard() {
               <p key={line}>{line}</p>
             ))}
           </div>
-          <progress
+          <div
+            role="progressbar"
             aria-label="How much she has heard"
-            className="h-1.5 w-full accent-arc"
-            max={data.needed}
-            value={data.seconds}
-          />
+            aria-valuemin={0}
+            aria-valuemax={data.needed}
+            aria-valuenow={data.seconds}
+            className="h-1.5 overflow-hidden rounded-full bg-line"
+          >
+            <div
+              className="h-full rounded-full bg-arc transition-[width] duration-500 motion-reduce:transition-none"
+              style={{ width: `${(100 * data.seconds) / (data.needed || 1)}%` }}
+            />
+          </div>
         </>
       )}
 
