@@ -1,6 +1,7 @@
 import { ConnectedAccounts } from '@/components/connected-accounts'
 import { ListeningToggle } from '@/components/listening-toggle'
 import { PairingCard } from '@/components/pairing-card'
+import { PhraseList } from '@/components/phrase-list'
 import { PushToggle } from '@/components/push-toggle'
 import { SoundToggle } from '@/components/sound-toggle'
 
@@ -10,7 +11,8 @@ export default function SettingsPage() {
       <div className="flex flex-col gap-2">
         <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
         <p className="max-w-prose text-muted">
-          Pair this device, then connect the accounts THEA should know about.
+          Pair this device, connect the accounts THEA should know about, and give her your own
+          phrases.
         </p>
       </div>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
@@ -20,6 +22,7 @@ export default function SettingsPage() {
           <ListeningToggle />
           <PushToggle />
           <SoundToggle />
+          <PhraseList />
         </div>
       </div>
     </section>

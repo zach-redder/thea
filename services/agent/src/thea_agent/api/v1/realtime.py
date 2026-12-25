@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
 
 from thea_agent.api.v1.schemas import ChatRequest, StreamError
+from thea_agent.api.v1.timed import timed
 from thea_agent.api.v1.turns import stream_turn
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.security import configured_token
@@ -61,7 +62,7 @@ async def realtime(websocket: WebSocket, settings: Annotated[Settings, Depends(g
                 await websocket.send_json(StreamError(detail="invalid chat frame").model_dump(mode="json"))
                 continue
             # Turns run one at a time per socket, which keeps roles strictly alternating.
-            async for event in stream_turn(services.runner, request):
+            async for event in timed(stream_turn(services.runner, request), services.timings, request.channel):
                 await websocket.send_json(event.model_dump(mode="json"))
     except WebSocketDisconnect:
         return

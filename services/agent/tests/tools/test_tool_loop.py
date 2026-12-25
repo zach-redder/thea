@@ -314,18 +314,15 @@ def test_every_read_says_whether_other_people_wrote_what_it_returns() -> None:
     assert {name for name, outside in reads.items() if not outside} == {
         "contacts_lookup",
         "get_directions",
-        "get_financial_summary",
         "get_weather",
         "home_devices",
-        "render_status",
         "spotify_now",
-        "steam_activity",
-        "supabase_status",
-        "vercel_status",
     }
 
 
-@pytest.mark.parametrize(("outside", "wary", "asks"), [(True, True, True), (None, True, True), (True, False, False), (False, True, False)])
+@pytest.mark.parametrize(
+    ("outside", "wary", "asks"), [(True, True, True), (None, True, True), (True, False, False), (False, True, False)]
+)
 async def test_after_reading_what_others_wrote_a_wary_write_asks_again(
     config_row: None,
     db_session: Session,

@@ -1,0 +1,268 @@
+"""The dashboard's and phone's endpoints for modes, phrases, transcripts, memory editing and timings."""
+
+import json
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from redis.asyncio import Redis as AsyncRedis
+from sqlalchemy import Engine, insert, select, update
+from sqlalchemy.orm import Session, sessionmaker
+
+from thea_agent.channels.voice import VoiceClient
+from thea_agent.core.config import Settings, get_settings
+from thea_agent.core.services import _NoKeyLLM, assemble_services
+from thea_agent.main import create_app
+from thea_agent.memory.transcripts import SUMMARY_FAILED, TranscriptSummary
+from thea_db.models.thea import Config, Memories, ModeChanges
+from thea_db.repositories import mode_repo
+
+pytestmark = pytest.mark.integration
+AUTH = {"Authorization": "Bearer t"}
+NOW = datetime(2026, 12, 24, 18, tzinfo=UTC)
+
+
+class Summarizer:
+    def __init__(self) -> None:
+        self.seen: list[Any] = []
+
+    async def structured(self, request: Any, **kwargs: Any) -> Any:
+        self.seen.append(request)
+        return TranscriptSummary(title="Budget: Q1/plan", summary="They agreed the budget.", actions=["Send the sheet"])
+
+
+@pytest.fixture
+def make(
+    db_session: Session,
+    db_session_factory: sessionmaker[Session],
+    db_engine: Engine,
+    redis_url: str,
+    redis_client: Any,
+    tmp_path: Path,
+) -> Iterator[Callable[..., TestClient]]:
+    stack = ExitStack()
+
+    def voice(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"room": "office", "listening": True})
+
+    def build(llm: Any, summarizer: Any = None) -> TestClient:
+        db_session.execute(
+            insert(Config).values(name="T", default_model="big", fast_model="small", voice="v", is_listening=True)
+        )
+        services = assemble_services(
+            engine=db_engine,
+            session_factory=db_session_factory,
+            redis=AsyncRedis.from_url(redis_url, decode_responses=True),
+            llm=llm,
+            extraction_llm=summarizer or _NoKeyLLM(),
+            embedder=None,
+            voice=VoiceClient("http://voice", "t", httpx.AsyncClient(transport=httpx.MockTransport(voice))),
+            transcripts_dir=tmp_path / "Transcripts",
+        )
+        settings = Settings(thea_api_token=SecretStr("t"), environment="test")
+        app = create_app(settings, services=services)
+        app.dependency_overrides[get_settings] = lambda: settings
+        client = stack.enter_context(TestClient(app))
+        client.headers.update(AUTH)
+        return client
+
+    with stack:
+        yield build
+
+
+def test_every_new_endpoint_needs_the_token(make: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make(fake_llm([]))
+    client.headers.pop("Authorization")
+    for path in ("/mode", "/phrases", "/transcripts", "/timings"):
+        assert client.get(f"/api/v1{path}").status_code == 401, path
+    for path in ("/mode", "/phrases", "/phone/action", "/transcripts/start", "/transcripts/lines", "/memories"):
+        assert client.post(f"/api/v1{path}", json={}).status_code == 401, path
+
+
+def test_the_dashboard_switches_her_and_the_microphones_follow(
+    make: Callable[..., TestClient], fake_llm: Any, db_session: Session
+) -> None:
+    client = make(fake_llm([]))
+    assert client.get("/api/v1/mode").json() == {"mode": "active", "since": None, "recording": False}
+    assert client.post("/api/v1/mode", json={"mode": "asleep"}).json()["mode"] == "asleep"
+    room = client.get("/api/v1/voice/room").json()
+    assert (room["listening"], room["asleep"]) == (True, True)
+    client.post("/api/v1/mode", json={"mode": "off"})
+    assert client.get("/api/v1/voice/room").json()["listening"] is False
+    assert client.post("/api/v1/mode", json={"mode": "crashed"}).status_code == 422
+    assert db_session.scalars(select(ModeChanges.changed_by)).all() == ["dashboard", "dashboard"]
+
+
+def test_asleep_a_room_gets_no_answer_except_to_wake_up(
+    make: Callable[..., TestClient], fake_llm: Any, db_session: Session
+) -> None:
+    llm = fake_llm(["It's six."])
+    client = make(llm)
+    client.post("/api/v1/mode", json={"mode": "asleep"})
+    said = {"kind": "voice_utterance", "source": "wake_word", "room": "office", "confidence": 1.0}
+    client.post("/api/v1/triggers", json={**said, "transcript": "what time is it"})
+    client.post("/api/v1/triggers", json={**said, "transcript": "wake up"})
+    for _ in range(100):
+        if client.get("/api/v1/mode").json()["mode"] == "active":
+            break
+    assert client.get("/api/v1/mode").json()["mode"] == "active" and llm.calls == []
+
+
+def test_phrases_are_kept_and_reach_the_room(make: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make(fake_llm([]))
+    body = {"phrase": "Movie time!", "request": "dim the lights", "on_button": True}
+    added = client.post("/api/v1/phrases", json=body).json()
+    assert client.get("/api/v1/phrases").json() == {"items": [added]}
+    assert client.get("/api/v1/voice/room").json()["phrases"] == ["movie time"]
+    assert client.post("/api/v1/phrases", json={"phrase": "!!", "request": "x"}).status_code == 422
+    assert client.post("/api/v1/phrases/delete", params={"id": added["id"]}).json() == {"deleted": True}
+    assert client.post("/api/v1/phrases/delete", params={"id": added["id"]}).status_code == 404
+
+
+def test_the_action_button_does_the_phrase_chosen_for_it(make: Callable[..., TestClient], fake_llm: Any) -> None:
+    llm = fake_llm(["Heading out, then.", "Sure."])
+    client = make(llm)
+    assert client.post("/api/v1/phone/action", json={}).status_code == 409  # nothing is on the button yet
+    client.post("/api/v1/phrases", json={"phrase": "Heading out", "request": "traffic to work?", "on_button": True})
+    assert client.post("/api/v1/phone/action", json={}).json()["reply"] == "Heading out, then."
+    assert "traffic to work?" in str(llm.calls[0][0].messages[-1])
+    assert client.post("/api/v1/phone/action", json={"message": "something else"}).json()["reply"] == "Sure."
+
+
+def test_memories_are_added_and_corrected_by_hand(
+    make: Callable[..., TestClient], fake_llm: Any, db_session: Session
+) -> None:
+    client = make(fake_llm([]))
+    first = client.post("/api/v1/memories", json={"content": "Likes  tea.", "salience": 4}).json()
+    assert (first["content"], first["salience"], first["source"]) == ("Likes tea.", 4, "dashboard")
+    second = client.post("/api/v1/memories/update", params={"id": first["id"]}, json={"content": "Likes coffee."})
+    assert second.json()["content"] == "Likes coffee." and second.json()["salience"] == 4
+    old = db_session.execute(select(Memories.status, Memories.superseded_by).where(Memories.id == first["id"])).one()
+    assert tuple(old) == ("superseded", second.json()["id"])
+    again = client.post("/api/v1/memories/update", params={"id": first["id"]}, json={"content": "x"})
+    assert again.status_code == 404  # already replaced
+    assert client.post("/api/v1/memories", json={"content": "   "}).status_code == 422
+
+
+def lines(client: TestClient, *said: str) -> None:
+    """Sent out of order on purpose: each request travels on its own."""
+    base = datetime.now(UTC)
+    for i, text in reversed(list(enumerate(said))):
+        body = {"text": text, "at": (base + timedelta(seconds=i)).isoformat()}
+        assert client.post("/api/v1/transcripts/lines", json=body).status_code == 202
+
+
+def test_a_transcript_is_saved_with_its_summary_and_leaves_no_memory(
+    make: Callable[..., TestClient], fake_llm: Any, db_session: Session, tmp_path: Path
+) -> None:
+    summarizer = Summarizer()
+    client = make(fake_llm([]), summarizer)
+    lines(client, "not running yet")
+    assert client.post("/api/v1/transcripts/start").json()["running"] is True
+    assert client.get("/api/v1/voice/room").json()["recording"] is True
+    assert client.get("/api/v1/mode").json()["recording"] is True
+    assert client.post("/api/v1/transcripts/start").status_code == 409
+    lines(client, "The budget is fine.", "# Then send\nthe sheet.")
+    saved = client.post("/api/v1/transcripts/stop").json()
+    [file] = (tmp_path / "Transcripts").iterdir()
+    assert file.name == saved["name"] and file.name.endswith("Budget Q1 plan.md")
+    text = file.read_text(encoding="utf-8")
+    assert "They agreed the budget." in text and "- Send the sheet" in text and "not running yet" not in text
+    assert text.index("The budget is fine.") < text.index("# Then send the sheet.")
+    assert "\n# Then" not in text  # what was said can't become a heading
+    assert client.get("/api/v1/voice/room").json()["recording"] is False
+    status = client.get("/api/v1/transcripts").json()
+    assert status["running"] is False and [i["name"] for i in status["items"]] == [file.name]
+    assert client.get("/api/v1/transcripts/text", params={"name": file.name}).json()["text"] == text
+    assert db_session.scalars(select(Memories.id)).all() == []
+
+
+@pytest.mark.parametrize("name", ["../secret.md", "..\\secret.md", "C:/secret.md", "nothing.md", "notes.txt", ""])
+def test_only_transcripts_can_be_read(
+    make: Callable[..., TestClient], fake_llm: Any, tmp_path: Path, name: str
+) -> None:
+    client = make(fake_llm([]))
+    (tmp_path / "Transcripts").mkdir()
+    (tmp_path / "secret.md").write_text("x")
+    (tmp_path / "Transcripts" / "notes.txt").write_text("x")
+    assert client.get("/api/v1/transcripts/text", params={"name": name}).status_code == 404
+
+
+def test_without_the_model_the_words_are_still_saved(
+    make: Callable[..., TestClient], fake_llm: Any, tmp_path: Path
+) -> None:
+    client = make(fake_llm([]))
+    client.post("/api/v1/transcripts/start")
+    lines(client, "Keep this.")
+    client.post("/api/v1/transcripts/stop")
+    [file] = (tmp_path / "Transcripts").iterdir()
+    assert "Keep this." in file.read_text(encoding="utf-8") and SUMMARY_FAILED in file.read_text(encoding="utf-8")
+
+
+def test_nothing_said_leaves_no_file(make: Callable[..., TestClient], fake_llm: Any, tmp_path: Path) -> None:
+    client = make(fake_llm([]))
+    assert client.post("/api/v1/transcripts/stop").status_code == 409
+    client.post("/api/v1/transcripts/start")
+    assert client.post("/api/v1/transcripts/stop").json()["name"] is None
+    assert not list(tmp_path.rglob("*.md"))
+
+
+def test_a_transcript_needs_an_open_microphone(
+    make: Callable[..., TestClient], fake_llm: Any, db_session: Session
+) -> None:
+    client = make(fake_llm([]))
+    db_session.execute(update(Config).values(is_listening=False))
+    answer = client.post("/api/v1/transcripts/start")
+    assert answer.status_code == 409 and "microphone" in answer.json()["detail"].lower()
+
+
+@pytest.mark.parametrize("why", ["too long", "microphones off", "switched off"])
+async def test_a_forgotten_transcript_ends_by_itself(
+    db_session: Session,
+    db_session_factory: sessionmaker[Session],
+    redis_url: str,
+    redis_client: Any,
+    tmp_path: Path,
+    why: str,
+) -> None:
+    from thea_agent.memory.transcripts import MAX_LENGTH, Transcripts
+    from thea_db.transcript_store import TranscriptStore
+
+    db_session.execute(insert(Config).values(name="T", fast_model="small", is_listening=True))
+    redis = AsyncRedis.from_url(redis_url, decode_responses=True)
+    book = Transcripts(TranscriptStore(redis), db_session_factory, _NoKeyLLM(), tmp_path)
+    await book.start(NOW)
+    await book.add("Still here.", NOW + timedelta(seconds=1))
+    await book.check(NOW + timedelta(minutes=5))
+    assert (await book.started()) == NOW and not book.files()
+    later = NOW + timedelta(minutes=6)
+    if why == "too long":
+        later = NOW + MAX_LENGTH
+    elif why == "microphones off":
+        db_session.execute(update(Config).values(is_listening=False))
+    else:
+        mode_repo.switch(db_session, "off", at=NOW, by="web")
+    await book.check(later)
+    assert (await book.started()) is None and len(book.files()) == 1
+    await redis.aclose()
+
+
+def test_each_turn_leaves_its_times_and_none_of_its_words(
+    make: Callable[..., TestClient], fake_llm: Any, redis_client: Any
+) -> None:
+    client = make(fake_llm(["Something secret.", "Another."]))
+    client.post("/api/v1/chat/stream", json={"message": "my secret question"})
+    client.post("/api/v1/chat", json={"message": "again"})
+    items = client.get("/api/v1/timings").json()["items"]
+    assert [i["channel"] for i in items] == ["web", "web"]
+    for item in items:
+        stages = {s["name"]: s["ms"] for s in item["stages"]}
+        assert 0 <= stages["understood"] <= stages["first words"] <= stages["done"]
+    kept = json.dumps([redis_client.lrange(k, 0, -1) for k in redis_client.keys("timings*")])
+    assert "secret" not in kept and "Another" not in kept

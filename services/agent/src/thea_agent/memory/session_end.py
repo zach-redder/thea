@@ -188,10 +188,16 @@ class SessionCloser:
         return CloseResult(conversation_id, summary, report)
 
     async def sweep(self, *, now: datetime) -> list[CloseResult]:
-        """Close every conversation idle past the continuity window. One failure doesn't stop the rest."""
+        """Close every conversation idle past the continuity window. One failure doesn't stop the rest.
+
+        In private mode it waits: closing now would forget ordinary conversations from before it.
+        """
 
         def idle() -> list[int]:
             with transaction(self._factory) as session:
+                config = config_repo.get_config(session)
+                if config is not None and config.privacy_mode:
+                    return []
                 return conversation_repo.idle_conversations(session, now=now, idle=CONTINUITY_WINDOW)
 
         results = []

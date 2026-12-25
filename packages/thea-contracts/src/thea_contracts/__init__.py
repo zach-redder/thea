@@ -15,6 +15,8 @@ from thea_contracts.commands import (
     SpeakCommand,
     SynthesizeCommand,
     Transcript,
+    TranscriptLine,
+    phrase_key,
 )
 from thea_contracts.desktop import (
     DesktopAction,
@@ -49,8 +51,10 @@ __all__ = [
     "SynthesizeCommand",
     "ToDesktop",
     "Transcript",
+    "TranscriptLine",
     "Trigger",
     "TriggerSource",
     "VisionEvent",
     "VoiceUtterance",
+    "phrase_key",
 ]

@@ -10,6 +10,7 @@ import asyncio
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated, Protocol
 
 import httpx
@@ -38,6 +39,8 @@ from thea_agent.memory.extraction import Extractor, StructuredLLM
 from thea_agent.memory.narrative import NarrativeRefresher
 from thea_agent.memory.retrieval import Retriever
 from thea_agent.memory.session_end import SessionCloser
+from thea_agent.memory.tools import memory_tools
+from thea_agent.memory.transcripts import Transcripts, transcript_tools
 from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.loop import LLM, TurnRunner
@@ -48,6 +51,7 @@ from thea_agent.scheduler.reminders import ReminderBook, reminder_tools
 from thea_agent.stats.collectors import CalendarLoad, GitHubActivity
 from thea_agent.stats.habits import HabitBook, habit_tools
 from thea_agent.stats.numbers import StatsBook, stats_tool
+from thea_agent.stats.records import record_tools
 from thea_agent.stats.today import TodayView
 from thea_agent.tools.catalog import build_registry, make_platforms
 from thea_agent.tools.desktop import desktop_tools
@@ -61,6 +65,8 @@ from thea_db.phone_store import PhoneStore
 from thea_db.presence_store import PresenceStore
 from thea_db.repositories import home_repo
 from thea_db.session_store import SessionStore
+from thea_db.timing_store import TimingStore
+from thea_db.transcript_store import TranscriptStore
 
 
 @dataclass
@@ -86,6 +92,8 @@ class AppServices:
     writer: MemoryWriter
     notifier: Notifier
     reminders: ReminderBook
+    transcripts: Transcripts
+    timings: TimingStore
     voice: VoiceClient
     presence: PresenceStore
     desktop: DesktopLink
@@ -98,6 +106,7 @@ class AppServices:
 
 HTTP_TIMEOUT_S = 10.0
 REPORT_TTL_S = 4 * 60 * 60
+DEFAULT_TRANSCRIPTS_DIR = Path.home() / "Documents" / "THEA" / "Transcripts"
 DEFAULT_WEB_URL = "http://localhost:3000"
 DEFAULT_VOICE_URL = "http://127.0.0.1:8010"
 
@@ -137,6 +146,7 @@ def assemble_services(
     vapid: VapidKeys | None = None,
     push_send: SendPush = send_web_push,
     voice: VoiceClient | None = None,
+    transcripts_dir: Path = DEFAULT_TRANSCRIPTS_DIR,
 ) -> AppServices:
     store = SessionStore(redis)
     retriever = Retriever(session_factory, embedder)
@@ -170,7 +180,17 @@ def assemble_services(
 
     desktop.on_report = report
     reminders = ReminderBook(session_factory, notifier)
-    own = [*habit_tools(habits), stats_tool(stats), *reminder_tools(reminders), *desktop_tools(desktop)]
+    writer = MemoryWriter(embedder)
+    transcripts = Transcripts(TranscriptStore(redis), session_factory, extraction_llm, transcripts_dir)
+    own = [
+        *habit_tools(habits),
+        stats_tool(stats),
+        *reminder_tools(reminders),
+        *desktop_tools(desktop),
+        *memory_tools(session_factory, writer, retriever),
+        *record_tools(session_factory),
+        *transcript_tools(transcripts),
+    ]
 
     async def known_devices() -> dict[str, tuple[str, str | None]]:
         def read() -> dict[str, tuple[str, str | None]]:
@@ -183,7 +203,6 @@ def assemble_services(
     presence = PresenceStore(redis)
     whereabouts = Whereabouts(presence, phone)
     registry = build_registry(http, keys=keys, tokens=accounts, links=links, bank=bank, home=home, own=own)
-    writer = MemoryWriter(embedder)
     github, calendar = GitHub(keys.github, http), GoogleCalendar(accounts, http)
     tools = ToolExecutor(
         registry, session_factory, control, clock=clock, on_waiting=lambda a: notifier.nudge(a, control)
@@ -227,6 +246,8 @@ def assemble_services(
         writer=writer,
         notifier=notifier,
         reminders=reminders,
+        transcripts=transcripts,
+        timings=TimingStore(redis),
         voice=voice or VoiceClient(DEFAULT_VOICE_URL, None),
         presence=presence,
         desktop=desktop,
@@ -265,6 +286,7 @@ def build_services(settings: Settings) -> AppServices:
         oauth_apps=settings.oauth_apps(),
         web_base_url=settings.web_base_url,
         vapid=settings.vapid_keys(),
+        transcripts_dir=settings.transcripts_dir or DEFAULT_TRANSCRIPTS_DIR,
         voice=VoiceClient(
             settings.voice_service_url,
             settings.thea_api_token.get_secret_value() if settings.thea_api_token else None,

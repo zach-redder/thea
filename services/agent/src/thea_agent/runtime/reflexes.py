@@ -74,7 +74,7 @@ class _Wish:
 Act = Callable[[list[Device], str], Reflex]
 
 
-def _plain(text: str) -> str:
+def plain(text: str) -> str:
     words = re.sub(r"[^\w\s%']", " ", text.casefold())
     words = " ".join(words.split())
     return _POLITE_AFTER.sub("", _POLITE_BEFORE.sub("", words))
@@ -121,7 +121,7 @@ class Reflexes:
         """`room`: where it was said, when that's known. Never raises, and never takes long."""
         if not self._home.configured or len(text) > 200 or time.monotonic() < self._resting_until:
             return None
-        said = _plain(text)
+        said = plain(text)
         count = len(said.split())
         wish = _wish(said) if count <= MAX_WORDS else None
         if wish is None and not 0 < count <= SCENE_WORDS:

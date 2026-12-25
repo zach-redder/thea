@@ -4375,6 +4375,7 @@ dependencies = [
     { name = "psycopg", extra = ["binary"] },
     { name = "redis" },
     { name = "sqlalchemy" },
+    { name = "thea-contracts" },
 ]
 
 [package.optional-dependencies]
@@ -4389,6 +4390,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "redis", specifier = ">=5.2" },
     { name = "sqlalchemy", specifier = ">=2.0" },
+    { name = "thea-contracts", editable = "packages/thea-contracts" },
 ]
 provides-extras = ["schema"]
 

@@ -9,6 +9,7 @@ const PATHS = {
   stats: 'M4 20V10M9.3 20V4M14.6 20v-7M20 20V8',
   life: 'M6 3v18M6 7h7M6 12h12M6 17h9',
   memory: 'M12 4v4M12 16v4M4 12h4M16 12h4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8',
+  transcripts: 'M6 3.5h9l3.5 3.5v13.5H6zM9 10h6.5M9 13.5h6.5M9 17h3.5',
   logs: 'M5 5h14v10H10l-5 4zM9 9h6M9 12h4',
   health: 'M3 12h4l2.5-7 5 14 2.5-7h4',
   settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',

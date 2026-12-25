@@ -7,13 +7,23 @@ import asyncio
 
 from fastapi import APIRouter, HTTPException, status
 
-from thea_agent.api.v1.schemas import PhoneContextResponse, ShareRequest, ShareResponse
+from thea_agent.api.v1.schemas import (
+    ChatRequest,
+    ChatResponse,
+    PhoneAction,
+    PhoneContextResponse,
+    ShareRequest,
+    ShareResponse,
+)
+from thea_agent.api.v1.timed import timed
+from thea_agent.api.v1.turns import run_turn, stream_turn
+from thea_agent.channels.base import ChannelKind
 from thea_agent.core.services import AppServices, Services
 from thea_agent.memory.operations import MemoryOp
 from thea_agent.stats.habits import utc_now
 from thea_contracts import PhoneContext
 from thea_db.db import transaction
-from thea_db.repositories import config_repo, memory_repo
+from thea_db.repositories import config_repo, memory_repo, phrase_repo
 
 router = APIRouter(prefix="/phone", tags=["phone"])
 
@@ -41,6 +51,22 @@ async def push_context(context: PhoneContext, services: Services) -> PhoneContex
     sent = context.model_dump(include=context.model_fields_set - {"kind", "source"})
     await services.phone.update(sent, at=utc_now())
     return PhoneContextResponse(kept=True)
+
+
+@router.post("/action")
+async def action_button(request: PhoneAction, services: Services) -> ChatResponse:
+    """The Action button: does the phrase chosen for it, or the message sent along. Whatever would ask still asks."""
+
+    def chosen() -> str | None:
+        with transaction(services.session_factory) as session:
+            phrase = phrase_repo.on_button(session)
+            return phrase.phrase if phrase else None
+
+    message = request.message or await asyncio.to_thread(chosen)
+    if message is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "No phrase is on the button yet. Choose one in the app.")
+    turn = stream_turn(services.runner, ChatRequest(message=message, channel=ChannelKind.PHONE))
+    return await run_turn(timed(turn, services.timings, ChannelKind.PHONE))
 
 
 @router.post("/share")

@@ -21,12 +21,16 @@ from thea_agent.api.v1.schemas import (
     StreamSpeechFailed,
 )
 from thea_agent.api.v1.spoken import speak_along
+from thea_agent.api.v1.timed import timed
 from thea_agent.api.v1.turns import stream_turn
 from thea_agent.channels.base import ChannelKind
 from thea_agent.channels.voice import RoomVoice
 from thea_agent.core.services import AppServices
+from thea_agent.runtime.modes import wanted
 from thea_agent.stats.habits import utc_now
 from thea_contracts import VoiceUtterance
+from thea_db.db import transaction
+from thea_db.repositories import config_repo, mode_repo
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +46,12 @@ async def _with_approvals_said(events: AsyncIterator[StreamEvent]) -> AsyncItera
             yield StreamDelta(text=NEEDS_APPROVAL)
 
 
+def _asleep(services: AppServices) -> bool:
+    with transaction(services.session_factory) as session:
+        config = config_repo.get_config(session)
+        return config is not None and config.mode == mode_repo.ASLEEP
+
+
 async def answer(
     services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None], *, since: datetime
 ) -> None:
@@ -49,11 +59,17 @@ async def answer(
     async with services.room_turn:  # one conversation per house: a second sentence waits for the first
         if await services.control.stopped_since(since):  # "stop" also covers what was still waiting
             return
+        if (
+            await asyncio.to_thread(_asleep, services)
+            and wanted(heard.transcript, mode_repo.ASLEEP) != mode_repo.ACTIVE
+        ):
+            return
         await services.presence.noticed(room, at=utc_now(), source="voice")
         request = ChatRequest(message=heard.transcript[:MAX_MESSAGE_CHARS], channel=ChannelKind.VOICE, room=room)
         events = _with_approvals_said(stream_turn(services.runner, request))
         speaker = RoomVoice(services.voice, room, uuid.uuid4().hex)
-        async for event in speak_along(events, speaker, await asyncio.to_thread(voice_id)):
+        spoken = speak_along(events, speaker, await asyncio.to_thread(voice_id))
+        async for event in timed(spoken, services.timings, request.channel):
             if isinstance(event, StreamSpeechFailed) and not speaker.interrupted:
                 logger.warning("couldn't answer out loud: %s", event.detail)
 

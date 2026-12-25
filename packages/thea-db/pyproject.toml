@@ -8,6 +8,7 @@ dependencies = [
   "psycopg[binary]>=3.2",
   "pgvector>=0.3",
   "redis>=5.2",
+  "thea-contracts",
 ]
 
 [project.optional-dependencies]
@@ -20,3 +21,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/thea_db"]
+
+[tool.uv.sources]
+thea-contracts = { workspace = true }

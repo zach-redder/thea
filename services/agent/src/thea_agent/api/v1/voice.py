@@ -10,9 +10,9 @@ from fastapi import APIRouter, HTTPException, Request, status
 from thea_agent.api.v1.schemas import ListeningSwitch, RoomListening, TranscribeResponse
 from thea_agent.channels.voice import VoiceUnavailable
 from thea_agent.core.services import AppServices, Services
-from thea_contracts import MAX_RECORDING_BYTES, RoomSettings, RoomStatus
+from thea_contracts import MAX_RECORDING_BYTES, RoomSettings, RoomStatus, phrase_key
 from thea_db.db import transaction
-from thea_db.repositories import config_repo
+from thea_db.repositories import config_repo, mode_repo, phrase_repo
 from thea_db.repositories.config_repo import ConfigSnapshot
 
 router = APIRouter(prefix="/voice", tags=["voice"])
@@ -31,9 +31,20 @@ def chosen_voice(services: AppServices) -> str | None:
 @router.get("/room")
 async def room_settings(services: Services) -> RoomSettings:
     """For the voice service, which asks every couple of seconds. Off closes its microphone."""
-    config = await asyncio.to_thread(_config, services)
+
+    def read() -> tuple[ConfigSnapshot | None, list[str]]:
+        with transaction(services.session_factory) as session:
+            return config_repo.get_config(session), [phrase_key(p.phrase) for p in phrase_repo.all_phrases(session)]
+
+    config, phrases = await asyncio.to_thread(read)
+    if config is None:
+        return RoomSettings(listening=False)
     return RoomSettings(
-        listening=config is not None and config.is_listening, wake_word=config.wake_word if config else None
+        listening=config.is_listening and config.mode != mode_repo.OFF,
+        wake_word=config.wake_word,
+        asleep=config.mode == mode_repo.ASLEEP,
+        phrases=phrases,
+        recording=await services.transcripts.started() is not None,
     )
 
 

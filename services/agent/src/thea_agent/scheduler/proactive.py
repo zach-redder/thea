@@ -3,6 +3,7 @@
 - every 5 minutes: close conversations idle past the continuity window (extract their memories)
 - 03:30 in the owner's timezone: daily synthesis (consolidate memories, then refresh the narrative)
 - every 5 seconds: reminders and timers that came due (scheduler/reminders.py)
+- every 20 seconds: ends a transcript nobody stopped (memory/transcripts.py)
 - every 15 minutes: integration syncs (GitHub, ...) refresh what she knows without being asked
 
 Proactive jobs (briefs, nudges) arrive in Phase 6 and must respect do_not_disturb; these don't
@@ -29,6 +30,8 @@ SWEEP_EVERY_MINUTES = 5
 CONSOLIDATION_HOUR, CONSOLIDATION_MINUTE = 3, 30
 SYNC_JOB = "sync"
 SYNC_EVERY_MINUTES = 15
+TRANSCRIPT_JOB = "transcript"
+TRANSCRIPT_EVERY_SECONDS = 20
 REMINDER_JOB = "reminders"
 REMINDER_EVERY_SECONDS = 5
 
@@ -49,14 +52,25 @@ class Reminders(Protocol):
     async def fire(self, now: datetime) -> None: ...
 
 
-def _guarded(name: str, work: Callable[[], Awaitable[Any]]) -> Callable[[], Awaitable[None]]:
+async def _always() -> bool:
+    return True
+
+
+def _guarded(
+    name: str, work: Callable[[], Awaitable[Any]], on: Callable[[], Awaitable[bool]]
+) -> Callable[[], Awaitable[None]]:
     async def job() -> None:
         try:
-            await work()
+            if await on():
+                await work()
         except Exception as err:  # a failed run waits for the next one; type only, errors can carry text
             logger.warning("%s failed (%s)", name, type(err).__name__)
 
     return job
+
+
+class Recording(Protocol):
+    async def check(self, now: datetime) -> None: ...
 
 
 def _runner(sync: Sync) -> Callable[[], Awaitable[None]]:
@@ -70,10 +84,13 @@ def build_scheduler(
     timezone: str | None,
     syncs: Sequence[Sync] = (),
     reminders: Reminders | None = None,
+    recording: Recording | None = None,
+    on: Callable[[], Awaitable[bool]] = _always,
 ) -> AsyncIOScheduler:
+    """`on`: false while she's switched off, and then nothing runs. What came due waits."""
     scheduler = AsyncIOScheduler(timezone=UTC)
     scheduler.add_job(
-        _guarded(SWEEP_JOB, lambda: closer.sweep(now=datetime.now(UTC))),
+        _guarded(SWEEP_JOB, lambda: closer.sweep(now=datetime.now(UTC)), on),
         IntervalTrigger(minutes=SWEEP_EVERY_MINUTES, timezone=UTC),
         id=SWEEP_JOB,
         name=SWEEP_JOB,
@@ -81,7 +98,7 @@ def build_scheduler(
         coalesce=True,
     )
     scheduler.add_job(
-        _guarded(CONSOLIDATION_JOB, lambda: nightly.run(now=datetime.now(UTC))),
+        _guarded(CONSOLIDATION_JOB, lambda: nightly.run(now=datetime.now(UTC)), on),
         CronTrigger(hour=CONSOLIDATION_HOUR, minute=CONSOLIDATION_MINUTE, timezone=timezone or UTC),
         id=CONSOLIDATION_JOB,
         name=CONSOLIDATION_JOB,
@@ -91,17 +108,26 @@ def build_scheduler(
     )
     if reminders is not None:
         scheduler.add_job(
-            _guarded(REMINDER_JOB, lambda: reminders.fire(datetime.now(UTC))),
+            _guarded(REMINDER_JOB, lambda: reminders.fire(datetime.now(UTC)), on),
             IntervalTrigger(seconds=REMINDER_EVERY_SECONDS, timezone=UTC),
             id=REMINDER_JOB,
             name=REMINDER_JOB,
             max_instances=1,
             coalesce=True,
         )
+    if recording is not None:
+        scheduler.add_job(  # even while she's off: switching off is one of the things that ends a transcript
+            _guarded(TRANSCRIPT_JOB, lambda: recording.check(datetime.now(UTC)), _always),
+            IntervalTrigger(seconds=TRANSCRIPT_EVERY_SECONDS, timezone=UTC),
+            id=TRANSCRIPT_JOB,
+            name=TRANSCRIPT_JOB,
+            max_instances=1,
+            coalesce=True,
+        )
     for i, sync in enumerate(syncs):
         job = f"{SYNC_JOB}-{type(sync).__name__.lower()}-{i}"
         scheduler.add_job(
-            _guarded(job, _runner(sync)),
+            _guarded(job, _runner(sync), on),
             IntervalTrigger(minutes=SYNC_EVERY_MINUTES, timezone=UTC),
             id=job,
             name=job,

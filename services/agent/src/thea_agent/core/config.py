@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     vapid_private_key: SecretStr | None = None
     vapid_subject: str | None = None
 
+    # Where transcripts are saved on this machine; empty: Documents/THEA/Transcripts.
+    transcripts_dir: Path | None = None
+
     voice_service_url: str = "http://127.0.0.1:8010"  # not localhost: Windows tries ::1 first and stalls
     home_service_url: str = "http://localhost:8030"
 

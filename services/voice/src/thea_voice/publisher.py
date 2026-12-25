@@ -7,7 +7,7 @@ import logging
 import httpx
 from pydantic import ValidationError
 
-from thea_contracts import RoomSettings, VoiceUtterance
+from thea_contracts import RoomSettings, TranscriptLine, VoiceUtterance
 from thea_voice.pipeline import Command
 
 logger = logging.getLogger(__name__)
@@ -29,6 +29,9 @@ class AgentLink:
 
     async def publish(self, utterance: VoiceUtterance) -> bool:
         return await self._post("/api/v1/triggers", utterance.model_dump(mode="json"))
+
+    async def note(self, line: TranscriptLine) -> bool:
+        return await self._post("/api/v1/transcripts/lines", line.model_dump(mode="json"))
 
     async def command(self, command: Command) -> bool:
         if command == "mute":

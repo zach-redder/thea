@@ -159,15 +159,22 @@ def list_messages(session: Session, conversation_id: int, limit: int | None = No
     return [_message(r) for r in reversed(recent.mappings().all())]
 
 
-def latest_active_conversation(session: Session, *, now: datetime, idle: timedelta) -> ConversationRow | None:
+def latest_active_conversation(
+    session: Session, *, now: datetime, idle: timedelta, private: bool = False
+) -> ConversationRow | None:
     """The most recently active, not-ended conversation within the idle window, on any channel.
 
-    This is what lets a second device pick up the same conversation.
+    This is what lets a second device pick up the same conversation. Private talk and ordinary talk never
+    continue each other.
     """
     r = (
         session.execute(
             select(_conversations)
-            .where(_conversations.c.ended_at.is_(None), _conversations.c.last_active_at >= now - idle)
+            .where(
+                _conversations.c.ended_at.is_(None),
+                _conversations.c.last_active_at >= now - idle,
+                _conversations.c.private.is_(True) if private else _conversations.c.private.is_not(True),
+            )
             .order_by(_conversations.c.last_active_at.desc(), _conversations.c.id.desc())
             .limit(1)
         )

@@ -27,6 +27,7 @@ from thea_agent.memory.retrieval import Recalled
 from thea_agent.runtime import context_builder
 from thea_agent.runtime.context_builder import ClaudeRequest, LiveContext, MemoryNote, PromptLayers, Turn
 from thea_agent.runtime.intent_router import route
+from thea_agent.runtime.modes import OFF_REPLY, REPLIES, wanted
 from thea_agent.runtime.persona_guard import find_banned
 from thea_agent.runtime.phone import phone_lines
 from thea_agent.runtime.prompt_loader import load_layers
@@ -37,7 +38,7 @@ from thea_agent.tools.registry import ToolContext
 from thea_db.awareness_store import Awareness, AwarenessStore
 from thea_db.db import transaction
 from thea_db.phone_store import PhoneStore
-from thea_db.repositories import config_repo, conversation_repo, memory_repo, tool_repo
+from thea_db.repositories import config_repo, conversation_repo, memory_repo, mode_repo, phrase_repo, tool_repo
 from thea_db.repositories.config_repo import ConfigSnapshot
 from thea_db.repositories.tool_repo import ToolGroup
 from thea_db.session_store import SessionStore
@@ -127,7 +128,9 @@ class _Prepared:
     session_id: int
     config: ConfigSnapshot | None
     layers: PromptLayers
+    asked: str  # what was said, or what it stands for if it was one of the phrases
     groups: dict[str, ToolGroup] = field(default_factory=dict)
+    settled: Reflex | None = None  # the answer needs no thinking: a switched mode, or she's off
 
 
 def _add_usage(a: Usage, b: Usage) -> Usage:
@@ -175,13 +178,14 @@ class TurnRunner:
         sid = prepared.session_id
         yield TurnStarted(sid)
 
-        reflex = await self._reflex(text, room, prepared.groups)
+        asked = prepared.asked
+        reflex = prepared.settled or await self._reflex(asked, room, prepared.groups)
         if reflex is not None:
             async for reflex_event in self._act_on(reflex, text, channel, prepared, now):
                 yield reflex_event
             return
 
-        history, recalled = await asyncio.gather(self._history(sid), self._recall(text, now))
+        history, recalled = await asyncio.gather(self._history(sid), self._recall(asked, now))
         await self._store.append_turn(sid, StoredTurn("user", text))
         await self._store.set_current(sid, channel=channel.value)
 
@@ -192,7 +196,7 @@ class TurnRunner:
 
         last_reply = next((t.content for t in reversed(history) if t.role == "assistant"), "")
         decision = route(
-            text,
+            asked,
             channel,
             default_model=config.default_model,
             fast_model=config.fast_model,
@@ -215,7 +219,7 @@ class TurnRunner:
             channel,
             live,
             history=history,
-            user_message=text,
+            user_message=asked,
             memories=notes,
             tools=self._tools.registry.definitions(offered) if self._tools else (),
         )
@@ -386,22 +390,32 @@ class TurnRunner:
         self, text: str, channel: ChannelKind, session_id: int | None, room: str | None, now: datetime
     ) -> _Prepared:
         with transaction(self._factory) as session:
+            config = config_repo.get_config(session)
+            mode = config.mode if config else mode_repo.ACTIVE
+            private = mode in mode_repo.UNREMEMBERED or (config is not None and config.privacy_mode)
             convo = None
             if session_id is not None:
                 found = conversation_repo.get_conversation(session, session_id)
-                convo = found if found and found.ended_at is None else None
+                convo = found if found and found.ended_at is None and found.private == private else None
             if convo is None:
-                convo = conversation_repo.latest_active_conversation(session, now=now, idle=CONTINUITY_WINDOW)
+                convo = conversation_repo.latest_active_conversation(
+                    session, now=now, idle=CONTINUITY_WINDOW, private=private
+                )
             if convo is None:
                 convo = conversation_repo.create_conversation(session, channel=channel.value, started_at=now, room=room)
             conversation_repo.append_message(
                 session, convo.id, role="user", content=text, channel=channel.value, created_at=now
             )
-            config = config_repo.get_config(session)
-            if config is not None and config.privacy_mode:
+            if private:
                 # Same transaction as the message: a private turn can never exist unmarked.
                 conversation_repo.mark_private(session, convo.id)
-            return _Prepared(convo.id, config, load_layers(session), tool_repo.tool_groups(session))
+            asked = phrase_repo.request_for(session, text) or text
+            settled = Reflex(OFF_REPLY) if mode == mode_repo.OFF else None
+            switch_to = wanted(asked, mode)
+            if switch_to is not None and (settled is None or switch_to != mode_repo.OFF):
+                mode_repo.switch(session, switch_to, at=now, by=channel.value)
+                settled = Reflex(REPLIES[switch_to])
+            return _Prepared(convo.id, config, load_layers(session), asked, tool_repo.tool_groups(session), settled)
 
     async def _recall(self, text: str, now: datetime) -> list[Recalled]:
         """Memories for this turn. Recall is an enhancement: any failure means none, never no reply."""

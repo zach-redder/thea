@@ -245,7 +245,6 @@ def finance_tool(bank: Bank) -> ToolSpec:
 
     return ToolSpec(
         name="get_financial_summary",
-        outside=False,
         group="get_financial_summary",
         description="Zach's bank balances and recent spending, live. Only when he asks about money. Read-only.",
         input_schema={

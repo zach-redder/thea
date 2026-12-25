@@ -558,3 +558,76 @@ class PushDone(BaseModel):
 
 class PushSent(BaseModel):
     sent: int  # devices that took it
+
+
+class MemoryDraft(BaseModel):
+    content: str = Field(min_length=1, max_length=400, pattern=r"\S")
+    salience: int | None = Field(default=None, ge=1, le=5)
+
+
+class ModeSwitch(BaseModel):
+    mode: Literal["active", "private", "asleep", "off"]
+
+
+class ModeState(BaseModel):
+    mode: Literal["active", "private", "asleep", "off"]
+    since: datetime | None  # None: she has never been switched
+    recording: bool = False  # a transcript is running
+
+
+class NewPhrase(BaseModel):
+    phrase: str = Field(min_length=1, max_length=80)
+    request: str = Field(min_length=1, max_length=1000)
+    on_button: bool = False
+
+
+class PhraseItem(BaseModel):
+    id: int
+    phrase: str
+    request: str
+    on_button: bool  # the phone's Action button does this one
+
+
+class PhraseList(BaseModel):
+    items: list[PhraseItem]
+
+
+class PhoneAction(BaseModel):
+    message: str | None = Field(default=None, min_length=1, max_length=MAX_MESSAGE_CHARS)
+
+
+class Timing(BaseModel):
+    name: str
+    ms: int
+
+
+class TurnTiming(BaseModel):
+    at: datetime
+    channel: str
+    stages: list[Timing]  # when each was reached, counted from the start of the turn
+    tools: list[Timing]  # how long each took, waiting for approval included
+
+
+class TimingList(BaseModel):
+    items: list[TurnTiming]
+
+
+class TranscriptItem(BaseModel):
+    name: str
+    saved_at: datetime
+
+
+class TranscriptState(BaseModel):
+    running: bool
+    started_at: datetime | None
+    items: list[TranscriptItem]
+
+
+class SavedTranscript(BaseModel):
+    name: str | None
+    summary: str | None
+
+
+class TranscriptText(BaseModel):
+    name: str
+    text: str

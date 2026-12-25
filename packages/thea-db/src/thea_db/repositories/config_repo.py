@@ -11,9 +11,10 @@ from typing import Any, cast
 from sqlalchemy import Table, select, update
 from sqlalchemy.orm import Session
 
-from thea_db.models.thea import Config
+from thea_db.models.thea import Config, ModeChanges
 
 _config = cast(Table, Config.__table__)
+_modes = cast(Table, ModeChanges.__table__)
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class ConfigSnapshot:
     do_not_disturb: bool
     wake_word: str | None = None
     is_listening: bool = False  # the switch for every room microphone
+    mode: str = "active"  # active, private, asleep or off (mode_repo.py)
 
 
 def _float(value: Any) -> float | None:
@@ -43,6 +45,12 @@ def get_config(session: Session) -> ConfigSnapshot | None:
     row = session.execute(select(_config).order_by(_config.c.id).limit(1)).mappings().first()
     if row is None:
         return None
+    mode = session.execute(
+        select(_modes.c.mode).where(_modes.c.ended_at.is_(None)).order_by(_modes.c.id.desc()).limit(1)
+    ).scalar()
+    private = bool(row["privacy_mode"]) or mode == "private"
+    if mode is None or mode == "active":  # the flag may have been set by hand
+        mode = "private" if private else "active"
     return ConfigSnapshot(
         name=row["name"],
         default_model=row["default_model"],
@@ -55,13 +63,20 @@ def get_config(session: Session) -> ConfigSnapshot | None:
         location=row["location"],
         timezone=row["timezone"],
         units=row["units"],
-        privacy_mode=bool(row["privacy_mode"]),
+        privacy_mode=private,
         do_not_disturb=bool(row["do_not_disturb"]),
         wake_word=row["wake_word"],
         is_listening=bool(row["is_listening"]),
+        mode=mode,
     )
 
 
 def set_listening(session: Session, on: bool) -> None:
     first = select(_config.c.id).order_by(_config.c.id).limit(1).scalar_subquery()
     session.execute(update(_config).where(_config.c.id == first).values(is_listening=on))
+
+
+def set_privacy(session: Session, on: bool) -> None:
+    """Follows the mode; only mode_repo.switch calls this."""
+    first = select(_config.c.id).order_by(_config.c.id).limit(1).scalar_subquery()
+    session.execute(update(_config).where(_config.c.id == first).values(privacy_mode=on))

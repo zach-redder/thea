@@ -11,6 +11,7 @@ from thea_contracts._base import Message
 class TriggerSource(StrEnum):
     WAKE_WORD = "wake_word"
     AMBIENT = "ambient"
+    PHRASE = "phrase"  # one of Zach's phrases, said on its own
     VISION = "vision"
     PHONE = "phone"
     SCHEDULER = "scheduler"
@@ -20,7 +21,7 @@ class VoiceUtterance(Message):
     """Speech that cleared the wake-word or relevance gate. Transcript only -- never raw audio."""
 
     kind: Literal["voice_utterance"] = "voice_utterance"
-    source: Literal[TriggerSource.WAKE_WORD, TriggerSource.AMBIENT]
+    source: Literal[TriggerSource.WAKE_WORD, TriggerSource.AMBIENT, TriggerSource.PHRASE]
     transcript: str
     room: str | None = None
     speaker: str | None = None  # None = unrecognized voice; the agent may switch to privacy mode

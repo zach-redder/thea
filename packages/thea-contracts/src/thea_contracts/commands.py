@@ -1,8 +1,9 @@
 """Outbound commands: agent -> actuator services. Actuators reply with success/failure only."""
 
+import re
 from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from thea_contracts._base import Message
 
@@ -25,6 +26,22 @@ class RoomSettings(Message):
     kind: Literal["room_settings"] = "room_settings"
     listening: bool  # the one switch for every room microphone (thea.config.is_listening)
     wake_word: str | None = None
+    asleep: bool = False  # only her name counts, and nothing chimes: the agent decides if it was "wake up"
+    phrases: list[str] = Field(default_factory=list)  # as phrase_key() writes them; these need no name
+    recording: bool = False  # a transcript is running: send every sentence (POST /api/v1/transcripts/lines)
+
+
+class TranscriptLine(Message):
+    """A sentence heard while a transcript runs. Voice service -> agent. Text, never audio."""
+
+    kind: Literal["transcript_line"] = "transcript_line"
+    text: str = Field(min_length=1, max_length=4000)
+    at: AwareDatetime  # when it ended; lines may arrive out of order
+
+
+def phrase_key(words: str) -> str:
+    """What was said, without the parts that don't matter: "Movie time!" and "movie  time" are the same phrase."""
+    return " ".join(re.findall(r"[\w']+", words.replace("\u2019", "'").casefold()))
 
 
 class RoomStatus(Message):

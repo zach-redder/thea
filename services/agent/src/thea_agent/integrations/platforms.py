@@ -251,7 +251,6 @@ def platform_tools(platforms: Sequence[Platform]) -> list[ToolSpec]:
 
         return ToolSpec(
             name=f"{platform.name}_status",
-            outside=False,
             group=f"{platform.name}_status",
             description=ABOUT[platform.name],
             input_schema={"type": "object", "properties": {}},

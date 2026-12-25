@@ -47,12 +47,16 @@ async def stream_turn(runner: TurnRunner, request: ChatRequest) -> AsyncIterator
                 )
 
 
-async def run_turn(runner: TurnRunner, request: ChatRequest) -> ChatResponse:
-    async for event in stream_turn(runner, request):
+async def run_turn(events: AsyncIterator[StreamEvent]) -> ChatResponse:
+    """The whole reply at once, for callers that can't stream."""
+    answer: ChatResponse | None = None
+    async for event in events:
         if isinstance(event, StreamDone):
-            return ChatResponse(session_id=event.session_id, reply=event.reply, created_at=event.created_at)
+            answer = ChatResponse(session_id=event.session_id, reply=event.reply, created_at=event.created_at)
         if isinstance(event, StreamError) and event.session_id is not None and event.reply is not None:
-            return ChatResponse(
+            answer = ChatResponse(
                 session_id=event.session_id, reply=event.reply, created_at=datetime.now(UTC), degraded=True
             )
+    if answer is not None:
+        return answer
     raise RuntimeError("turn ended without a reply")  # the runner always ends with done or error

@@ -350,8 +350,53 @@ export type RoomListening = {
   problem: string | null
 }
 
+export type Mode = 'active' | 'private' | 'asleep' | 'off'
+export type ModeState = { mode: Mode; since: string | null; recording: boolean }
+
+export type DetailedHealth = Health & {
+  dependencies: { name: string; ok: boolean; detail: string | null }[]
+}
+
+/** Words that stand for a request. One of them can be the phone's Action button. */
+export type Phrase = { id: number; phrase: string; request: string; onButton: boolean }
+
+export type Timing = { name: string; ms: number }
+/** `stages` count from the start of the turn; each tool has its own length. */
+export type TurnTiming = { at: string; channel: string; stages: Timing[]; tools: Timing[] }
+
+export type TranscriptState = {
+  running: boolean
+  startedAt: string | null
+  items: { name: string; savedAt: string }[]
+}
+
+export type MemoryDraft = { content: string; salience?: number }
+
 export const theaApi = {
   health: () => request<Health>('GET', '/health'),
+  healthDetailed: () => request<DetailedHealth>('GET', '/health/detailed'),
+  timings: () => request<{ items: TurnTiming[] }>('GET', '/api/v1/timings'),
+
+  mode: () => request<ModeState>('GET', '/api/v1/mode'),
+  setMode: (mode: Mode) => request<ModeState>('POST', '/api/v1/mode', { mode }),
+
+  phrases: () => request<{ items: Phrase[] }>('GET', '/api/v1/phrases'),
+  /** The same words again replace what they stood for. */
+  addPhrase: (body: Omit<Phrase, 'id'>) => request<Phrase>('POST', '/api/v1/phrases', body),
+  deletePhrase: (id: number) =>
+    request<{ deleted: boolean }>('POST', `/api/v1/phrases/delete?id=${encodeURIComponent(id)}`),
+
+  transcripts: () => request<TranscriptState>('GET', '/api/v1/transcripts'),
+  startTranscript: () => request<TranscriptState>('POST', '/api/v1/transcripts/start'),
+  /** Takes as long as the summary does. `name` is null when nobody said anything. */
+  stopTranscript: () =>
+    request<{ name: string | null; summary: string | null }>('POST', '/api/v1/transcripts/stop'),
+  transcript: (name: string) =>
+    request<{ name: string; text: string }>(
+      'GET',
+      `/api/v1/transcripts/text?name=${encodeURIComponent(name)}`,
+    ),
+
   chat: (body: ChatRequest) =>
     request<ChatResponse>('POST', '/api/v1/chat', { channel: 'web', ...body }),
 
@@ -400,6 +445,11 @@ export const theaApi = {
 
   listMemories: (body: MemoryListRequest) =>
     request<MemoryList>('POST', '/api/v1/memories/list', body),
+  /** Something she already knows comes back as it was. */
+  addMemory: (body: MemoryDraft) => request<MemoryItem>('POST', '/api/v1/memories', body),
+  /** Answers with the new memory that takes the old one's place. */
+  correctMemory: (id: number, body: MemoryDraft) =>
+    request<MemoryItem>('POST', `/api/v1/memories/update?id=${encodeURIComponent(id)}`, body),
   forgetMemory: (id: number) =>
     request<MemoryItem>('POST', `/api/v1/memories/forget?id=${encodeURIComponent(id)}`),
   deleteMemory: (id: number) =>

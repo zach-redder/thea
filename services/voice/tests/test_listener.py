@@ -36,6 +36,7 @@ class Room:
         self.speaker = FakeSpeaker()
         self.sent: list[VoiceUtterance] = []
         self.commands: list[str] = []
+        self.noted: list[str] = []
         self.words = ""
         self.transcribed: list[int] = []
 
@@ -59,6 +60,7 @@ class Room:
             publish=self.sent.append,
             command=self.commands.append,
             submit=submit,
+            note=self.noted.append,
         )
 
     def quiet(self, seconds: float) -> None:
@@ -154,7 +156,7 @@ def test_stop_stops_her_and_whatever_she_was_doing(room: Room, words: str) -> No
     assert room.sent == []
 
 
-@pytest.mark.parametrize("words", ["Hey Thea, stop listening.", "Hey Thea, go to sleep"])
+@pytest.mark.parametrize("words", ["Hey Thea, stop listening.", "Hey Thea, mute yourself"])
 def test_stop_listening_turns_the_microphone_off(room: Room, words: str) -> None:
     room.say(words)
     assert room.sent == [] and room.commands == ["mute"]
@@ -258,3 +260,61 @@ def test_switching_off_forgets_the_open_floor_and_half_a_sentence(room: Room) ->
     assert not room.listener.hearing
     room.say("What time is it?")
     assert room.sent == []
+
+
+def test_asleep_only_her_name_reaches_the_agent_and_nothing_chimes(room: Room) -> None:
+    """The agent decides whether it was "wake up"; until then the room hears nothing from her."""
+    room.listener.asleep = True
+    room.say("What's the time?")
+    room.quiet(1)
+    room.say("Hey Thea.")
+    room.quiet(1)
+    assert room.sent == []
+    room.say("Hey Thea, wake up.")
+    room.quiet(1)
+    assert [u.transcript for u in room.sent] == ["wake up."] and room.speaker.chimes == []
+
+
+def test_a_phrase_said_alone_needs_no_name(room: Room) -> None:
+    room.listener.phrases = frozenset({"movie time"})
+    room.quiet(5)
+    room.say("Movie time!")
+    room.quiet(1)
+    [heard] = room.sent
+    assert heard.source == TriggerSource.PHRASE and heard.transcript == "Movie time!" and heard.addressed == 1.0
+
+
+def test_a_phrase_inside_a_sentence_is_just_talk(room: Room) -> None:
+    room.listener.phrases = frozenset({"movie time"})
+    room.quiet(5)
+    room.say("Is it movie time yet?")
+    room.quiet(1)
+    assert room.sent == []
+
+
+def test_a_phrase_in_the_middle_of_a_conversation_is_just_talk(room: Room) -> None:
+    room.listener.phrases = frozenset({"movie time"})
+    room.quiet(5)
+    room.say("So what do you want to do?")
+    room.quiet(2)
+    room.say("Movie time.")
+    room.quiet(1)
+    assert room.sent == []
+
+
+def test_while_a_transcript_runs_every_sentence_is_noted_and_she_still_answers_to_her_name(room: Room) -> None:
+    room.listener.recording = True
+    room.quiet(5)
+    room.say("The budget is fine.")
+    room.quiet(1)
+    room.say("Hey Thea, stop the transcript.")
+    room.quiet(1)
+    assert room.noted == ["The budget is fine."]  # what's said to her isn't part of it
+    assert [u.transcript for u in room.sent] == ["stop the transcript."]
+
+
+def test_without_a_transcript_nothing_is_noted(room: Room) -> None:
+    room.quiet(5)
+    room.say("The budget is fine.")
+    room.quiet(1)
+    assert room.noted == [] and room.sent == []

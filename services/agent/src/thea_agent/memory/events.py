@@ -20,7 +20,7 @@ from thea_agent.memory.writer import MemoryWriter
 from thea_agent.runtime.context_builder import clean_memory_text
 from thea_db.awareness_store import AwarenessStore
 from thea_db.db import transaction
-from thea_db.repositories import config_repo, memory_repo, tool_repo
+from thea_db.repositories import config_repo, memory_repo, mode_repo, tool_repo
 
 SETTLE = timedelta(hours=1)  # providers take a moment to index what happened just before midnight
 MAX_CATCH_UP_DAYS = 7
@@ -72,13 +72,18 @@ class EventSync:
         done = await self._progress.remembered_through(self._feed.source)
         day = max(done + _ONE_DAY, last - (MAX_CATCH_UP_DAYS - 1) * _ONE_DAY) if done else last
         while day <= last:
-            text = await self._feed.on_day(
-                datetime.combine(day, time(), tz), datetime.combine(day + _ONE_DAY, time(), tz)
+            begin, end = datetime.combine(day, time(), tz), datetime.combine(day + _ONE_DAY, time(), tz)
+            text = (
+                None if await asyncio.to_thread(self._unremembered, begin, end) else await self._feed.on_day(begin, end)
             )
             if text:
                 await self._remember(clean_memory_text(text), day, now)
             await self._progress.mark_remembered(self._feed.source, day)
             day += _ONE_DAY
+
+    def _unremembered(self, begin: datetime, end: datetime) -> bool:
+        with transaction(self._factory) as session:
+            return mode_repo.unremembered_between(session, begin, end)
 
     async def _remember(self, content: str, day: date, now: datetime) -> None:
         source = f"{memory_repo.ACCOUNT_SOURCE}{self._feed.source}"

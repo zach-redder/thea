@@ -11,10 +11,15 @@ const ITEMS = [
     title: 'Life log',
     blurb: 'A timeline of what happened, and what she remembers.',
   },
-  { href: '/memory', title: 'Memory', blurb: 'Browse, search and delete what THEA remembers.' },
+  { href: '/memory', title: 'Memory', blurb: 'Browse, add to and correct what THEA remembers.' },
+  {
+    href: '/transcripts',
+    title: 'Transcripts',
+    blurb: 'Write down what’s said in the room, with a summary.',
+  },
   { href: '/logs', title: 'Logs', blurb: 'Conversations, tool calls and approvals.' },
-  { href: '/health', title: 'Health', blurb: 'Is everything connected and running?' },
-  { href: '/settings', title: 'Settings', blurb: 'Integrations, autonomy, privacy and pairing.' },
+  { href: '/health', title: 'Health', blurb: 'Is she running, and how fast does she answer?' },
+  { href: '/settings', title: 'Settings', blurb: 'Accounts, phrases, listening and pairing.' },
 ] as const
 
 export default function MorePage() {

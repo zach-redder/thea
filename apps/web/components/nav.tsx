@@ -2,9 +2,14 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useRef } from 'react'
 
 import { Icon, type IconName } from '@/components/icons'
 import { MiniOrb } from '@/components/mini-orb'
+import { ModeSwitcher, StatusButton } from '@/components/status-light'
+import { herState } from '@/lib/her-state'
+import { useApiToken } from '@/lib/use-api-token'
+import { useHerState } from '@/lib/use-her-state'
 
 type Item = { href: string; label: string; icon: IconName }
 
@@ -18,6 +23,7 @@ const REST: Item[] = [
   { href: '/stats', label: 'Stats', icon: 'stats' },
   { href: '/life', label: 'Life log', icon: 'life' },
   { href: '/memory', label: 'Memory', icon: 'memory' },
+  { href: '/transcripts', label: 'Transcripts', icon: 'transcripts' },
   { href: '/logs', label: 'Logs', icon: 'logs' },
   { href: '/health', label: 'Health', icon: 'health' },
   { href: '/settings', label: 'Settings', icon: 'settings' },
@@ -29,19 +35,27 @@ export function Nav() {
   const pathname = usePathname()
   const underMore = pathname === '/more' || REST.some((i) => i.href === pathname)
 
+  const { signals, switchTo } = useHerState(useApiToken())
+  const her = herState(signals)
+  const switcher = useRef<HTMLDialogElement>(null)
+  const open = () => switcher.current?.showModal()
+
   return (
     <>
-      {pathname !== '/' && (
-        <div className="fixed top-[calc(env(safe-area-inset-top)+0.75rem)] right-3 z-20 lg:hidden">
-          <MiniOrb />
-        </div>
+      <div className="fixed top-[calc(env(safe-area-inset-top)+0.75rem)] right-3 z-20 flex items-center lg:hidden">
+        {her && <StatusButton her={her} onOpen={open} className="bg-ink/70 backdrop-blur" />}
+        {pathname !== '/' && <MiniOrb />}
+      </div>
+      {her && (
+        <ModeSwitcher ref={switcher} her={her} mode={signals?.mode ?? null} switchTo={switchTo} />
       )}
       <nav
         aria-label="Primary"
         className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-ink/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:inset-y-0 lg:right-auto lg:w-24 lg:overflow-y-auto lg:border-t-0 lg:border-r lg:pb-0"
       >
-        <div className="hidden h-20 items-center justify-center lg:flex">
+        <div className="hidden min-h-20 flex-col items-center justify-center pt-4 lg:flex">
           <MiniOrb />
+          {her && <StatusButton her={her} onOpen={open} />}
         </div>
         <ul className="mx-auto flex h-16 max-w-xl items-stretch justify-around lg:h-auto lg:flex-col lg:gap-1 lg:px-2 lg:pb-4">
           {MAIN.map((item) => (

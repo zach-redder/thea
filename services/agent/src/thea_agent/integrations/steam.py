@@ -69,7 +69,6 @@ def steam_tool(steam: Steam) -> ToolSpec:
 
     return ToolSpec(
         name="steam_activity",
-        outside=False,
         group="steam_activity",
         description="What Zach is playing on Steam, his recent games and hours, and which friends are online.",
         input_schema={"type": "object", "properties": {}},

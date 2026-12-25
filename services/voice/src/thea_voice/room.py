@@ -12,12 +12,13 @@ import threading
 import time
 from collections.abc import Callable, Coroutine
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 import numpy as np
 
-from thea_contracts import RoomStatus, VoiceUtterance
+from thea_contracts import RoomStatus, TranscriptLine, VoiceUtterance
 from thea_voice.buffer import Audio
 from thea_voice.input.stt import HearingUnavailable
 from thea_voice.input.vad import FRAME_SAMPLES, SAMPLE_RATE, VoiceDetector
@@ -59,6 +60,7 @@ class Room:
             publish=self._publish,
             command=self._command,
             submit=self._submit,
+            note=self._note,
         )
         self._frames: queue.Queue[bytes | None] = queue.Queue(MAX_WAITING)
         self._stream: Any = None
@@ -106,6 +108,8 @@ class Room:
         if wanted.wake_word != self._wake:
             self._wake = wanted.wake_word
             self._listener.wake = WakePhrase(wanted.wake_word)
+        self._listener.asleep, self._listener.recording = wanted.asleep, wanted.recording
+        self._listener.phrases = frozenset(wanted.phrases)
         if self._stream is not None and time.monotonic() - self._last_frame > SILENT_S:
             logger.warning("the microphone stopped; opening it again")
             await asyncio.to_thread(self._close)
@@ -187,6 +191,9 @@ class Room:
 
     def _publish(self, utterance: VoiceUtterance) -> None:
         self._send(self._agent.publish(utterance))
+
+    def _note(self, words: str) -> None:
+        self._send(self._agent.note(TranscriptLine(text=words[:4000], at=datetime.now(UTC))))
 
     def _command(self, command: Command) -> None:
         if command == "mute":

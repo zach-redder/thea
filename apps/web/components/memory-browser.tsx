@@ -3,9 +3,11 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
+import { MemoryForm } from '@/components/memory-form'
 import {
   ApiError,
   theaApi,
+  type MemoryDraft,
   type MemoryItem,
   type MemoryList,
   type MemoryStatus,
@@ -99,6 +101,7 @@ export function MemoryBrowser() {
   const [notice, setNotice] = useState('')
   const [confirming, setConfirming] = useState<number | null>(null)
   const [leaving, setLeaving] = useState<Set<number>>(new Set())
+  const [editing, setEditing] = useState<number | 'new' | null>(null)
   const [arriving, setArriving] = useState(true)
 
   useEffect(() => {
@@ -169,6 +172,36 @@ export function MemoryBrowser() {
         return next
       })
     }, LEAVE_MS)
+  }
+
+  async function add(draft: MemoryDraft) {
+    const saved = await theaApi.addMemory(draft)
+    const known = items.some((m) => m.id === saved.id)
+    play('confirm')
+    setEditing(null)
+    setNotice(known ? 'She already knew that.' : '')
+    if (known) return
+    if (filter === 'active' && !search) {
+      setItems((prev) => [saved, ...prev])
+      setTotal((t) => t + 1)
+    } else {
+      setQuery('')
+      setSearch('')
+      setFilter('active')
+    }
+  }
+
+  async function correct(old: MemoryItem, draft: MemoryDraft) {
+    const saved = await theaApi.correctMemory(old.id, draft)
+    play('confirm')
+    setEditing(null)
+    if (filter === 'active')
+      setItems((prev) => [
+        ...prev
+          .filter((m) => m.id !== saved.id || m.id === old.id)
+          .map((m) => (m.id === old.id ? saved : m)),
+      ])
+    else apply(await request(0), 0)
   }
 
   async function forget(memory: MemoryItem) {
@@ -245,6 +278,19 @@ export function MemoryBrowser() {
           ))}
         </div>
       </div>
+
+      {state === 'ready' &&
+        (editing === 'new' ? (
+          <MemoryForm action="Remember this" onSave={add} onCancel={() => setEditing(null)} />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setEditing('new')}
+            className="min-h-11 rounded-full border border-arc bg-arc/20 px-5 text-sm font-semibold text-glint transition-colors hover:bg-arc/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-arc disabled:opacity-40 self-start"
+          >
+            Add a memory
+          </button>
+        ))}
 
       {notice && (
         <p role="alert" className="text-sm text-alert">
@@ -341,15 +387,25 @@ export function MemoryBrowser() {
                         }`}
                       >
                         <div className="overflow-hidden">
-                          <MemoryRow
-                            memory={m}
-                            kindleDelay={arriving ? Math.min(index, 10) * 60 : null}
-                            confirming={confirming === m.id}
-                            onForget={() => void forget(m)}
-                            onAskDelete={() => setConfirming(m.id)}
-                            onCancelDelete={() => setConfirming(null)}
-                            onDelete={() => void remove(m)}
-                          />
+                          {editing === m.id ? (
+                            <MemoryForm
+                              draft={{ content: m.content, salience: m.salience ?? undefined }}
+                              action="Save correction"
+                              onSave={(draft) => correct(m, draft)}
+                              onCancel={() => setEditing(null)}
+                            />
+                          ) : (
+                            <MemoryRow
+                              memory={m}
+                              kindleDelay={arriving ? Math.min(index, 10) * 60 : null}
+                              confirming={confirming === m.id}
+                              onEdit={() => setEditing(m.id)}
+                              onForget={() => void forget(m)}
+                              onAskDelete={() => setConfirming(m.id)}
+                              onCancelDelete={() => setConfirming(null)}
+                              onDelete={() => void remove(m)}
+                            />
+                          )}
                         </div>
                       </li>
                     ))}
@@ -377,6 +433,7 @@ function MemoryRow({
   memory: m,
   kindleDelay,
   confirming,
+  onEdit,
   onForget,
   onAskDelete,
   onCancelDelete,
@@ -385,6 +442,7 @@ function MemoryRow({
   memory: MemoryItem
   kindleDelay: number | null
   confirming: boolean
+  onEdit: () => void
   onForget: () => void
   onAskDelete: () => void
   onCancelDelete: () => void
@@ -465,6 +523,15 @@ function MemoryRow({
               </>
             ) : (
               <>
+                {m.status === 'active' && (
+                  <button
+                    type="button"
+                    onClick={onEdit}
+                    className="-my-3 px-1 py-3 font-semibold hover:text-glint focus-visible:outline-2 focus-visible:outline-arc"
+                  >
+                    Correct
+                  </button>
+                )}
                 {m.status === 'active' && (
                   <button
                     type="button"

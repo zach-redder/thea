@@ -1,15 +1,15 @@
-"""The dashboard's memory browser: see what she remembers and why, and forget or delete it.
-
-New memories only come from the agent's own memory pass; this surface reads, forgets and deletes.
-"""
+"""The dashboard's memory browser: see what she remembers and why, add to it, correct it, forget or delete it."""
 
 import asyncio
 import re
 
 from fastapi import APIRouter, HTTPException, status
 
-from thea_agent.api.v1.schemas import DeleteResponse, MemoryItem, MemoryListRequest, MemoryListResponse
-from thea_agent.core.services import Services
+from thea_agent.api.v1.schemas import DeleteResponse, MemoryDraft, MemoryItem, MemoryListRequest, MemoryListResponse
+from thea_agent.core.services import AppServices, Services
+from thea_agent.memory.operations import MemoryOp
+from thea_agent.memory.tools import write
+from thea_agent.stats.habits import utc_now
 from thea_db.db import transaction
 from thea_db.repositories import entity_repo, memory_repo
 from thea_db.repositories.memory_repo import MemoryRow
@@ -56,6 +56,42 @@ async def list_memories(request: MemoryListRequest, services: Services) -> Memor
         )
 
     return await asyncio.to_thread(query)
+
+
+async def _apply(services: AppServices, op: MemoryOp) -> MemoryItem | None:
+    """By his own hand, so private mode doesn't stop it."""
+    report = await write(
+        services.session_factory, services.writer, [op], source="dashboard", now=utc_now(), even_private=True
+    )
+    if report is None or not (kept := [*report.inserted, *report.merged]):
+        return None
+
+    def read() -> MemoryItem | None:
+        with transaction(services.session_factory) as session:
+            row = memory_repo.get_memory(session, kept[0])
+            names = {(e.table, e.id): e.name for e in entity_repo.directory(session)}
+        return _item(row, names) if row else None
+
+    return await asyncio.to_thread(read)
+
+
+@router.post("/memories")
+async def add_memory(draft: MemoryDraft, services: Services) -> MemoryItem:
+    """Something she already knows is returned as it was, not kept twice."""
+    item = await _apply(services, MemoryOp(op="remember", content=draft.content, salience=draft.salience))
+    if item is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "There's nothing in that to remember.")
+    return item
+
+
+@router.post("/memories/update")
+async def update_memory(id: int, draft: MemoryDraft, services: Services) -> MemoryItem:
+    """A correction: a new memory takes over and the old wording stays as its history."""
+    op = MemoryOp(op="update_fact", memory_id=id, content=draft.content, salience=draft.salience)
+    item = await _apply(services, op)
+    if item is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such memory")
+    return item
 
 
 @router.post("/memories/forget")
