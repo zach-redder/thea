@@ -1,7 +1,9 @@
 //! Doing what was agreed to. Every function here is called after a yes, never before.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -19,6 +21,7 @@ const LONGEST_EDGE: u32 = 1280;
 const JPEG_QUALITY: u8 = 80;
 const BETWEEN_STEPS: Duration = Duration::from_millis(120);
 const NO_WINDOW: u32 = 0x0800_0000;
+const TYPED_AT_ONCE: usize = 20; // letters between looks at whether to stop
 
 /// How the last screenshot maps onto the real screen: her clicks are in its pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,6 +34,8 @@ struct View {
 }
 
 static VIEW: Mutex<Option<View>> = Mutex::new(None);
+/// Held while the mouse and keyboard are hers.
+static HANDS: Mutex<()> = Mutex::new(());
 
 impl View {
     fn place(&self, x: i32, y: i32) -> Result<(i32, i32), String> {
@@ -132,8 +137,26 @@ pub fn chord(keys: &str) -> Result<Vec<Key>, String> {
     }
 }
 
-pub fn input(steps: &[Step]) -> Result<(), String> {
+/// Whether she's using the mouse and keyboard. No question may be on screen then: her own click could answer it.
+pub fn hands_busy() -> bool {
+    matches!(HANDS.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+}
+
+/// `stop` is looked at before every step and every few letters.
+pub fn input(steps: &[Step], stop: &AtomicBool) -> Result<(), String> {
+    let _hands = HANDS.lock().unwrap_or_else(|e| e.into_inner());
     let view = VIEW.lock().unwrap_or_else(|e| e.into_inner()).ok_or("Take a screenshot first.")?;
+    let failed = "The mouse or keyboard didn't respond";
+    let mut hands = Enigo::new(&Settings::default()).map_err(said(failed))?;
+    each_step(steps, view, stop, |step| perform(&mut hands, step, view).map_err(|err| format!("{failed} ({err}).")))
+}
+
+fn each_step(
+    steps: &[Step],
+    view: View,
+    stop: &AtomicBool,
+    mut act: impl FnMut(&Step) -> Result<(), String>,
+) -> Result<(), String> {
     // Every place is checked before anything moves: half a list of steps is worse than none.
     for step in steps {
         if let Step::Click { x, y } | Step::DoubleClick { x, y } | Step::RightClick { x, y } | Step::Move { x, y } =
@@ -142,10 +165,20 @@ pub fn input(steps: &[Step]) -> Result<(), String> {
             view.place(*x, *y)?;
         }
     }
-    let failed = "The mouse or keyboard didn't respond";
-    let mut hands = Enigo::new(&Settings::default()).map_err(said(failed))?;
+    let mut unless_stopped = |step: &Step| {
+        if stop.load(Ordering::SeqCst) {
+            return Err("Stopped.".to_string());
+        }
+        act(step)
+    };
     for step in steps {
-        perform(&mut hands, step, view).map_err(|err| format!("{failed} ({err})."))?;
+        if let Step::Type { text } = step {
+            for piece in text.chars().collect::<Vec<_>>().chunks(TYPED_AT_ONCE) {
+                unless_stopped(&Step::Type { text: piece.iter().collect() })?;
+            }
+        } else {
+            unless_stopped(step)?;
+        }
         std::thread::sleep(BETWEEN_STEPS);
     }
     Ok(())
@@ -211,7 +244,7 @@ impl Drop for Tree {
     }
 }
 
-fn quiet(program: &str) -> Command {
+fn quiet(program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
     #[cfg(windows)]
     command.creation_flags(NO_WINDOW);
@@ -293,11 +326,23 @@ pub fn open_app(id: &str) -> Result<(), String> {
         .map_err(said("Couldn't open it"))
 }
 
+/// Claude Code as installed on this PC, never one lying in the folder it's about to work in.
+fn find_claude(path: &OsStr, folder: &Path) -> Option<PathBuf> {
+    std::env::split_paths(path)
+        .filter(|dir| dir.is_absolute() && !dir.starts_with(folder))
+        .flat_map(|dir| ["claude.exe", "claude.cmd"].map(|name| dir.join(name)))
+        .find(|file| file.is_file())
+}
+
 /// A Claude Code session. It may edit files in the folder; anything else it would ask for is refused.
 pub fn start_code(folder: &Path, task: &str) -> Result<Coding, String> {
-    let mut command = quiet("cmd.exe");
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let claude = find_claude(&path, folder).ok_or("Claude Code isn't installed on this PC.")?;
+    let mut command = quiet(&claude);
+    command.args(["-p", "--output-format", "json", "--permission-mode", "acceptEdits"]);
+    // claude.cmd starts node by name, and cmd.exe would look for that in the working folder first.
+    command.env("NoDefaultCurrentDirectoryInExePath", "1");
     // The task goes in through stdin, so nothing in it can be read as part of a command line.
-    command.args(["/D", "/C", "claude", "-p", "--output-format", "json", "--permission-mode", "acceptEdits"]);
     command.current_dir(folder).stdin(Stdio::piped()).env_remove("CLAUDECODE").env_remove("CLAUDE_CODE_ENTRYPOINT");
     let child = command.spawn().map_err(said("Couldn't start Claude Code"))?;
     Ok(Coding { child, task: task.to_string(), _folder: folder.to_path_buf() })
@@ -364,6 +409,46 @@ mod tests {
         assert_eq!(pick_app("studio code", list).unwrap().1, "code");
         assert!(pick_app("visual studio", list).unwrap_err().contains("Which one"));
         assert!(pick_app("zed", list).is_err());
+    }
+
+    #[test]
+    fn stopped_input_does_nothing_more() {
+        let stop = AtomicBool::new(true);
+        let steps = [Step::Type { text: "x".into() }];
+        let view = View { left: 0, top: 0, width: 10, height: 10, scale: 1.0 };
+        let mut done = 0;
+        let result = each_step(&steps, view, &stop, |_| {
+            done += 1;
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(done, 0);
+    }
+
+    #[test]
+    fn long_text_is_typed_in_pieces_so_a_stop_can_land() {
+        let stop = AtomicBool::new(false);
+        let view = View { left: 0, top: 0, width: 10, height: 10, scale: 1.0 };
+        let mut typed = Vec::new();
+        let result = each_step(&[Step::Type { text: "x".repeat(100) }], view, &stop, |step| {
+            if let Step::Type { text } = step {
+                typed.push(text.len());
+            }
+            stop.store(true, Ordering::SeqCst);
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(typed, [TYPED_AT_ONCE]);
+    }
+
+    #[test]
+    fn claude_code_is_never_taken_from_the_project_folder() {
+        let (project, tools) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for dir in [&project, &tools] {
+            std::fs::write(dir.path().join("claude.cmd"), "").unwrap();
+        }
+        let path = std::env::join_paths([Path::new("."), Path::new(""), project.path(), tools.path()]).unwrap();
+        assert_eq!(find_claude(&path, project.path()), Some(tools.path().join("claude.cmd")));
     }
 
     #[test]

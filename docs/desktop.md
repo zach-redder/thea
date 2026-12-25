@@ -52,7 +52,7 @@ sequenceDiagram
 
 | Tool | Notes |
 |---|---|
-| `desktop_open` | A document, a web page, or an app by its Start menu name. Programs and scripts aren't opened as files |
+| `desktop_open` | A folder, a common document, picture, sound or video, a web page, or an app by its Start menu name |
 | `desktop_read` | Clipboard text, or the title of the window in front |
 | `desktop_screenshot` | The main screen, scaled to 1280 px |
 | `desktop_command` | PowerShell, up to 60 s |
@@ -66,7 +66,10 @@ sequenceDiagram
 - The question shows what will happen, resolved: the real path, the app's real
   name, the full command. Text with hidden characters or padding is refused.
 - The window doesn't take the keyboard, and Allow works only after a moment, so
-  something you were already typing or clicking can't approve it.
+  something you were already typing or clicking can't approve it. A long request
+  has to be scrolled to its end first.
+- Stopping her also stops the mouse and keyboard, before the next step or within
+  20 letters. No question is shown while she's using them.
 - Off limits: folders like `.ssh`, `.env` and key files, browser and Windows
   credential stores, network paths, and commands that delete folders, touch
   disks, switch off protection or hide what they do. This is a backstop, not a

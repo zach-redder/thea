@@ -16,6 +16,8 @@ use crate::protocol::Action;
 pub const MAX_COMMAND: usize = 2000;
 pub const MAX_TASK: usize = 4000;
 pub const MAX_STEPS: usize = 10;
+pub const MAX_TYPED: usize = 1000;
+const MAX_GAP: usize = 24; // room for indented code
 
 /// Checked and ready to show. `title` and `detail` are what Zach approves.
 #[derive(Debug, Clone, PartialEq)]
@@ -125,34 +127,12 @@ static DESTRUCTIVE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("a valid pattern")
 });
 
-/// Things Windows runs rather than shows when they're opened.
-const RUNS: [&str; 26] = [
-    "exe",
-    "com",
-    "bat",
-    "cmd",
-    "ps1",
-    "psm1",
-    "vbs",
-    "vbe",
-    "js",
-    "jse",
-    "wsf",
-    "wsh",
-    "hta",
-    "msi",
-    "msp",
-    "scr",
-    "pif",
-    "lnk",
-    "url",
-    "reg",
-    "cpl",
-    "msc",
-    "jar",
-    "appref-ms",
-    "application",
-    "scf",
+/// What opens as a file: documents, pictures, sound and video. A list of what's allowed, because Windows
+/// runs far more kinds of files than anyone remembers. No macros, no web pages, no scripts.
+const DOCUMENTS: &[&str] = &[
+    "pdf", "txt", "md", "log", "csv", "tsv", "json", "yaml", "yml", "toml", "rtf", "doc", "docx", "xls", "xlsx", "ppt",
+    "pptx", "odt", "ods", "odp", "epub", "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "psd",
+    "mp3", "wav", "flac", "m4a", "ogg", "mp4", "mov", "mkv", "avi", "webm", "srt", "zip",
 ];
 
 pub fn check(action: Action, arguments: &Value) -> Result<Plan, String> {
@@ -208,12 +188,12 @@ fn readable(text: &str) -> Result<(), String> {
         (c.is_control() && c != '\n' && c != '\t')
             || matches!(c, '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
                 | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{FFA0}'
+                | '\u{2060}'..='\u{206F}' | '\u{2800}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{FFA0}'
                 | '\u{E0000}'..='\u{E0FFF}')
     };
-    // A long run of blanks pushes the rest out of sight.
-    let pushed_away = text.contains(&" ".repeat(20)) || text.contains("\n\n\n\n");
-    if pushed_away || text.chars().any(hidden) {
+    // A long gap, of whatever kind of blank, pushes the rest out of sight.
+    let gap = |run: &str| run.chars().count() > MAX_GAP || run.matches('\n').count() > 2;
+    if text.split(|c: char| !c.is_whitespace()).any(gap) || text.chars().any(hidden) {
         return Err("It contains hidden characters, so what you'd see isn't what would run.".into());
     }
     Ok(())
@@ -263,8 +243,8 @@ fn local(target: &str) -> Result<PathBuf, String> {
 fn file(target: &str) -> Result<PathBuf, String> {
     let path = local(target)?;
     let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if RUNS.contains(&extension.trim_end_matches(['.', ' '])) {
-        return Err("That's a program, not a document. Ask for the app by name, or for a command.".into());
+    if !path.is_dir() && !DOCUMENTS.contains(&extension.as_str()) {
+        return Err("That isn't a kind of document I open. Ask for the app by name, or for a command.".into());
     }
     Ok(path)
 }
@@ -278,15 +258,18 @@ fn folder(target: &str) -> Result<PathBuf, String> {
 }
 
 fn steps(value: Option<&Value>) -> Result<Vec<Step>, String> {
-    let steps: Vec<Step> = serde_json::from_value(value.cloned().unwrap_or_default())
+    let mut steps: Vec<Step> = serde_json::from_value(value.cloned().unwrap_or_default())
         .map_err(|_| "Those steps don't make sense.".to_string())?;
     if steps.is_empty() || steps.len() > MAX_STEPS {
         return Err(format!("It has to be 1 to {MAX_STEPS} steps."));
     }
-    for step in &steps {
+    for step in &mut steps {
         match step {
             Step::Type { text } => {
                 readable(text)?;
+                if text.chars().count() > MAX_TYPED {
+                    return Err("That's too much to type at once.".into());
+                }
                 if text.contains('\n') {
                     return Err("Enter has to be its own step, so you can see it.".into());
                 }
@@ -296,6 +279,8 @@ fn steps(value: Option<&Value>) -> Result<Vec<Step>, String> {
             }
             Step::Press { keys } => {
                 crate::act::chord(keys)?;
+                // Shown as it was understood, not as it was written.
+                *keys = keys.split('+').map(|k| k.trim().to_lowercase()).collect::<Vec<_>>().join("+");
             }
             _ => {}
         }
@@ -467,6 +452,32 @@ mod tests {
     }
 
     #[test]
+    fn a_key_press_is_shown_as_it_will_be_pressed() {
+        let press = |keys: &str| check(Action::Input, &json!({"steps": [{"do": "press", "keys": keys}]}));
+        assert_eq!(press("Ctrl + S").unwrap().detail(), "Press ctrl+s");
+        assert_eq!(press(&format!("win{}+{}r", "\n".repeat(40), " ".repeat(90))).unwrap().detail(), "Press win+r");
+    }
+
+    #[test]
+    fn blank_space_of_any_kind_cannot_push_text_out_of_sight() {
+        for gap in ["\t".repeat(30), " \n".repeat(20), "\n \n \n \n".into(), "\u{3000}".repeat(30), "\u{2800}".into()] {
+            assert!(command(&format!("dir{gap}; whoami")).is_err(), "{gap:?}");
+        }
+        assert!(command("if ($true) {\n    dir\n\n    ls\n}").is_ok());
+    }
+
+    #[test]
+    fn only_known_kinds_of_documents_open() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.py", "a.docm", "a.settingcontent-ms", "a.html", "a.iso", "a.chm", "noextension"] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, "x").unwrap();
+            assert!(open("file", &path.to_string_lossy()).is_err(), "{name}");
+        }
+        assert!(open("file", &dir.path().to_string_lossy()).is_ok()); // a folder
+    }
+
+    #[test]
     fn input_that_hides_or_harms_is_refused() {
         for bad in [
             json!([]),
@@ -474,6 +485,7 @@ mod tests {
             json!([{"do": "type", "text": "rm -rf C:\\code"}]),
             json!([{"do": "press", "keys": "ctrl+banana"}]),
             json!([{"do": "click"}]),
+            json!([{"do": "type", "text": "a".repeat(MAX_TYPED + 1)}]),
             json!(vec![json!({"do": "press", "keys": "enter"}); 11]),
         ] {
             assert!(check(Action::Input, &json!({ "steps": bad })).is_err(), "{bad}");

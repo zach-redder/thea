@@ -494,7 +494,7 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
   mouse and keyboard. Inside the app, with no port (ADR 0016).
 - [x] Per-action confirmation in the app's own window; deny list; audit log.
 - [x] Claude Code dispatch: start a session (always confirmed), report back when it
-  finishes. *Tested with stand-ins; no real session started yet.*
+  finishes.
 - *Accept:* ✅ THEA opened a file after a confirmation (live, 2026-12-24); quitting
   the app removes the desktop tools; nothing listens, not even on loopback.
 

@@ -1,6 +1,7 @@
 //! The one connection: out to the agent, never in. Requests are handled one at a time.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -175,6 +176,9 @@ async fn handle(
             Err(why) => return end(Status::Error, why, None),
         }
     }
+    while act::hands_busy() {
+        tokio::time::sleep(Duration::from_millis(20)).await; // a stopped one finishing its last step
+    }
     match ask::ask(app, id, &plan).await {
         Some(true) => {}
         Some(false) => return end(Status::Denied, String::new(), None),
@@ -183,6 +187,16 @@ async fn handle(
     match perform(app, id, plan, entry, send).await {
         Ok((output, image)) => end(Status::Done, output, image),
         Err(why) => end(Status::Error, why, None),
+    }
+}
+
+/// A thread at the mouse and keyboard doesn't end by being dropped; this tells it to.
+#[derive(Default)]
+struct StopOnDrop(Arc<AtomicBool>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
     }
 }
 
@@ -212,7 +226,9 @@ async fn perform(
         Plan::Command { command, folder } => act::command(&command, folder.as_deref()).await.map(|out| (out, None)),
         Plan::Input(steps) => {
             tokio::time::sleep(Duration::from_millis(250)).await; // the question has to be gone first
-            blocking(move || act::input(&steps)).await?;
+            let stop = StopOnDrop::default();
+            let flag = stop.0.clone();
+            blocking(move || act::input(&steps, &flag)).await?;
             tokio::time::sleep(Duration::from_millis(700)).await; // and the screen has to catch up
             look().await
         }
