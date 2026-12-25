@@ -467,7 +467,7 @@ static FINAL: LazyLock<Regex> = LazyLock::new(|| {
 /// One plain step of a command that only shows something.
 static LOOKING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?i)^\s*(get-(childitem|content|item|itemproperty|location|process|service|date|computerinfo|filehash|psdrive|volume)",
+        r"(?i)^\s*(get-(childitem|content|item|itemproperty|location|process|service|date|computerinfo|filehash|psdrive)",
         r"|select-(object|string)|sort-object|measure-object|format-(table|list)|group-object|test-path|resolve-path",
         r"|dir|ls|cat|type|pwd|echo|hostname|whoami|ipconfig)($|\s)",
         r"|^\s*(tasklist|systeminfo)\s*$", // they take another computer's name
@@ -483,7 +483,8 @@ fn only_looks(command: &str) -> bool {
     let plain = !command.contains([';', '&', '`', '$', '{', '}', '(', ')', '>', '<', '\n', '\r', '@']);
     // PowerShell joins quoted pieces, takes three kinds of dash and any short form of -ComputerName and -CimSession.
     let path = command.replace(['"', '\''], "").replace('/', r"\");
-    let stays = !path.contains(r"\\") && !path.contains("??") && !ELSEWHERE.is_match(command);
+    let known = command.chars().all(|c| c.is_ascii() || c.is_alphanumeric()); // curly quotes count as quotes there
+    let stays = known && !path.contains(r"\\") && !path.contains("??") && !ELSEWHERE.is_match(command);
     plain
         && stays
         && !command.contains("--output")
@@ -981,13 +982,22 @@ mod tests {
             "Get-Service -comp evil.test",
             "Get-Service \u{2013}ComputerName evil.test",
             "Get-Volume -CimSession evil.test",
+            "Get-Volume -Session evil.test",
+            "Get-Content \\\u{201c}\u{201d}\\evil.test\\share\\x",
+            "Get-Content \\\u{2018}\u{2019}\\evil.test\\share\\x",
             r"Get-Content \/evil.test/share/x",
             r"Get-Content \'\evil.test\share\x'",
             r"dir \??\UNC\evil.test\share",
         ] {
             assert!(!only_looks(command), "{command}");
         }
-        for command in ["tasklist", "dir /s", "Get-Process | Sort-Object CPU", r"Get-Content C:\my-code\a.txt"] {
+        for command in [
+            "tasklist",
+            "dir /s",
+            "dir C:\\Caf\u{e9}",
+            "Get-Process | Sort-Object CPU",
+            r"Get-Content C:\my-code\a.txt",
+        ] {
             assert!(only_looks(command), "{command}");
         }
     }

@@ -103,7 +103,11 @@ impl Before {
                 typed.drain(..typed.len() / 2);
                 continue;
             }
-            typed.retain(writes); // one long text: its end is what new words would go on from
+            // One long text: its end is what new words would go on from, and what came last closes the field.
+            typed.drain(..typed.iter().position(writes).unwrap_or(typed.len()));
+            if typed.len() > 2 {
+                typed.drain(1..typed.len() - 1);
+            }
             let Some(Step::Type { text }) = typed.first_mut() else { return };
             let skip = text.chars().count().saturating_sub(MOST_LETTERS / 2);
             *text = text.chars().skip(skip).collect();
@@ -644,6 +648,9 @@ mod tests {
         let kept = before.steps(1);
         assert!(!too_many(&kept));
         assert!(Plan::Input(vec![typed("shell")]).asks_after(&kept, Caution::Screen));
+        before.did(&typed("hi"), 1, 1);
+        let back = Plan::Input(vec![press("shift+tab"), typed("shell")]);
+        assert!(back.asks_after(&before.steps(1), Caution::Screen), "it's still a field of its own");
     }
 
     #[test]
