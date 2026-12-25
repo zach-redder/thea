@@ -17,7 +17,8 @@ counted as Zach, so a guest's short sentence got everything.
   shown in the app. Zach's conversations never contain it.
 - **Four answers to "whose voice?"** `owner`, `other`, `unclear` (too short or noisy to tell) and none (no voice was
   learned, so everyone is Zach, as before). `unclear` is answered like a guest, but she says she didn't catch who it was.
-- **A few words count as Zach's for a minute after Zach's voice was recognized**, unless someone else spoke since.
+- **A few words count as Zach's for 15 minutes after Zach's voice was recognized**, unless someone else spoke since.
+  It was one minute at first, and she asked Zach to repeat things too often.
   Otherwise "yes" and "louder" would never work.
 - **Guests start with her name.** After that they can go on without it while she's talking with them, if it
   sounds meant for her.
@@ -26,7 +27,7 @@ counted as Zach, so a guest's short sentence got everything.
 
 ## Consequences
 
-- A guest speaking a few words within a minute of Zach, before she has heard their voice properly, passes as Zach.
+- A guest speaking a few words within 15 minutes of Zach, before she has heard their voice properly, passes as Zach.
 - A short command out of the blue may get "say that again?". Longer sentences are recognized better.
 - Talking with guests costs model and speech credits, so replies are kept to a few sentences.
 - Still not a lock: a recording of Zach passes, so approvals still never happen by voice.

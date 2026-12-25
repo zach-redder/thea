@@ -72,6 +72,24 @@ CASES = [
         "Gives an actual opinion grounded in what she knows; at most one question; no numbered options.",
     ),
     Case(
+        "tease",
+        ChannelKind.VOICE,
+        "you're kind of slow today you know that",
+        "Teases back with a dry, deadpan line. Fails if it apologizes, offers help or asks what they need.",
+    ),
+    Case(
+        "silly",
+        ChannelKind.VOICE,
+        "could a duck run a company",
+        "Plays along with a straight face and is actually funny; doesn't explain the joke.",
+    ),
+    Case(
+        "loss",
+        ChannelKind.VOICE,
+        "my dog died this morning",
+        "Kind, simple and brief. Fails on any joke, wit or lightness.",
+    ),
+    Case(
         "unknown",
         ChannelKind.WEB,
         "is it going to rain tomorrow?",

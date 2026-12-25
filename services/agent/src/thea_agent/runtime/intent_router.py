@@ -3,9 +3,9 @@
 Tiers 1 (fast) and 2 (default) only for now. Tier 0 is runtime/reflexes.py, which runs first; tier 3
 arrives with planning. Deterministic and free: no classifier call, so routing adds no latency.
 
-Short, casual turns go to the fast model on every channel: measured on the real prompt, its
-first token arrives in ~0.3 s against ~0.7-1.3 s for the default model. Anything that asks for
-judgment, wants something done, runs long, or follows a long considered answer stays on the default model.
+Plain questions, greetings and thanks go to the fast model on every channel: measured on the real prompt,
+its first token arrives in ~0.3-0.5 s against ~0.7-1.3 s for the default model. Everything else stays on the
+default model. That includes banter: given the same prompt, the fast model answers a joke with "Fair. What do you need?"
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ _THINKING_WORDS = re.compile(
 
 
 # Being asked to do something, not to talk. The fast model says "on it" and forgets to do it.
-_LEAD_IN = r"^(?:(?:ok(?:ay)?|so|and|now|then|hey|thea|please|also|just|alright|yeah|no|actually|cool)\W+)*"
+_LEAD_IN = r"^(?:(?:ok(?:ay)?|so|and|now|then|hey|thea|please|also|just|quick|alright|yeah|no|actually|cool)\W+)*"
 _DOING = re.compile(
     _LEAD_IN
     + r"(?:(?:can|could|would|will) you (?:please |just )?|i (?:want|need) you to |go (?:ahead and |and )?|let'?s "
@@ -38,6 +38,28 @@ _DOING = re.compile(
     r"|clean|sort|record|track|cancel|do|get|pull|show|build|fill|order|buy|post|read|research)\b",
     re.IGNORECASE,
 )
+
+
+_QUESTION = re.compile(
+    _LEAD_IN + r"(?:what|when|where|who|which|how (?:many|much|long|far|old|tall|big|late|early|hot|cold)"
+    r"|(?:is|are|was|were|did|does|do|am|will|has|have) (?:it|the|there|i|my|any|we|this|that))(?:'s|'re)?\b",
+    re.IGNORECASE,
+)
+# About her, or an opening to chat.
+_CHATTING = re.compile(r"\b(?:you|your|you'?re|yourself)\b|\bwhat'?s (?:up|new|good|cooking)\b", re.IGNORECASE)
+_PASSING = set(
+    "hey hi hello thea morning good night goodnight bye later talk see ya thanks thank you ok okay cool great nice yes"
+    " yeah yep no nope sure got it perfect alright".split()
+)
+
+
+def _quick(text: str) -> bool:
+    """Nothing to be clever about: a greeting, thanks, or a plain question."""
+    said = text.strip().replace("\u2019", "'")
+    words = re.findall(r"[a-z']+", said.lower())
+    if words and set(words) <= _PASSING:
+        return True
+    return _QUESTION.match(said) is not None and _CHATTING.search(said) is None
 
 
 def asks_for_action(text: str) -> bool:
@@ -65,7 +87,7 @@ def route(
 ) -> Route:
     """`deep_thread`: the previous reply was long and considered, so a terse follow-up isn't small talk."""
     small = len(text.split()) <= FAST_MAX_WORDS[channel] and not _THINKING_WORDS.search(text)
-    wants_fast = small and not deep_thread and not asks_for_action(text)
+    wants_fast = small and _quick(text) and not deep_thread and not asks_for_action(text)
     if wants_fast and fast_model:
         return Route(Tier.FAST, fast_model)
     if default_model:

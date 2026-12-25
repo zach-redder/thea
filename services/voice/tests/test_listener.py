@@ -493,6 +493,17 @@ def test_short_words_just_after_his_are_his(room: Room) -> None:
     assert [s.speaker for s in room.sent] == ["owner", None]
 
 
+def test_his_short_commands_dont_need_repeating_for_a_good_while(room: Room) -> None:
+    room.knows, room.voice = True, "owner"
+    room.say("Hey Thea, what's on today?")
+    room.voice = None
+    room.quiet(14 * 60)
+    room.say("Hey Thea, lights off.")
+    room.quiet(16 * 60)
+    room.say("Hey Thea, lights on.")
+    assert [s.speaker for s in room.sent] == ["owner", None, "unclear"]
+
+
 def test_after_someone_else_short_words_are_theirs(room: Room) -> None:
     room.knows, room.voice = True, "owner"
     room.say("Hey Thea, what's on today?")

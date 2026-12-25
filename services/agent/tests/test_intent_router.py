@@ -1,4 +1,4 @@
-"""Tier routing (docs/agent-runtime.md#model-routing): short casual turns go fast on every channel."""
+"""Tier routing (docs/agent-runtime.md#model-routing): plain questions and thanks go fast on every channel."""
 
 from typing import TypedDict
 
@@ -35,8 +35,8 @@ def test_voice_turns_that_need_thought_go_default(text: str) -> None:
 
 @pytest.mark.parametrize("text", ["thanks", "hey", "ok cool, talk later", "is it going to rain tomorrow?"])
 @pytest.mark.parametrize("channel", [ChannelKind.WEB, ChannelKind.PHONE, ChannelKind.DESKTOP])
-def test_short_casual_typed_turns_go_fast(text: str, channel: ChannelKind) -> None:
-    # Haiku's first token arrives ~3x sooner than Sonnet's; small talk shouldn't wait on the big model.
+def test_quick_typed_turns_go_fast(text: str, channel: ChannelKind) -> None:
+    # Haiku's first token arrives ~3x sooner than Sonnet's; these don't need the big model.
     assert route(text, channel, **MODELS).tier is Tier.FAST
 
 
@@ -49,6 +49,37 @@ def test_short_casual_typed_turns_go_fast(text: str, channel: ChannelKind) -> No
 )
 def test_typed_turns_that_need_thought_or_length_go_default(text: str) -> None:
     assert route(text, ChannelKind.WEB, **MODELS).tier is Tier.DEFAULT
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "you're kind of slow today",
+        "wow okay. rude",
+        "I just made my fourth coffee",
+        "could a duck run a company",
+        "what's up",
+        "how are you",
+        "what do you think of my haircut",
+        "nah you're wrong",
+    ],
+)
+@pytest.mark.parametrize("channel", list(ChannelKind))
+def test_banter_goes_to_the_model_that_is_good_at_it(text: str, channel: ChannelKind) -> None:
+    assert route(text, channel, **MODELS).tier is Tier.DEFAULT
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "hey thea what time is it",
+        "how many ounces in a pound",
+        "when is my next meeting",
+        "quick, what's 18 percent of 240",
+    ],
+)
+def test_a_plain_question_goes_fast(text: str) -> None:
+    assert route(text, ChannelKind.VOICE, **MODELS).tier is Tier.FAST
 
 
 def test_short_follow_up_in_a_deep_thread_stays_default() -> None:

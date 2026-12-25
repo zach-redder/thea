@@ -24,9 +24,10 @@ The **intent router** (`runtime/intent_router.py`) picks the tier. Its rules:
 - **Escalate** mid-turn: if the fast model signals it's out of its depth, hand
   off to Tier 2/3 without the user noticing (a short filler line covers the
   gap).
-- Short, casual turns take the fast tier on every channel (up to 12 words
-  spoken, 8 typed, no judgment words like "should I", "why", "help me",
-  "draft"). Measured on the real prompt, Haiku 4.5's first token lands in
+- Plain questions, greetings and thanks take the fast tier on every channel (up to 12
+  words spoken, 8 typed, no judgment words like "should I", "why", "help me",
+  "draft"). Banter doesn't: with the same prompt the fast model isn't funny, and
+  that's worth about 0.4 s. Measured on the real prompt, Haiku 4.5's first token lands in
   ~0.3 s against ~0.7-1.3 s for Sonnet 4.6, and our own per-turn overhead
   (DB, Redis, prompt assembly) is ~5 ms, so model choice is the latency lever.
 - A terse follow-up to a long, considered reply ("ok yes") stays on the
