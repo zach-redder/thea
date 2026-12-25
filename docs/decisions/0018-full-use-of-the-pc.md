@@ -33,3 +33,7 @@ ten clicks useless. The risk is text that steers her: a web page on the screen c
   it within a step, and every step is in the audit log. That risk is accepted, not solved.
 - Which commands are final is a list of patterns, so it's a backstop, not a sandbox.
 - Like in 0017, what was read in earlier turns isn't tracked.
+- **Words split over several requests** are judged with everything unsent in that window: joined in any selection, in
+  front of it and inside it. Two things get past that. Three or more pieces put together out of order with clicks
+  aren't tried, because then every ordinary form would ask. And when there's too much to judge, she asks, and a yes
+  makes her forget the older half. Terminals, the Run box and the Start menu ask by themselves whatever is typed.

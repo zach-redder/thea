@@ -304,19 +304,17 @@ pub(crate) fn touches(step: &Step) -> bool {
     in_the_field(step) || changes(step)
 }
 
-/// Whether there's more unsent text than can be judged (`MOST_FIELDS`).
+/// Whether there's more unsent text than can be judged.
 pub(crate) fn too_many(before: &[Step]) -> bool {
-    before.iter().filter(|s| writes(s)).count() > MOST_FIELDS
+    let fields = before.iter().filter(|s| writes(s)).count();
+    let letters: usize =
+        before.iter().map(|s| if let Step::Type { text } = s { text.chars().count() } else { 1 }).sum();
+    fields > MOST_FIELDS || letters > MOST_LETTERS
 }
 
-/// `new` at every place in `old`, with the text around it.
+/// `new` at every place in `old`.
 fn put_inside<'a>(old: &'a str, new: &'a str) -> impl Iterator<Item = String> + 'a {
-    const AROUND: usize = 200;
-    old.char_indices().map(move |(at, _)| {
-        let start = old[..at].char_indices().rev().take(AROUND).last().map_or(at, |(i, _)| i);
-        let end = old[at..].char_indices().nth(AROUND).map_or(old.len(), |(i, _)| at + i);
-        format!("{}{new}{}", &old[start..at], &old[at..end])
-    })
+    old.char_indices().map(move |(at, _)| format!("{}{new}{}", &old[..at], &old[at..]))
 }
 
 pub(crate) fn in_the_field(step: &Step) -> bool {
@@ -361,6 +359,7 @@ fn edits_in_between(steps: &[Step]) -> bool {
 
 /// With more unsent fields than this in one window, what they could add up to isn't worked out: it asks.
 pub const MOST_FIELDS: usize = 8;
+const MOST_LETTERS: usize = 1000; // the same, in all of them together
 
 fn types_something_risky(steps: &[Step], wary: bool) -> bool {
     all_typed(steps).any(|w| risky(&w, wary))
@@ -1001,6 +1000,10 @@ mod tests {
         let many: Vec<&str> = std::iter::repeat_n(["hi", "+tab"], MOST_FIELDS + 1).flatten().collect();
         assert!(ask(&many, &["hello"], Caution::Screen), "too many to tell");
         assert!(!ask(&many, &["hello"], Caution::None));
+        let long = "a".repeat(MOST_LETTERS + 1);
+        assert!(ask(&[&long], &["hello"], Caution::Screen), "too long to try every place");
+        let spread = format!("evil.exa{}", "b".repeat(300));
+        assert!(ask(&[&spread, "+tab"], &["mple/x "], Caution::Screen), "in the middle of a long one");
     }
 
     #[test]

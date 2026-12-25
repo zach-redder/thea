@@ -94,10 +94,12 @@ impl Before {
         self.0.get(&window).cloned().unwrap_or_default()
     }
 
-    /// Zach said yes there, so what was too much to judge doesn't have to be asked about forever.
+    /// Zach said yes there, so what was too much to judge doesn't have to be asked about forever. The latest
+    /// half of it still counts.
     fn agreed(&mut self, window: isize) {
-        if self.0.get(&window).is_some_and(|typed| too_many(typed)) {
-            self.0.remove(&window);
+        let Some(typed) = self.0.get_mut(&window) else { return };
+        while too_many(typed) {
+            typed.drain(..typed.len().div_ceil(2));
         }
     }
 }
@@ -652,10 +654,12 @@ mod tests {
         assert_eq!((steps.len(), &steps[0]), (1002, &typed("half")));
         assert!(Plan::Input(vec![typed("hello")]).asks_after(&steps, Caution::Screen));
         before.agreed(1);
-        assert!(before.steps(1).is_empty(), "until Zach says yes");
-        before.did(&typed("half"), 1, 1);
+        let kept = before.steps(1);
+        assert!(!too_many(&kept) && kept.iter().any(writes), "after a yes the latest are still judged");
+        before.did(&typed("more"), 1, 1);
+        let kept = before.steps(1);
         before.agreed(1);
-        assert_eq!(before.steps(1), [typed("half")], "what can be judged is still judged");
+        assert_eq!(before.steps(1), kept, "nothing goes when it can be judged");
     }
 
     #[test]
