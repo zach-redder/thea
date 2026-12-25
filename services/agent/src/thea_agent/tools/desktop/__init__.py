@@ -20,14 +20,14 @@ ANSWER_S = 180.0  # the app gives Zach 90 seconds to answer and a command 60 to 
 OPEN_S = 20.0
 ACTIVITY = "Working on your computer"
 
-# Commands that show what's in files, and ones that bring in what other people wrote.
-_SHOWS = re.compile(
-    r"\b(get-content|gc|cat|type|more|select-string|findstr|import-csv|git(\s+-\S+)*\s+(log|show|diff|blame))\b", re.I
-)
+# Commands that bring in what other people wrote. Whatever else a command shows counts as this PC's own text.
 _FETCHES = re.compile(
-    r"https?:|\b(curl|wget|iwr|irm|invoke-(webrequest|restmethod)|gh|ssh|scp|git(\s+-\S+)*\s+(pull|fetch|clone))\b",
+    r"https?:|\b(curl|wget|iwr|irm|invoke-(webrequest|restmethod)|gh|ssh|scp|git(\s+-\S+)*\s+(pull|fetch|clone)"
+    r"|(npm|pnpm|yarn|pip|cargo|winget)\s+(view|info|search|show|outdated|audit))\b",
     re.I,
 )
+# Where files from other people land.
+_FOREIGN = re.compile(r"\bdownloads\b|[\\/]te?mp\b|\$env:te?mp|%te?mp%|\.zip\b", re.I)
 
 _TEXT = {"type": "string", "minLength": 1, "maxLength": 1000}
 _POINT = {"type": "integer", "minimum": 0, "maximum": 10_000}
@@ -59,19 +59,18 @@ def _caution(ctx: ToolContext) -> Caution:
 def _what_was_read(action: DesktopAction, args: dict[str, Any]) -> str | None:
     """What this brought in that someone could have written to steer her. None: nothing to speak of."""
     here = f"desktop_{action}"
+    foreign = any(_FOREIGN.search(str(args.get(part, ""))) for part in ("path", "command", "folder"))
     match action:
         case DesktopAction.COMMAND:
-            command = str(args.get("command", ""))
-            if _FETCHES.search(command):
+            if _FETCHES.search(str(args.get("command", ""))):
                 return "the web"
-            return here if _SHOWS.search(command) else None
-        case DesktopAction.FILES:
-            if args.get("do") not in ("read", "list", "search"):
-                return None
-            return "a download" if "downloads" in str(args.get("path", "")).lower() else here
-        case DesktopAction.WINDOWS:
-            return here if args.get("do") == "list" else None
-        case DesktopAction.SCREENSHOT | DesktopAction.INPUT | DesktopAction.READ:
+            return "a download" if foreign else here
+        case DesktopAction.FILES if args.get("do") in ("read", "copy", "move"):
+            # A copy is as foreign as the original, wherever it is now.
+            return "a download" if foreign else here if args["do"] == "read" else None
+        case DesktopAction.FILES if args.get("do") in ("list", "search"):
+            return here
+        case DesktopAction.WINDOWS | DesktopAction.SCREENSHOT | DesktopAction.INPUT | DesktopAction.READ:
             return here
         case _:
             return None
@@ -99,11 +98,14 @@ def desktop_tools(link: DesktopLink) -> list[ToolSpec]:
         result = await link.ask(action, args, since=ctx.now, limit_s=ANSWER_S - 5, caution=_caution(ctx))
         if isinstance(result, str):
             raise ToolDeclined(result)
+        read = _what_was_read(action, args)
         if result.status == "error":
+            if result.output:  # a failed command's output, or window titles
+                ctx.read_outside.add(read or f"desktop_{action}")
             raise ToolFailure(result.output or "The computer couldn't do that.")
         if result.status != "done":
             raise ToolDeclined(result.status)
-        if (read := _what_was_read(action, args)) is not None:
+        if read is not None:
             ctx.read_outside.add(read)
         if action is DesktopAction.CODE:
             link.started(result.request_id, args["task"], args["folder"])

@@ -63,6 +63,9 @@ playlist").
 
 - While one runs, the room's words go to the agent as text, line by line. No audio leaves the voice service or
   touches a disk. She only answers when called by name.
+- What the PC plays is written down too, marked `PC:`, so a call has both sides (Windows only, the default
+  output device). Her own voice is left out, and so is the call when the microphone hears it from the speakers.
+  This is listened to only while a transcript runs. Music with singing gets written down as well.
 - On stop, she writes a summary and saves both as one Markdown file in `TRANSCRIPTS_DIR` (default
   `Documents/THEA/Transcripts` on the machine the agent runs on).
 - The dashboard's status light shows it for as long as it runs. It ends by itself after 3 hours, or when the

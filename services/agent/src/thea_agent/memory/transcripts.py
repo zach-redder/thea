@@ -26,7 +26,7 @@ from thea_agent.tools.registry import ToolContext, ToolFailure, ToolSpec
 from thea_db.db import transaction
 from thea_db.repositories import config_repo, mode_repo
 from thea_db.repositories.config_repo import ConfigSnapshot
-from thea_db.transcript_store import TranscriptStore
+from thea_db.transcript_store import Line, TranscriptStore
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +36,8 @@ MAX_LENGTH = timedelta(hours=3)
 MAX_SUMMARY_TOKENS = 1500
 MAX_SUMMARY_INPUT = 200_000  # characters: more than three hours of talk
 MAX_TITLE_CHARS = 60
+ECHO_WINDOW = timedelta(seconds=12)
+ECHO_SHARE = 0.7  # this much of what the microphone heard is what the PC was playing: the speakers, not a person
 SUMMARY_FAILED = "The summary couldn't be written; the words are below."
 
 
@@ -68,6 +70,18 @@ def _flat(text: str) -> str:
 
 def _file_title(title: str) -> str:
     return _flat(re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", title))[:MAX_TITLE_CHARS].strip(" .") or "Transcript"
+
+
+def _once(lines: list[Line]) -> list[Line]:
+    """Without headphones the microphone hears the call too; those lines are only kept as the PC's."""
+    played = [(line.at, set(re.findall(r"\w+", line.text.lower()))) for line in lines if line.source == "computer"]
+
+    def repeated(line: Line) -> bool:
+        said = re.findall(r"\w+", line.text.lower())
+        near = set[str]().union(*(words for at, words in played if abs(at - line.at) <= ECHO_WINDOW))
+        return len(said) >= 2 and sum(w in near for w in said) / len(said) >= ECHO_SHARE
+
+    return [line for line in lines if line.source == "computer" or not repeated(line)]
 
 
 class Transcripts:
@@ -103,12 +117,12 @@ class Transcripts:
         if not await self._store.start(now):
             raise ToolFailure("A transcript is already running.")
 
-    async def add(self, text: str, at: datetime) -> None:
+    async def add(self, text: str, at: datetime, source: str = "room") -> None:
         """Checked for every line, so nothing said after a switch to private gets in."""
         if await self._store.started() is None or not (words := _flat(text)):
             return
         if self._can_hear(await self._config()):
-            await self._store.add(words, at)
+            await self._store.add(words, at, source)
 
     async def stop(self) -> Saved:
         """Writes the file first and only then lets go of the words."""
@@ -116,13 +130,15 @@ class Transcripts:
             started = await self._store.started()
             if started is None:
                 raise ToolFailure("No transcript is running.")
-            lines = await self._store.lines()
+            lines = _once(await self._store.lines())
             if not lines:
                 await self._store.clear()
                 return Saved(None)
             config = await self._config()
             tz = ZoneInfo((config.timezone if config else None) or "UTC")
-            words = "\n".join(f"- {at.astimezone(tz):%H:%M} {text}" for at, text in lines)
+            words = "\n".join(
+                f"- {n.at.astimezone(tz):%H:%M} {'PC: ' if n.source == 'computer' else ''}{n.text}" for n in lines
+            )
             summary = await self._summarize(words, config)
             name = await asyncio.to_thread(self._write, started.astimezone(tz), words, summary)
             await self._store.clear()
@@ -197,7 +213,8 @@ def transcript_tools(book: Transcripts) -> list[ToolSpec]:
         ToolSpec(
             name="transcript_start",
             group=GROUP,
-            description="Start writing down everything said in the room, only when Zach asks for a transcript.",
+            description="Start writing down everything said in the room and played on the PC (a call, a video), "
+            "only when Zach asks for a transcript.",
             input_schema=nothing,
             handler=start,
             writes=True,

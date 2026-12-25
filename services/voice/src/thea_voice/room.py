@@ -13,13 +13,14 @@ import time
 from collections.abc import Callable, Coroutine
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 import numpy as np
 
 from thea_contracts import RoomActivity, RoomStatus, TranscriptLine, VoiceUtterance
 from thea_voice.buffer import Audio
+from thea_voice.input.computer import ComputerSound, Sound, SoundReader
 from thea_voice.input.stt import HearingUnavailable
 from thea_voice.input.vad import FRAME_SAMPLES, SAMPLE_RATE, VoiceDetector
 from thea_voice.input.wake_word import WakePhrase
@@ -33,8 +34,11 @@ CHECK_S = 2.0  # how quickly the switch takes effect
 SILENT_S = 3.0  # a live microphone always sends frames; this long without one and it's gone
 MAX_WAITING = 300  # ~10 s of frames, if this computer is too busy to keep up
 
+LOOK_S = 10.0  # how often to check that the PC's sound still goes to the same place
+
 NO_MIC = "I can't open the microphone on this computer."
 NO_AGENT = "I can't reach my agent."
+NO_PC_SOUND = "The transcript only has the microphone: I can't hear what this PC plays."
 
 
 class Room:
@@ -46,12 +50,18 @@ class Room:
         speaker: RoomSpeaker,
         transcribe: Callable[[Audio], str],
         microphone: str | None = None,
+        computer: Callable[[Callable[[str], None]], Sound] | None = None,
     ) -> None:
         self._name = name
         self._agent = agent
         self._speaker = speaker
         self._microphone = microphone
         self._reader = ThreadPoolExecutor(1, thread_name_prefix="transcribe")
+        self._transcribe = transcribe
+        self._sound = computer(self._note_computer) if computer else ComputerSound(self._computer_reader)
+        self._sound_on = False
+        self._sound_checked = 0.0
+        self._sound_problem: str | None = None
         self._listener = Listener(
             room=name,
             wake=WakePhrase(None),
@@ -76,7 +86,9 @@ class Room:
         self._sending: set[Future[None]] = set()
 
     def status(self) -> RoomStatus:
-        return RoomStatus(room=self._name, listening=self._stream is not None, problem=self._problem)
+        return RoomStatus(
+            room=self._name, listening=self._stream is not None, problem=self._problem or self._sound_problem
+        )
 
     async def run(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -91,6 +103,7 @@ class Room:
                 self._changed.clear()
         finally:
             telling.cancel()
+            self._sound.close()
             self._close()
             self._speaker.close()
             self._reader.shutdown(wait=False, cancel_futures=True)
@@ -111,6 +124,7 @@ class Room:
     async def _check(self) -> None:
         if self._muted:
             # The microphone closes first, whatever the agent says, and stays closed until its switch agrees.
+            await self._hear_computer(False)
             if self._stream is not None:
                 await asyncio.to_thread(self._close)
             self._muted = not await self._agent.command("mute")
@@ -119,6 +133,7 @@ class Room:
         wanted = await self._agent.settings()
         if wanted is None or not wanted.listening:
             self._problem = NO_AGENT if wanted is None else None
+            await self._hear_computer(False)
             if self._stream is not None:
                 await asyncio.to_thread(self._close)
             return
@@ -140,6 +155,27 @@ class Room:
                 if problem != self._problem:
                     logger.warning("the room isn't listening (%s)", type(err).__name__)
                 self._problem = problem
+
+        await self._hear_computer(wanted.recording and self._stream is not None)
+
+    async def _hear_computer(self, wanted: bool) -> None:
+        """What the PC plays is listened to only while a transcript runs."""
+        try:
+            if self._sound_on and wanted and time.monotonic() - self._sound_checked > LOOK_S:
+                self._sound_checked = time.monotonic()
+                if await asyncio.to_thread(self._sound.moved):
+                    self._sound_on = False
+                    await asyncio.to_thread(self._sound.close)
+            if wanted != self._sound_on:
+                self._sound_on = False
+                await asyncio.to_thread(self._sound.start if wanted else self._sound.close)
+                self._sound_on, self._sound_checked = wanted, time.monotonic()
+            self._sound_problem = None
+        except Exception as err:  # no such device, or not Windows: the microphone still counts
+            if self._sound_problem is None:
+                logger.warning("can't hear what this PC plays (%s)", type(err).__name__)
+            self._sound_on, self._sound_problem = False, NO_PC_SOUND
+            await asyncio.to_thread(self._sound.close)
 
     # --- devices (blocking)
 
@@ -209,8 +245,20 @@ class Room:
     def _publish(self, utterance: VoiceUtterance) -> None:
         self._send(self._agent.publish(utterance))
 
-    def _note(self, words: str) -> None:
-        self._send(self._agent.note(TranscriptLine(text=words[:4000], at=datetime.now(UTC))))
+    def _note(self, words: str, source: Literal["room", "computer"] = "room") -> None:
+        self._send(self._agent.note(TranscriptLine(text=words[:4000], at=datetime.now(UTC), source=source)))
+
+    def _note_computer(self, words: str) -> None:
+        self._note(words, "computer")
+
+    def _computer_reader(self, detect: VoiceDetector) -> SoundReader:
+        return SoundReader(
+            detect=detect,
+            transcribe=self._transcribe,
+            submit=self._submit,
+            note=self._note_computer,
+            her_words=lambda: self._speaker.her_words,
+        )
 
     def _doing(self, doing: Doing) -> None:
         if self._loop is not None:

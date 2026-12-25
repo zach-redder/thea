@@ -46,7 +46,7 @@ async def stop(services: Services) -> SavedTranscript:
 @router.post("/lines", status_code=status.HTTP_202_ACCEPTED)
 async def add_line(line: TranscriptLine, services: Services) -> None:
     """From the voice service, a sentence at a time. Ignored unless a transcript is running."""
-    await services.transcripts.add(line.text, line.at)
+    await services.transcripts.add(line.text, line.at, line.source)
 
 
 @router.get("/text")

@@ -52,22 +52,45 @@ pub fn active() -> Result<String, String> {
     Ok(if title.is_empty() { "No window is in front.".into() } else { title })
 }
 
-pub fn terminal_in_front() -> bool {
-    is_terminal(&system::front().1)
+/// Whether words typed now could be run: a terminal, the Start menu, the Run box, a folder's address bar.
+pub fn runs_words_in_front() -> bool {
+    runs_words(&system::front().1, &system::front_program())
 }
 
-fn is_terminal(class: &str) -> bool {
-    matches!(class, "ConsoleWindowClass" | "CASCADIA_HOSTING_WINDOW_CLASS" | "mintty" | "PseudoConsoleWindow")
+fn runs_words(class: &str, program: &str) -> bool {
+    const TERMINALS: [&str; 4] =
+        ["ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "PseudoConsoleWindow"];
+    // The last few are editors with a terminal inside.
+    const PROGRAMS: [&str; 13] = [
+        "explorer.exe",
+        "searchhost.exe",
+        "searchapp.exe",
+        "startmenuexperiencehost.exe",
+        "shellexperiencehost.exe",
+        "windowsterminal.exe",
+        "openconsole.exe",
+        "powershell_ise.exe",
+        "taskmgr.exe",
+        "code.exe",
+        "cursor.exe",
+        "devenv.exe",
+        "idea64.exe",
+    ];
+    // No name means Windows wouldn't say, as for a program run as administrator.
+    program.is_empty() || TERMINALS.contains(&class) || PROGRAMS.contains(&program.to_lowercase().as_str())
 }
 
 #[cfg(windows)]
 mod system {
     use windows_sys::core::BOOL;
-    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextW, IsIconic,
-        IsWindowVisible, PostMessageW, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GW_OWNER, SW_MAXIMIZE,
-        SW_MINIMIZE, SW_RESTORE, WM_CLOSE, WS_EX_TOOLWINDOW,
+        EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextW,
+        GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow, ShowWindow,
+        GWL_EXSTYLE, GW_OWNER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WM_CLOSE, WS_EX_TOOLWINDOW,
     };
 
     use super::Open;
@@ -87,6 +110,29 @@ mod system {
         let window = unsafe { GetForegroundWindow() };
         let length = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
         (title(window), String::from_utf16_lossy(&class[..length.max(0) as usize]))
+    }
+
+    /// The file name of the program in front, or nothing if Windows won't say.
+    pub fn front_program() -> String {
+        let mut path = [0u16; 1024];
+        let mut length = path.len() as u32;
+        // SAFETY: the handle is checked and closed, and the buffer's real length is passed.
+        let found = unsafe {
+            let mut id = 0;
+            GetWindowThreadProcessId(GetForegroundWindow(), &mut id);
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
+            if process.is_null() {
+                return String::new();
+            }
+            let found = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut length);
+            CloseHandle(process);
+            found
+        };
+        if found == 0 {
+            return String::new();
+        }
+        let path = String::from_utf16_lossy(&path[..length as usize]);
+        path.rsplit('\\').next().unwrap_or_default().to_string()
     }
 
     unsafe extern "system" fn collect(window: HWND, found: LPARAM) -> BOOL {
@@ -151,6 +197,9 @@ mod system {
     pub fn front() -> (String, String) {
         Default::default()
     }
+    pub fn front_program() -> String {
+        String::new()
+    }
     pub fn open() -> Vec<Open> {
         vec![]
     }
@@ -175,8 +224,18 @@ mod tests {
     }
 
     #[test]
-    fn terminals_are_known_by_their_kind_not_their_title() {
-        assert!(is_terminal("CASCADIA_HOSTING_WINDOW_CLASS") && is_terminal("ConsoleWindowClass"));
-        assert!(!is_terminal("Chrome_WidgetWin_1"));
+    fn what_runs_typed_words_is_known_by_its_kind_not_its_title() {
+        for (class, program) in [
+            ("CASCADIA_HOSTING_WINDOW_CLASS", "WindowsTerminal.exe"),
+            ("ConsoleWindowClass", "conhost.exe"),
+            ("#32770", "explorer.exe"), // the Run box
+            ("CabinetWClass", "Explorer.EXE"),
+            ("Windows.UI.Core.CoreWindow", "SearchHost.exe"),
+            ("Chrome_WidgetWin_1", "Code.exe"), // it has a terminal inside
+            ("Anything", ""),                   // it won't say what it is
+        ] {
+            assert!(runs_words(class, program), "{class} {program}");
+        }
+        assert!(!runs_words("Chrome_WidgetWin_1", "chrome.exe") && !runs_words("#32770", "notepad.exe"));
     }
 }

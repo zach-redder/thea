@@ -74,12 +74,13 @@ sequenceDiagram
   | She has read | Just happens | Asks first |
   |---|---|---|
   | Nothing | Nearly everything | Deleting, installing, uploading, publishing, registry and service changes |
-  | Your screen or your files | Looking, clicking, typing, apps, documents, moving files, commands that only show something | Also the clipboard, other commands, unknown web pages, Win+R, files that can run, Claude Code |
+  | Your screen or your files | Looking, clicking, typing, apps, documents, moving files, commands that only show something | Also the clipboard, other commands, unknown web pages, the Start menu, files that can run or that configure programs, Claude Code |
   | Mail, web pages, downloads, or words that may not be yours | Screenshot, window titles | Everything else |
 
 - **The app can't tell what a click does.** She's told to ask before the click that
   sends, posts, buys or deletes, but that is her judgment, not a lock.
-- After reading anything, she can't type into a terminal window without a yes.
+- After reading anything, she can't type into what runs typed words (a terminal, a code
+  editor, the Start menu, the Run box, a folder window) without a yes.
 - The question shows what will happen, resolved: the real path, the app's real
   name, the full command. Text with hidden characters or padding is refused.
 - The window doesn't take the keyboard, and Allow works only after a moment, so

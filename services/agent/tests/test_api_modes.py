@@ -167,6 +167,26 @@ def lines(client: TestClient, *said: str) -> None:
         assert client.post("/api/v1/transcripts/lines", json=body).status_code == 202
 
 
+def test_the_pc_and_the_room_are_told_apart_and_nothing_is_written_twice(
+    make: Callable[..., TestClient], fake_llm: Any, tmp_path: Path
+) -> None:
+    client = make(fake_llm([]), Summarizer())
+    client.post("/api/v1/transcripts/start")
+    base = datetime.now(UTC)
+    for seconds, source, text in [
+        (0, "computer", "Can everyone see my screen now?"),
+        (1, "room", "can everyone see my screen"),  # the same words, through the speakers
+        (3, "room", "Yes, we can see it."),
+        (40, "room", "Can everyone see my screen now?"),  # much later: someone in the room said it
+    ]:
+        body = {"text": text, "source": source, "at": (base + timedelta(seconds=seconds)).isoformat()}
+        assert client.post("/api/v1/transcripts/lines", json=body).status_code == 202
+    client.post("/api/v1/transcripts/stop")
+    [file] = (tmp_path / "Transcripts").iterdir()
+    said = [line[8:] for line in file.read_text(encoding="utf-8").split("## Transcript")[1].split("\n") if line]
+    assert said == ["PC: Can everyone see my screen now?", "Yes, we can see it.", "Can everyone see my screen now?"]
+
+
 def test_a_transcript_is_saved_with_its_summary_and_leaves_no_memory(
     make: Callable[..., TestClient], fake_llm: Any, db_session: Session, tmp_path: Path
 ) -> None:

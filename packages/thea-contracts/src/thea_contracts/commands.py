@@ -28,7 +28,9 @@ class RoomSettings(Message):
     wake_word: str | None = None
     asleep: bool = False  # only her name counts, and nothing chimes: the agent decides if it was "wake up"
     phrases: list[str] = Field(default_factory=list)  # as phrase_key() writes them; these need no name
-    recording: bool = False  # a transcript is running: send every sentence (POST /api/v1/transcripts/lines)
+    recording: bool = (
+        False  # a transcript is running: send every sentence, the PC's sound too (POST /api/v1/transcripts/lines)
+    )
 
 
 class TranscriptLine(Message):
@@ -37,6 +39,7 @@ class TranscriptLine(Message):
     kind: Literal["transcript_line"] = "transcript_line"
     text: str = Field(min_length=1, max_length=4000)
     at: AwareDatetime  # when it ended; lines may arrive out of order
+    source: Literal["room", "computer"] = "room"  # a microphone, or what the PC was playing (a call, a video)
 
 
 def phrase_key(words: str) -> str:

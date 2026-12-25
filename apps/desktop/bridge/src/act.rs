@@ -132,7 +132,7 @@ pub fn hands_busy() -> bool {
     matches!(HANDS.try_lock(), Err(std::sync::TryLockError::WouldBlock))
 }
 
-const IN_A_TERMINAL: &str = "A terminal is in front, and typing there runs things. Use a command instead.";
+const RUNS_WORDS: &str = "What's in front may run what's typed there. Use a command, or open things by name instead.";
 
 /// `stop` is looked at before every step and every few letters. `terminals`: whether she may type into one.
 pub fn input(steps: &[Step], stop: &AtomicBool, terminals: bool) -> Result<(), String> {
@@ -141,8 +141,8 @@ pub fn input(steps: &[Step], stop: &AtomicBool, terminals: bool) -> Result<(), S
     let failed = "The mouse or keyboard didn't respond";
     let mut hands = Enigo::new(&Settings::default()).map_err(said(failed))?;
     each_step(steps, view, stop, |step| {
-        if !terminals && matches!(step, Step::Type { .. } | Step::Press { .. }) && windows::terminal_in_front() {
-            return Err(IN_A_TERMINAL.into());
+        if !terminals && matches!(step, Step::Type { .. } | Step::Press { .. }) && windows::runs_words_in_front() {
+            return Err(RUNS_WORDS.into());
         }
         perform(&mut hands, step, view).map_err(|err| format!("{failed} ({err})."))
     })

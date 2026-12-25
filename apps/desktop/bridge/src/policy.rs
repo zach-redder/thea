@@ -176,12 +176,15 @@ impl Plan {
 impl Step {
     fn asks(&self, wary: bool) -> bool {
         match self {
-            Step::Type { text } => FINAL.is_match(text),
+            Step::Type { text } => FINAL.is_match(text) || (wary && STARTS_PROGRAMS.is_match(text)),
             Step::Press { keys } => {
                 let held: Vec<&str> = keys.split('+').collect();
                 let both = |a: &str, b: &str| held.contains(&a) && held.contains(&b);
-                // Deleting for good; and the two ways from the keyboard to running anything.
-                both("shift", "delete") || (wary && (both("win", "r") || both("win", "x")))
+                // The Windows key leads to places that run what's typed, unless it only moves windows.
+                let to_start = both("ctrl", "esc") || both("ctrl", "escape");
+                let arranges = held.iter().all(|k| matches!(*k, "win" | "d" | "up" | "down" | "left" | "right"));
+                both("shift", "delete")
+                    || (wary && (to_start || (held.contains(&"win") && (!arranges || held == ["win"]))))
             }
             _ => false,
         }
@@ -212,8 +215,20 @@ fn foreign(path: &Path) -> bool {
 
 /// Whether a file could be something that runs: anything that isn't a known kind of document.
 fn runs(path: &Path) -> bool {
-    path.extension().is_some_and(|e| !DOCUMENTS.contains(&e.to_string_lossy().to_lowercase().as_str()))
+    let lower = path.to_string_lossy().to_lowercase();
+    let known = path.extension().is_some_and(|e| DOCUMENTS.contains(&e.to_string_lossy().to_lowercase().as_str()));
+    // Folders like .vscode and files like package.json say what programs should start.
+    let settings = lower.split(['\\', '/']).any(|part| part.starts_with('.')) || {
+        ["json", "toml", "yaml", "yml"].iter().any(|e| lower.ends_with(&format!(".{e}")))
+    };
+    !known || settings
 }
+
+/// Typed into the wrong place, these start a program.
+static STARTS_PROGRAMS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bash|wsl)\b|shell:|\\\\")
+        .expect("a valid pattern")
+});
 
 /// Text for the question window with nothing hidden in it and nothing pushed out of sight.
 fn plainly(text: &str) -> String {
@@ -244,7 +259,7 @@ static LOOKING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)^\s*(get-(childitem|content|item|itemproperty|location|process|service|date|computerinfo|filehash|psdrive|volume)",
         r"|select-(object|string)|sort-object|measure-object|format-(table|list)|group-object|test-path|resolve-path",
-        r"|dir|ls|cat|type|pwd|echo|tasklist|systeminfo|hostname|whoami|ipconfig|git\s+(status|log|branch|diff|show))($|\s)",
+        r"|dir|ls|cat|type|pwd|echo|tasklist|systeminfo|hostname|whoami|ipconfig)($|\s)",
     ))
     .expect("a valid pattern")
 });
@@ -417,7 +432,7 @@ fn ours(path: PathBuf) -> Result<PathBuf, String> {
 static SYSTEM: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)^[a-z]:\\(windows|program files( \(x86\))?|programdata|\$recycle\.bin|system volume information|recovery|boot)",
-        r"(\\|$)|^[a-z]:\\[^\\]+\.sys$|\\(startup|start menu)(\\|$)|\\\.git\\hooks(\\|$)|\\windowspowershell(\\|$)|\\powershell(\\|$)",
+        r"(\\|$)|^[a-z]:\\[^\\]+\.sys$|\\(startup|start menu)(\\|$)|\\\.(git|claude|cargo|config)(\\|$)|\\\.gitconfig$|\\\.npmrc$|\\windowspowershell(\\|$)|\\powershell(\\|$)",
     ))
     .expect("a valid pattern")
 });
@@ -728,7 +743,8 @@ mod tests {
             Plan::OpenUrl("https://www.google.com/search?q=weather".into()),
             press("enter"),
             typed("hello"),
-            run("git status"),
+            press("win+d"),
+            press("win+left"),
             run("Get-ChildItem C:\\code | Sort-Object Length | Select-Object -First 5"),
             write(r"C:\Users\me\notes.txt"),
             Plan::Files(FileJob::NewFolder(r"C:\Users\me\new".into())),
@@ -741,6 +757,18 @@ mod tests {
             Plan::OpenUrl("https://example.com/?q=secret".into()),
             press("win+r"),
             press("win+x"),
+            press("win"),
+            press("win+s"),
+            press("ctrl+esc"),
+            press("ctrl+escape"),
+            typed("powershell"),
+            typed("cmd /c dir"),
+            typed("shell:startup"),
+            run("git status"), // a folder's own git settings can start programs
+            write(r"C:\code\Makefile"),
+            write(r"C:\code\.vscode\tasks.json"),
+            write(r"C:\code\package.json"),
+            write(r"C:\code\pyproject.toml"),
             run("npm run build"),
             run("Get-ChildItem | ForEach-Object { & $_ }"),
             run("Get-Content $(evil)"),
@@ -808,6 +836,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
         std::fs::write(at("a.txt"), "x").unwrap();
+        std::fs::create_dir(at(".git")).unwrap();
         let files = |arguments: Value| check(Action::Files, &arguments);
         assert!(files(json!({"do": "write", "path": at("new.txt"), "text": "hi"})).is_ok());
         assert!(files(json!({"do": "copy", "path": at("a.txt"), "to": at("b.txt")})).is_ok());
@@ -827,6 +856,10 @@ mod tests {
             json!({"do": "move", "path": "~", "to": at("x")}),
             json!({"do": "list", "path": "~\\AppData\\Roaming"}),
             json!({"do": "write", "path": "~\\AppData\\Roaming\\x.bat", "text": "x"}),
+            json!({"do": "new_folder", "path": at(".git\\hooks")}),
+            json!({"do": "write", "path": at(".git\\config"), "text": "x"}),
+            json!({"do": "write", "path": "~\\.gitconfig", "text": "x"}),
+            json!({"do": "write", "path": "~\\.claude\\settings.json", "text": "x"}),
             json!({"do": "shred", "path": at("a.txt")}),
         ] {
             assert!(files(bad.clone()).is_err(), "{bad}");

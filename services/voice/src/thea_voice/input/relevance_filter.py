@@ -46,6 +46,11 @@ def _echoes(said: list[str], hers: set[str]) -> bool:
     return len(said) >= 2 and sum(w in hers for w in said) / len(said) >= ECHO_SHARE
 
 
+def echoes(words: str, her_words: str) -> bool:
+    """Whether these are mostly the words she has just been saying."""
+    return _echoes(_tokens(words), set(_tokens(her_words)))
+
+
 def addressed(words: str, *, her_words: str = "", asked_back: bool = False, over_her: bool = False) -> float:
     """`her_words`: what she has just been saying. `asked_back`: and it ended in a question.
     `over_her`: this began while she was still talking, so it can't be an answer yet and may well be her."""

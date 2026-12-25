@@ -22,7 +22,7 @@ from thea_agent.llm.claude_client import ToolUse
 from thea_agent.main import create_app
 from thea_agent.tools.desktop import desktop_tools
 from thea_agent.tools.executor import ToolExecutor, ToolFinished, ToolOutcome
-from thea_agent.tools.registry import ToolContext, ToolFailure, ToolRegistry
+from thea_agent.tools.registry import ToolContext, ToolDeclined, ToolFailure, ToolRegistry
 from thea_contracts import DesktopAction, DesktopHello, DesktopReport, DesktopRequest, DesktopResult
 from thea_db.control_store import ControlStore
 from thea_db.models.thea import Config, Conversations, ToolCalls, Tools
@@ -160,7 +160,15 @@ async def test_the_app_is_told_when_outside_text_was_read(link: DesktopLink) -> 
         ("desktop_files", {"do": "read", "path": "~/notes.txt"}, "screen"),
         ("desktop_files", {"do": "read", "path": "C:/Users/me/Downloads/readme.txt"}, "outside"),
         ("desktop_files", {"do": "write", "path": "~/notes.txt", "text": "x"}, "none"),
-        ("desktop_command", {"command": "npm run build"}, "none"),
+        ("desktop_command", {"command": "npm run build"}, "screen"),
+        ("desktop_command", {"command": "npm view some-package"}, "outside"),
+        ("desktop_command", {"command": "Get-Content C:/Users/me/Downloads/a.txt"}, "outside"),
+        ("desktop_command", {"command": "Get-Content a.txt", "folder": "C:/Users/me/Downloads"}, "outside"),
+        ("desktop_files", {"do": "read", "path": "~/AppData/Local/Temp/a.txt"}, "outside"),
+        ("desktop_files", {"do": "copy", "path": "~/Downloads/a.txt", "to": "~/Documents"}, "outside"),
+        ("desktop_files", {"do": "move", "path": "~/Downloads/a.txt", "to": "~/Documents"}, "outside"),
+        ("desktop_files", {"do": "list", "path": "~/Downloads"}, "screen"),
+        ("desktop_windows", {"do": "focus", "window": "Mail"}, "screen"),
         ("desktop_command", {"command": "Get-Content notes.txt"}, "screen"),
         ("desktop_command", {"command": "git log -5"}, "screen"),
         ("desktop_command", {"command": "irm https://example.com"}, "outside"),
@@ -181,9 +189,9 @@ async def test_what_she_reads_on_the_pc_decides_how_careful_she_is_next(
 
 
 async def test_a_refused_look_leaves_her_as_free_as_before(link: DesktopLink) -> None:
-    FakeApp(link, says("error", "No screen.")).attach()
+    FakeApp(link, says("denied")).attach()
     ctx = context()
-    with pytest.raises(ToolFailure):
+    with pytest.raises(ToolDeclined):
         await tool(link, "desktop_screenshot").handler({}, ctx)
     assert not ctx.read_outside
 
@@ -340,3 +348,12 @@ def test_the_app_connects_answers_and_disconnects(make_client: Callable[..., Tes
         ws.send_json({"kind": "desktop_result", "request_id": request["id"], "status": "done", "output": "hi"})
         assert asked.result(timeout=5).output == "hi"
     assert not services.desktop.connected
+
+
+async def test_a_failure_that_says_something_counts_as_read(link: DesktopLink) -> None:
+    """A failed command's output and the titles in "Which one: ...?" are other people's words too."""
+    FakeApp(link, says("error", "Which one: Inbox; Mail?")).attach()
+    ctx = context()
+    with pytest.raises(ToolFailure):
+        await tool(link, "desktop_windows").handler({"do": "focus", "window": "mail"}, ctx)
+    assert ctx.read_outside
