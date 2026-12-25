@@ -812,3 +812,14 @@ async def test_a_helper_started_while_private_writes_nothing_down(
     convo = conversation_repo.create_conversation(db_session, channel="web", started_at=NOW)
     await runner.work_alone("do it", convo.id, False, lambda e: None)
     assert write.calls == []
+
+
+async def test_words_not_for_her_are_gone_even_if_she_was_cut_off_before_thinking(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    runner, _ = make_runner(db_session_factory, redis_async, ScriptedLLM("Here."), ToolRegistry([]))
+    turn = runner.run("pass me the salt", channel=ChannelKind.VOICE, uncalled=True)
+    started = await anext(aiter(turn))
+    assert isinstance(started, TurnStarted)
+    await turn.aclose()  # type: ignore[attr-defined]
+    assert conversation_repo.list_messages(db_session, started.session_id, limit=9) == []

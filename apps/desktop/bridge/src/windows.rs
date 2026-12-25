@@ -142,25 +142,27 @@ fn place(class: &str, program: &str) -> Place {
         "VirtualConsoleClass",
     ];
     const TERMINALS: &str = "windowsterminal conhost openconsole cmd powershell pwsh powershell_ise wsl bash mintty \
-        alacritty wezterm-gui kitty hyper tabby conemu conemu64 warp putty mobaxterm regedit";
+        alacritty wezterm-gui kitty hyper tabby conemu conemu64 warp putty mobaxterm regedit code cursor \
+        windsurf devenv idea64 pycharm64 webstorm64 rider64 studio64 sublime_text zed";
     const SENDS: &str = "discord discordptb discordcanary slack ms-teams teams outlook olk thunderbird whatsapp \
         whatsapp.root telegram signal messenger";
-    const STARTS: &str = "explorer searchhost searchapp startmenuexperiencehost shellexperiencehost \
-        powertoys.powerlauncher powertoys.cmdpal.ui taskmgr mmc code cursor windsurf devenv idea64 pycharm64 \
-        webstorm64 rider64 studio64 sublime_text zed";
+    const PLAIN: &str = "chrome msedge firefox brave opera opera_gx vivaldi arc zen thea thea-desktop spotify notepad \
+        winword excel powerpnt onenote acrobat acrord32 sumatrapdf obsidian notion calculatorapp calculator photos \
+        mspaint vlc steam steamwebhelper epicgameslauncher obs64 figma blender photoshop illustrator zoom claude chatgpt \
+        libreoffice soffice soffice.bin";
     let name = program.to_lowercase();
     let name = name.strip_suffix(".exe").unwrap_or(&name);
     let known = |list: &str| list.split_whitespace().any(|n| n == name);
-    if CONSOLES.contains(&class) || known(TERMINALS) {
+    if CONSOLES.contains(&class) || known(TERMINALS) || name.starts_with("code - ") {
         Place::Terminal
-    } else if class == "#32770" || name.is_empty() || name.starts_with("code - ") || known(STARTS) {
-        // A dialog can be the Run box or a file window, whichever program it belongs to. An elevated program
-        // doesn't say what it is.
-        Place::Starts
+    } else if class == "#32770" {
+        Place::Starts // the Run box or a file window, whichever program it belongs to
     } else if known(SENDS) {
         Place::Sends
-    } else {
+    } else if known(PLAIN) {
         Place::Plain
+    } else {
+        Place::Starts // an elevated program doesn't even say what it is
     }
 }
 
@@ -376,12 +378,12 @@ mod tests {
             ("#32770", "explorer.exe", Place::Starts), // the Run box
             ("CabinetWClass", "Explorer.EXE", Place::Starts),
             ("Windows.UI.Core.CoreWindow", "SearchHost.exe", Place::Starts),
-            ("Chrome_WidgetWin_1", "Code.exe", Place::Starts), // it has a terminal inside
-            ("Anything", "", Place::Starts),                   // it won't say what it is
-            ("#32770", "notepad.exe", Place::Starts),          // a file window can open what is typed in it
+            ("Chrome_WidgetWin_1", "Code.exe", Place::Terminal), // it has a terminal inside
+            ("Anything", "", Place::Starts),                     // it won't say what it is
+            ("#32770", "notepad.exe", Place::Starts),            // a file window can open what is typed in it
             ("Chrome_WidgetWin_1", "Discord.exe", Place::Sends),
             ("Chrome_WidgetWin_1", "Chrome.exe", Place::Plain),
-            ("UnityWndClass", "SomeGame.exe", Place::Plain),
+            ("UnityWndClass", "SomeGame.exe", Place::Starts), // not known
         ] {
             assert_eq!(place(class, program), expected, "{class} {program}");
         }

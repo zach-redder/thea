@@ -81,7 +81,15 @@ def test_every_new_endpoint_needs_the_token(make: Callable[..., TestClient], fak
     client.headers.pop("Authorization")
     for path in ("/mode", "/phrases", "/transcripts", "/timings"):
         assert client.get(f"/api/v1{path}").status_code == 401, path
-    for path in ("/mode", "/phrases", "/phone/action", "/transcripts/start", "/transcripts/lines", "/memories"):
+    for path in (
+        "/mode",
+        "/phrases",
+        "/phone/action",
+        "/transcripts/start",
+        "/transcripts/lines",
+        "/memories",
+        "/records/list",
+    ):
         assert client.post(f"/api/v1{path}", json={}).status_code == 401, path
 
 
@@ -304,3 +312,22 @@ def test_each_turn_leaves_its_times_and_none_of_its_words(
         assert 0 <= stages["understood"] <= stages["first words"] <= stages["done"]
     kept = json.dumps([redis_client.lrange(k, 0, -1) for k in redis_client.keys("timings*")])
     assert "secret" not in kept and "Another" not in kept
+
+
+def test_the_dashboard_lists_saves_and_deletes(make: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make(fake_llm([]))
+
+    def post(path: str, body: dict[str, Any]) -> Any:
+        return client.post(f"/api/v1/records/{path}", json=body)
+
+    saved = post("save", {"kind": "people", "fields": {"name": "Ann", "closeness": 5}})
+    assert saved.status_code == 200
+    groups = {g["kind"]: g for g in post("list", {}).json()["groups"]}
+    assert groups["people"]["items"] == [
+        {"id": saved.json()["id"], "values": [{"name": "name", "value": "Ann"}, {"name": "closeness", "value": 5}]}
+    ]
+    assert {"name": "birthday", "type": "date"} in groups["people"]["fields"]
+    assert groups["profile"]["single"] and "finances" not in groups
+    assert post("save", {"kind": "people", "fields": {"closeness": "very"}}).status_code == 422
+    assert post("delete", {"kind": "people", "id": saved.json()["id"]}).status_code == 204
+    assert post("delete", {"kind": "people", "id": saved.json()["id"]}).status_code == 422

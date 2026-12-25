@@ -39,7 +39,7 @@ from thea_agent.runtime.loop import CONTINUITY_WINDOW
 from thea_agent.runtime.persona_guard import find_banned
 from thea_agent.runtime.prompt_loader import load_layers
 from thea_db.db import transaction
-from thea_db.repositories import config_repo, conversation_repo, mode_repo
+from thea_db.repositories import config_repo, conversation_repo, mode_repo, record_repo
 from thea_db.repositories.config_repo import ConfigSnapshot
 from thea_db.session_store import SessionStore
 from thea_db.session_store import Turn as StoredTurn
@@ -81,6 +81,7 @@ class _Situation:
     layers: PromptLayers
     turns: list[Turn]
     active_since: datetime | None = None
+    known: tuple[str, ...] = ()
 
 
 def _utc_now() -> datetime:
@@ -210,7 +211,8 @@ class Companion:
             if rows and now - rows[-1].created_at < AFTER_TALKING:
                 return None
             layers = load_layers(session, ["proactive"])
-            return _Situation(config, layers, [Turn(m.role, m.content) for m in rows], mode_repo.since(session))
+            turns = [Turn(m.role, m.content) for m in rows]
+            return _Situation(config, layers, turns, mode_repo.since(session), record_repo.known(session).lines)
 
     async def _may_ask(self, config: ConfigSnapshot, now: datetime) -> bool:
         if self._last_said is not None and now - self._last_said < BETWEEN_REMARKS:
@@ -274,7 +276,12 @@ class Companion:
         ]
         if talk:
             parts += ["", "The last of your conversation:", "<conversation>", *talk, "</conversation>"]
-        live = LiveContext(now=now, timezone=situation.config.timezone, location=situation.config.location)
+        live = LiveContext(
+            now=now,
+            timezone=situation.config.timezone,
+            location=situation.config.location,
+            known=situation.known,
+        )
         return build_request(situation.layers, ChannelKind.DESKTOP, live, history=[], user_message="\n".join(parts))
 
     def _save(self, text: str, config: ConfigSnapshot, now: datetime) -> int | None:

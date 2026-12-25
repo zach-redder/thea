@@ -604,6 +604,47 @@ class RemarkSwitch(BaseModel):
     on: bool
 
 
+class RecordField(BaseModel):
+    name: str
+    type: str  # text, words, number, yes_no, date; "other" can't be filled in by hand
+
+
+class RecordValue(BaseModel):
+    name: str
+    value: Any
+
+
+class RecordItem(BaseModel):
+    id: int
+    values: list[RecordValue]
+
+
+class RecordGroup(BaseModel):
+    kind: str
+    single: bool  # there's one of these, like the profile
+    fields: list[RecordField]
+    items: list[RecordItem]
+
+
+class RecordGroups(BaseModel):
+    groups: list[RecordGroup]
+
+
+class SaveRecord(BaseModel):
+    kind: str
+    id: int | None = Field(default=None, ge=1)
+    fields: dict[str, Any] = Field(min_length=1, max_length=40)
+
+
+class SavedRecord(BaseModel):
+    id: int
+
+
+class DeleteRecord(BaseModel):
+    kind: str
+    id: int = Field(ge=1)
+
+
 class NewPhrase(BaseModel):
     phrase: str = Field(min_length=1, max_length=80)
     request: str = Field(min_length=1, max_length=1000)

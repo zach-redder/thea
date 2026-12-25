@@ -37,13 +37,23 @@ from thea_agent.runtime.phone import phone_lines
 from thea_agent.runtime.prompt_loader import load_layers
 from thea_agent.runtime.reflexes import TOOL as REFLEX_TOOL
 from thea_agent.runtime.reflexes import Reflex
+from thea_agent.stats.records import GROUP as RECORDS
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolFinished, ToolOutcome, ToolStarted
 from thea_agent.tools.registry import ToolContext
 from thea_db.awareness_store import Awareness, AwarenessStore
 from thea_db.db import transaction
 from thea_db.phone_store import PhoneStore
-from thea_db.repositories import config_repo, conversation_repo, memory_repo, mode_repo, phrase_repo, tool_repo
+from thea_db.repositories import (
+    config_repo,
+    conversation_repo,
+    memory_repo,
+    mode_repo,
+    phrase_repo,
+    record_repo,
+    tool_repo,
+)
 from thea_db.repositories.config_repo import ConfigSnapshot
+from thea_db.repositories.record_repo import Known
 from thea_db.repositories.tool_repo import ToolGroup
 from thea_db.session_store import SessionStore
 from thea_db.session_store import Turn as StoredTurn
@@ -178,7 +188,7 @@ class TurnFailed:
 TurnEvent = TurnStarted | TextDelta | TurnDone | TurnFailed | ToolStarted | ApprovalRequested | ToolFinished
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Prepared:
     session_id: int
     config: ConfigSnapshot | None
@@ -188,6 +198,10 @@ class _Prepared:
     switched_to: str | None = None
     message_id: int = 0
     settled: Reflex | None = None  # the answer needs no thinking: a switched mode, or she's off
+    known: Known = Known((), ())
+    private: bool = False
+    may_pass: bool = False  # it may turn out not to have been for her, and then nothing of it is kept
+    before: list[StoredTurn] | None = None  # the conversation without this turn, once it's read
 
 
 @dataclass
@@ -306,8 +320,33 @@ class TurnRunner:
         uncalled: bool,
     ) -> AsyncGenerator[TurnEvent]:
         now = self._clock()
-        prepared = await asyncio.to_thread(self._prepare, text, channel, session_id, room, now, unsure)
-        sid = prepared.session_id
+        preparing = asyncio.create_task(asyncio.to_thread(self._prepare, text, channel, session_id, room, now, unsure))
+        try:
+            prepared = await asyncio.shield(preparing)
+        except asyncio.CancelledError:
+            if uncalled:  # the words are being saved, whether or not anyone still waits for it
+                await self._forget(await preparing)
+            raise
+        prepared.may_pass = uncalled
+        turn = self._reply(prepared, text, channel, room, unsure, now)
+        try:
+            async with aclosing(turn):
+                async for event in turn:
+                    yield event
+        finally:  # however it ended: this can't be left to the way out that goes well
+            if prepared.may_pass:
+                await asyncio.shield(self._forget(prepared))
+
+    async def _reply(
+        self,
+        prepared: _Prepared,
+        text: str,
+        channel: ChannelKind,
+        room: str | None,
+        unsure: bool,
+        now: datetime,
+    ) -> AsyncGenerator[TurnEvent]:
+        sid, uncalled = prepared.session_id, prepared.may_pass
         yield TurnStarted(sid)
 
         asked = prepared.asked
@@ -315,12 +354,13 @@ class TurnRunner:
             await self.switched(prepared.switched_to, channel.value)
         reflex = prepared.settled or (None if unsure else await self._reflex(asked, room, prepared.groups))
         if reflex is not None:
+            prepared.may_pass = False
             async for reflex_event in self._act_on(reflex, text, channel, prepared, now):
                 yield reflex_event
             return
 
         history, recalled = await asyncio.gather(self._history(sid), self._recall(asked, now))
-        before = [StoredTurn(t.role, t.content) for t in history]
+        before = prepared.before = [StoredTurn(t.role, t.content) for t in history]
         await self._store.append_turn(sid, StoredTurn("user", text))
         await self._store.set_current(sid, channel=channel.value)
 
@@ -343,6 +383,8 @@ class TurnRunner:
             location=config.location,
             room=room,
             awareness=(*await self._phone_news(config, now), *await self._news(prepared.groups)),
+            known=prepared.known.lines,
+            unknown=prepared.known.missing if self._keeps_records(prepared) else (),
         )
         notes = [
             MemoryNote(r.memory.occurred_at, r.memory.content, outside=r.memory.source == memory_repo.SHARE_SOURCE)
@@ -390,10 +432,9 @@ class TurnRunner:
             async with aclosing(turn):
                 async for event in turn:
                     yield event
-        finally:  # however it ended: these can't be left to the way out that goes well
-            if work.may_pass:
-                await asyncio.shield(self._forget(sid, prepared.message_id, before))
-            elif ctx.went_private and work.hide is not None:
+        finally:
+            prepared.may_pass = work.may_pass
+            if ctx.went_private and work.hide is not None:
                 await asyncio.shield(hide())
 
     async def _answer(
@@ -663,6 +704,10 @@ class TurnRunner:
         logger.info("turn session=%s model=reflex latency_ms=%s", sid, latency_ms)
         yield TurnDone(sid, reply, replied_at, "reflex", [])
 
+    def _keeps_records(self, prepared: _Prepared) -> bool:
+        group = prepared.groups.get(RECORDS)
+        return self._tools is not None and group is not None and group.enabled and not prepared.private
+
     async def _news(self, groups: dict[str, ToolGroup]) -> tuple[str, ...]:
         """Lines from syncs whose integration is switched on right now (off takes effect immediately)."""
         if self._awareness is None:
@@ -738,6 +783,8 @@ class TurnRunner:
                 switched_to,
                 saved.id,
                 settled,
+                record_repo.known(session),
+                private,
             )
 
     def _move_to_private(self, message_id: int, channel: ChannelKind, now: datetime) -> int:
@@ -747,13 +794,16 @@ class TurnRunner:
             conversation_repo.move_message(session, message_id, convo.id)
             return convo.id
 
-    async def _forget(self, session_id: int, message_id: int, before: list[StoredTurn]) -> None:
+    async def _forget(self, prepared: _Prepared) -> None:
         def remove() -> None:
             with transaction(self._factory) as session:
-                conversation_repo.remove_message(session, message_id)
+                conversation_repo.remove_message(session, prepared.message_id)
 
         await asyncio.to_thread(remove)
-        await self._store.replace_turns(session_id, before)
+        if prepared.before is None:
+            await self._store.drop_turns(prepared.session_id)  # read again from what's saved
+        else:
+            await self._store.replace_turns(prepared.session_id, prepared.before)
 
     async def _recall(self, text: str, now: datetime) -> list[Recalled]:
         """Memories for this turn. Recall is an enhancement: any failure means none, never no reply."""

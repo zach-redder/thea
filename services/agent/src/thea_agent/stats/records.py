@@ -60,8 +60,9 @@ def record_tools(factory: sessionmaker[Session]) -> list[ToolSpec]:
             outside=False,
             group=GROUP,
             description=(
-                "Look things up in Zach's own records: goals, projects, belongings (LEGO, books...), wardrobe, "
-                "devices, documents and where they're kept, skills, interests, routines."
+                "Look things up in Zach's own records: people, interests, goals, projects, belongings (LEGO, "
+                "books...), wardrobe, devices, vehicles, places, documents and where they're kept, food and supplies, "
+                "skills, routines, and who he is (profile, personality, style, situation)."
             ),
             input_schema={
                 "type": "object",
@@ -78,8 +79,9 @@ def record_tools(factory: sessionmaker[Session]) -> list[ToolSpec]:
             group=GROUP,
             description=(
                 "Add a record, or change one (`id` from records_search; only the fields given change). The name "
-                "fields are goal, project_name, skill_name, interest_name, routine_name, item_name; name for the "
-                "rest. Goals: type is weekly, monthly, yearly or life. Tell him what you saved."
+                "fields are goal, project_name, skill_name, interest_name, routine_name, item_name; model "
+                "for vehicles; name for the rest. Of profile, personality, style and situation there's one: no id. "
+                "Goals: type is weekly, monthly, yearly or life. Tell him what you saved."
             ),
             input_schema={
                 "type": "object",

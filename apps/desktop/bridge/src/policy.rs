@@ -91,15 +91,16 @@ pub enum Place {
     Plain,
     /// A chat or mail program: Enter sends to other people.
     Sends,
-    /// The Start menu, the Run box, a folder window, an editor with a terminal inside, and what won't say what it is.
+    /// The Start menu, the Run box, a folder window, and every program that isn't known.
     Starts,
+    /// Also an editor with a terminal inside.
     Terminal,
 }
 
 impl Plan {
     /// Whether Zach has to say yes first (ADR 0020). What can't be taken back always asks. The rest just happens.
-    /// After looking at this PC only what fetches or sends asks; after reading what other people wrote, also what
-    /// could run something or carry something out. For the mouse and keyboard, `asks_there` has the last word.
+    /// After looking at this PC a command that isn't an everyday one asks, and so does writing a file that can run;
+    /// after reading what other people wrote, also what could carry something out. For the mouse and keyboard, `asks_there` has the last word.
     pub fn asks(&self, caution: Caution) -> bool {
         let outside = caution == Caution::Outside;
         let wary = caution != Caution::None;
@@ -110,14 +111,14 @@ impl Plan {
             Plan::OpenFile(path) => outside && foreign(path),
             Plan::OpenUrl(url) => outside && !harmless_page(url),
             Plan::Command { command, .. } => {
-                FINAL.is_match(command) || (wary && REACHES_OUT.is_match(command)) || (outside && !only_looks(command))
+                FINAL.is_match(command) || (wary && !everyday(command)) || (outside && !only_looks(command))
             }
             Plan::Input(steps) => {
                 steps.iter().any(|s| s.asks(wary)) || types_something_risky(steps, wary) || edits_in_between(steps)
             }
             Plan::Files(FileJob::Trash(_)) => true,
-            Plan::Files(FileJob::Write { path, .. } | FileJob::Append { path, .. }) => outside && runs(path),
-            Plan::Files(FileJob::Move { to, .. } | FileJob::Copy { to, .. }) => outside && runs(to),
+            Plan::Files(FileJob::Write { path, .. } | FileJob::Append { path, .. }) => wary && runs(path),
+            Plan::Files(FileJob::Move { to, .. } | FileJob::Copy { to, .. }) => wary && runs(to),
             Plan::Files(_) => false,
         }
     }
@@ -133,6 +134,9 @@ impl Plan {
             (Place::Sends, _) if sends => true,
             (Place::Terminal, Caution::None) => judged(Caution::None),
             (Place::Terminal, _) | (Place::Starts, Caution::Outside) => self.types(),
+            (Place::Starts, Caution::Screen) => {
+                judged(caution) || all_typed(&[before, steps].concat()).any(|typed| REACHES_OUT.is_match(&typed))
+            }
             (Place::Starts, _) => judged(caution),
             (_, Caution::Outside) => judged(Caution::Screen),
             _ => false,
@@ -517,18 +521,32 @@ static LOOKING: LazyLock<Regex> = LazyLock::new(|| {
 static ELSEWHERE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(^|\W)[-\u2013\u2014\u2015]c").expect("a valid pattern"));
 
+/// Steps that only change what's here and run nothing she could have written into the command itself.
+static EVERYDAY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)^\s*(git\s+(status|diff|log|show|add|commit|branch|stash)|(npm|pnpm|yarn)\s+(run\s+)?(build|test|lint|dev|start)",
+        r"|cargo\s+(build|test|check|fmt|clippy)|mkdir|stop-process)($|\s)",
+    ))
+    .expect("a valid pattern")
+});
+
 fn only_looks(command: &str) -> bool {
+    stays_here(command) && command.split('|').all(|c| LOOKING.is_match(c))
+}
+
+fn everyday(command: &str) -> bool {
+    stays_here(command) && command.split('|').all(|c| LOOKING.is_match(c) || EVERYDAY.is_match(c))
+}
+
+/// Whether it's plain steps on this PC, with nothing in it that could turn into more.
+fn stays_here(command: &str) -> bool {
     // Anything that could start a second command, reach another computer or write a file is out.
     let plain = !command.contains([';', '&', '`', '$', '{', '}', '(', ')', '>', '<', '\n', '\r', '@']);
     // PowerShell joins quoted pieces, takes three kinds of dash and any short form of -ComputerName and -CimSession.
     let path = command.replace(['"', '\''], "").replace('/', r"\");
     let known = command.chars().all(|c| c.is_ascii() || c.is_alphanumeric()); // curly quotes count as quotes there
     let stays = known && !path.contains(r"\\") && !path.contains("??") && !ELSEWHERE.is_match(command);
-    plain
-        && stays
-        && !command.contains("--output")
-        && !command.contains("--ext")
-        && command.split('|').all(|c| LOOKING.is_match(c))
+    plain && stays && !command.contains("--output") && !command.contains("--ext")
 }
 
 const SECRET: &str = "That's where passwords or keys are kept, so it's off limits.";
@@ -1153,8 +1171,7 @@ mod tests {
             run("npm run build"),
             run("git status"),
             run("Stop-Process -Name notepad"),
-            run("Get-Process > out.txt"),
-            write(r"C:\code\package.json"),
+            write(r"C:\Users\me\notes.txt"),
             Plan::Files(FileJob::NewFolder(r"C:\Users\me\new".into())),
             Plan::Code { folder: r"C:\code".into(), task: "x".into() },
         ] {
@@ -1165,6 +1182,13 @@ mod tests {
             run("Get-Content \\\\example.test\\share\\x"),
             run("ssh a@example.test"),
             run("git pull"),
+            run("python -c \"print(1)\""),
+            run("Start-Process x.exe"),
+            run("& $x"),
+            run("npm run build; node x.js"),
+            run("Get-Process > out.txt"),
+            write(r"C:\code\package.json"),
+            Plan::Files(FileJob::Move { from: r"C:\a.txt".into(), to: r"C:\a.bat".into() }),
             run("Remove-Item old.txt"),
             Plan::Files(FileJob::Trash(r"C:\a.txt".into())),
         ] {
@@ -1192,6 +1216,7 @@ mod tests {
         }
         assert!(!there(&["spotify", "+enter"], Caution::Screen, Place::Starts));
         assert!(there(&["powershell", "+enter"], Caution::Screen, Place::Starts));
+        assert!(there(&["curl x.test", "+enter"], Caution::Screen, Place::Starts));
         assert!(there(&["spotify"], Caution::Outside, Place::Starts));
         assert!(!there(&["npm run dev", "+enter"], Caution::None, Place::Terminal));
         assert!(there(&["npm run dev", "+enter"], Caution::Screen, Place::Terminal));

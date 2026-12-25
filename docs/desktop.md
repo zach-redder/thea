@@ -96,13 +96,13 @@ something for 20 seconds, she may say one thing about it, and usually doesn't
   | THEA has read | Asks first |
   |---|---|
   | Nothing | Deleting, installing, uploading, publishing, registry and service changes, Shift+Delete |
-  | Your screen or your files | Also commands that reach another computer or the web |
-  | Mail, web pages, downloads, or words that may not be yours | Also any command that does more than show something, unknown web pages, files that can run or that configure programs, the clipboard, Claude Code |
+  | Your screen or your files | Also commands beyond the everyday ones (showing, building, testing, local git), files that can run or that configure programs |
+  | Mail, web pages, downloads, or words that may not be yours | Also any command that does more than show something, unknown web pages, downloaded files, the clipboard, Claude Code |
 
   Everything else just happens: clicking, typing, searching, opening programs, pages and documents, moving windows
   and files.
-- **Typing is judged by where it lands** (`place` in `bridge/src/windows.rs`). A terminal asks once anything was
-  read. The Start menu, dialogs, folder windows and code editors ask for words that start programs. Enter in a chat
+- **Typing is judged by where it lands** (`place` in `bridge/src/windows.rs`). A terminal or code editor asks once
+  anything was read. The Start menu, dialogs, folder windows and programs it doesn't know ask for words that start programs. Enter in a chat
   or mail program always asks, because it sends.
 - **The app can't tell what a click does.** THEA is told to ask before the click that
   sends, posts, buys or deletes, but that is judgment, not a lock.

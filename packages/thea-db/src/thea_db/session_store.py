@@ -71,6 +71,10 @@ class SessionStore:
             pipe.delete(f"{key}:empty")
             await pipe.execute()
 
+    async def drop_turns(self, session_id: int) -> None:
+        key = _turns_key(session_id)
+        await self._redis.delete(key, f"{key}:empty")
+
     async def replace_turns(self, session_id: int, turns: list[Turn]) -> None:
         key = _turns_key(session_id)
         recent = turns[-self._max_turns :]

@@ -20,7 +20,6 @@ from redis.asyncio import Redis
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from thea_agent.api.v1.turns import as_stream
 from thea_agent.channels.desktop import DesktopLink
 from thea_agent.channels.live import LiveChanged, LiveFeed, LiveMode, LiveRemark
 from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, send_web_push
@@ -272,6 +271,8 @@ def assemble_services(
     async def work_alone(task: str, session_id: int, careful: bool) -> Report:
         def show(event: TurnEvent) -> None:
             if isinstance(event, ApprovalRequested):
+                from thea_agent.api.v1.turns import as_stream  # the API is built on this module
+
                 live.publish(as_stream(event))
 
         return await runner.work_alone(task, session_id, careful, show)
