@@ -23,6 +23,14 @@ class LiveRemark(BaseModel):
     text: str
 
 
+class LiveMode(BaseModel):
+    """She was switched. Screens follow at once; from the dashboard, they also stop her talking."""
+
+    type: Literal["mode"] = "mode"
+    mode: Literal["active", "private", "asleep", "off"]
+    by: str  # "dashboard", or the channel it was said on
+
+
 class LiveFeed:
     def __init__(self) -> None:
         self._screens: set[asyncio.Queue[BaseModel | None]] = set()

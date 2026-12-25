@@ -21,7 +21,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.desktop import DesktopLink
-from thea_agent.channels.live import LiveFeed
+from thea_agent.channels.live import LiveFeed, LiveMode
 from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, send_web_push
 from thea_agent.channels.voice import RoomVoice, VoiceClient, VoiceUnavailable
 from thea_agent.core.config import Settings
@@ -67,7 +67,7 @@ from thea_db.link_store import LinkStore
 from thea_db.oauth_state_store import OAuthStateStore
 from thea_db.phone_store import PhoneStore
 from thea_db.presence_store import PresenceStore
-from thea_db.repositories import config_repo, home_repo
+from thea_db.repositories import config_repo, home_repo, mode_repo
 from thea_db.session_store import SessionStore
 from thea_db.timing_store import TimingStore
 from thea_db.transcript_store import TranscriptStore
@@ -235,6 +235,13 @@ def assemble_services(
     voice = voice or VoiceClient(DEFAULT_VOICE_URL, None)
     live, room_turn = LiveFeed(), asyncio.Lock()
 
+    async def switched(mode: str, by: str) -> None:
+        live.publish(LiveMode.model_validate({"mode": mode, "by": by}))
+        if mode != mode_repo.ACTIVE:
+            companion.forget()
+        if mode == mode_repo.OFF:
+            await control.stop_everything(clock())
+
     runner = TurnRunner(
         session_factory=session_factory,
         store=store,
@@ -244,6 +251,7 @@ def assemble_services(
         awareness=awareness,
         phone=phone,
         reflexes=Reflexes(home, whereabouts),
+        on_mode=switched,
     )
 
     async def in_the_middle_of_something() -> bool:

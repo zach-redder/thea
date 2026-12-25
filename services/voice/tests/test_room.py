@@ -305,3 +305,12 @@ def test_a_voice_is_only_learned_while_the_room_listens(tmp_path: Path) -> None:
     assert room.set_voiceprint("cancel") and not room.voiceprint().learning
     room._stream = None
     assert room.set_voiceprint("forget")
+
+
+async def test_the_dashboard_can_silence_the_room() -> None:
+    speaker = RoomSpeaker()
+    speaker.write(b"\x01\x00" * 4000, "reply")
+    app = client(speaker, lambda r: httpx.Response(200))
+    assert app.post("/api/v1/room/hush").status_code == 401
+    assert app.post("/api/v1/room/hush", headers=AUTH).status_code == 202
+    assert not speaker.speaking

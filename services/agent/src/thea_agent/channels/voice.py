@@ -107,6 +107,13 @@ class VoiceClient:
             raise _failure(response)
         return VoicePrint.model_validate(response.json())
 
+    async def hush(self) -> None:
+        """Silence the room now."""
+        try:
+            await self._http.post(f"{self._url}/api/v1/room/hush", headers=self._headers)
+        except httpx.HTTPError as err:
+            raise VoiceUnavailable(OFFLINE) from err
+
     async def wake(self) -> None:
         """Have the room listen now. Status 409: its microphone is closed."""
         try:

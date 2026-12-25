@@ -75,6 +75,14 @@ class ControlStore:
             pipe.sadd(_PENDING_SET, approval.id)
             await pipe.execute()
 
+    async def stop_everything(self, at: datetime) -> int:
+        """Halts turns at their next step and declines what's waiting for a yes. How many of those there were."""
+        await self.request_stop(at)
+        cancelled = 0
+        for approval in await self.pending_approvals():
+            cancelled += await self.decide(approval.id, "stopped")
+        return cancelled
+
     async def decide(self, approval_id: str, decision: Decision) -> bool:
         """True if this decision is the one that counts (the approval exists and was undecided)."""
         if not await self._redis.exists(_approval_key(approval_id)):

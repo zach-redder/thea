@@ -159,6 +159,12 @@ def create_app(
             raise HTTPException(409, "The room isn't listening. Switch that on first.")
         return room.voiceprint()
 
+    @app.post("/api/v1/room/hush", status_code=202, dependencies=[Depends(require_token)])
+    async def hush() -> None:
+        """Stop talking now. What's left of that reply isn't played either."""
+        if speaker is not None:
+            speaker.interrupt()
+
     @app.post("/api/v1/room/wake", status_code=202, dependencies=[Depends(require_token)])
     async def wake() -> None:
         """Listen now, as after "Hey THEA"."""

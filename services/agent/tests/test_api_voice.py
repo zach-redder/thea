@@ -6,6 +6,7 @@ import json
 import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -35,6 +36,7 @@ class FakeVoice:
         self.tokens: set[str] = set()
         self.in_room: list[dict[str, Any]] = []
         self.interrupted_after: int | None = None
+        self.hushed = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.tokens.add(request.headers.get("authorization", ""))
@@ -49,6 +51,9 @@ class FakeVoice:
             do = json.loads(request.content)["do"] if request.content else None
             return httpx.Response(200, json={"available": True, "learning": do == "learn", "needed": 20})
         if request.url.path == "/api/v1/room/wake":
+            return httpx.Response(202)
+        if request.url.path == "/api/v1/room/hush":
+            self.hushed += 1
             return httpx.Response(202)
         if request.url.path == "/api/v1/speak":
             if self.interrupted_after is not None and len(self.in_room) >= self.interrupted_after:
@@ -409,3 +414,51 @@ def test_teaching_her_a_voice_goes_through_to_the_room(
     voice.fail = httpx.Response(409, json={"detail": "Not listening."})
     refused = client.post(path, json={"do": "learn"}, headers=AUTH)
     assert refused.status_code == 409 and "Not listening" in refused.text
+
+
+def test_a_switched_mode_shows_on_every_screen_whoever_switched_it(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    client = make_client(fake_llm())
+    with client.websocket_connect("/api/v1/ws") as screen:
+        screen.send_json({"type": "auth", "token": "t"})
+        assert screen.receive_json()["type"] == "ready"
+        hear(client, "go to sleep")
+        assert live(screen, "mode")[-1] == {"type": "mode", "mode": "asleep", "by": "voice"}
+        until(lambda: voice.in_room)
+        client.post("/api/v1/mode", json={"mode": "private"}, headers=AUTH)
+        assert live(screen, "mode")[-1] == {"type": "mode", "mode": "private", "by": "dashboard"}
+    assert voice.hushed == 0  # said by voice, so the goodbye is heard
+
+
+@pytest.mark.parametrize("mode", ["asleep", "off"])
+def test_the_dashboard_silences_her_at_once(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice, mode: str
+) -> None:
+    llm = fake_llm(["Never said."])
+    original = llm.stream_reply
+
+    async def slowly(*args: Any, **kwargs: Any) -> Any:
+        async for event in original(*args, **kwargs):
+            await asyncio.sleep(30)
+            yield event
+
+    llm.stream_reply = slowly
+    client = make_client(llm)
+    hear(client, "tell me a story")
+    until(lambda: llm.calls)
+    client.post("/api/v1/mode", json={"mode": mode}, headers=AUTH)
+    until(lambda: not client.app.state.services.background)  # type: ignore[attr-defined]
+    assert voice.hushed == 1 and voice.in_room == []
+
+
+def test_switching_her_off_stops_what_she_was_doing(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    client = make_client(fake_llm())
+    control = client.app.state.services.control  # type: ignore[attr-defined]
+    before = datetime.now(UTC)
+    client.post("/api/v1/mode", json={"mode": "asleep"}, headers=AUTH)
+    assert client.portal.call(control.stopped_since, before) is False  # type: ignore[union-attr]
+    client.post("/api/v1/chat", json={"message": "shut down"}, headers=AUTH)
+    assert client.portal.call(control.stopped_since, before) is True  # type: ignore[union-attr]

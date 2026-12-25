@@ -23,7 +23,7 @@ from thea_agent.memory.operations import MemoryOp
 from thea_agent.stats.habits import utc_now
 from thea_contracts import PhoneContext
 from thea_db.db import transaction
-from thea_db.repositories import config_repo, memory_repo, phrase_repo
+from thea_db.repositories import config_repo, memory_repo, mode_repo, phrase_repo
 
 router = APIRouter(prefix="/phone", tags=["phone"])
 
@@ -34,7 +34,7 @@ async def _private(services: AppServices) -> bool:
     def read() -> bool:
         with transaction(services.session_factory) as session:
             config = config_repo.get_config(session)
-        return config is not None and config.privacy_mode
+        return config is not None and (config.privacy_mode or config.mode == mode_repo.OFF)
 
     return await asyncio.to_thread(read)
 
@@ -43,7 +43,7 @@ async def _private(services: AppServices) -> bool:
 async def push_context(context: PhoneContext, services: Services) -> PhoneContextResponse:
     """Arriving home, focus mode changed, battery low: events, not a constant stream.
 
-    Only the fields sent change; null clears one. Nothing is kept while privacy mode is on.
+    Only the fields sent change; null clears one. Nothing is kept in private mode or while she's off.
     """
     if await _private(services):
         await services.phone.clear()

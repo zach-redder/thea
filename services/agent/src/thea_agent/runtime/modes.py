@@ -10,16 +10,20 @@ import re
 from thea_agent.runtime.reflexes import plain
 from thea_db.repositories.mode_repo import ACTIVE, ASLEEP, OFF, PRIVATE
 
-_ENTER = r"(?:(?:switch|change|go) (?:in)?to |go in |turn on |enter |start )?"
+_ENTER = (
+    r"(?:(?:switch|change|go|turn|set|put)(?: (?:yourself|it|your mode))? (?:back )?(?:in|on)?to "
+    r"|go in |put yourself in "
+    r"|turn on |enter |start )?"
+)
 _LEAVE = r"(?:turn off |switch off |leave |exit |end |stop )"
 _COMMANDS = {
-    ASLEEP: rf"(?:go (?:back )?to sleep|{_ENTER}sleep mode)",
+    ASLEEP: rf"(?:go (?:back )?to sleep|(?:put yourself|go) (?:back )?to sleep|{_ENTER}(?:sleep|asleep) mode)",
     PRIVATE: rf"(?:go private|{_ENTER}(?:private|privacy) mode(?: on)?)",
     ACTIVE: (
-        rf"(?:wake up|(?:go )?back to normal|{_ENTER}(?:normal|active) mode|(?:private|privacy|sleep) mode off"
+        rf"(?:wake up|(?:go )?back to normal|{_ENTER}(?:normal|active|awake) mode|(?:private|privacy|sleep) mode off"
         rf"|{_LEAVE}(?:private|privacy|sleep) mode|turn yourself (?:back )?on)"
     ),
-    OFF: r"(?:shut (?:yourself )?down|(?:turn|switch|shut) yourself off|power (?:yourself )?down)",
+    OFF: rf"(?:{_ENTER}off mode|shut (?:yourself )?down|(?:turn|switch|shut) yourself off|power (?:yourself )?down)",
 }
 _RISING = re.compile(r"(?:good )?morning|i'm (?:up|awake)|rise and shine")
 

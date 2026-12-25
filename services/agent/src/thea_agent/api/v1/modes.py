@@ -1,6 +1,7 @@
 """Her mode, the phrases that stand for a request, the morning brief, and how long turns take."""
 
 import asyncio
+import logging
 from datetime import time
 
 from fastapi import APIRouter, HTTPException, status
@@ -16,12 +17,15 @@ from thea_agent.api.v1.schemas import (
     RemarkSwitch,
     TimingList,
 )
+from thea_agent.channels.voice import VoiceUnavailable
 from thea_agent.core.services import Services
 from thea_agent.stats.habits import utc_now
 from thea_db.db import transaction
 from thea_db.repositories import config_repo, mode_repo, phrase_repo
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["modes"])
+BY = "dashboard"
 
 
 @router.get("/mode")
@@ -39,11 +43,19 @@ async def get_mode(services: Services) -> ModeState:
 
 @router.post("/mode")
 async def set_mode(request: ModeSwitch, services: Services) -> ModeState:
-    def save() -> None:
+    def save() -> bool:
         with transaction(services.session_factory) as session:
-            mode_repo.switch(session, request.mode, at=utc_now(), by="dashboard")
+            return mode_repo.switch(session, request.mode, at=utc_now(), by=BY)
 
-    await asyncio.to_thread(save)
+    if await asyncio.to_thread(save):
+        if request.mode in (mode_repo.ASLEEP, mode_repo.OFF):
+            if services.answering is not None:
+                services.answering.task.cancel()
+            try:
+                await services.voice.hush()
+            except VoiceUnavailable as err:  # then nobody is talking there either
+                logger.info("couldn't silence the room: %s", err)
+        await services.runner.switched(request.mode, BY)
     return await get_mode(services)
 
 

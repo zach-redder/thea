@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import logging
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -137,6 +137,7 @@ class _Prepared:
     layers: PromptLayers
     asked: str  # what was said, or what it stands for if it was one of the phrases
     groups: dict[str, ToolGroup] = field(default_factory=dict)
+    switched_to: str | None = None
     settled: Reflex | None = None  # the answer needs no thinking: a switched mode, or she's off
 
 
@@ -182,7 +183,9 @@ class TurnRunner:
         awareness: AwarenessStore | None = None,
         phone: PhoneStore | None = None,
         reflexes: ReflexLike | None = None,
+        on_mode: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> None:
+        self._on_mode = on_mode
         self._reflexes = reflexes
         self._phone = phone
         self._awareness = awareness
@@ -214,6 +217,11 @@ class TurnRunner:
         finally:
             self._running -= 1
 
+    async def switched(self, mode: str, by: str) -> None:
+        """After every switch, however it was asked for."""
+        if self._on_mode is not None:
+            await self._on_mode(mode, by)
+
     @property
     def running(self) -> bool:
         """Whether someone is being answered right now."""
@@ -228,6 +236,8 @@ class TurnRunner:
         yield TurnStarted(sid)
 
         asked = prepared.asked
+        if prepared.switched_to is not None:
+            await self.switched(prepared.switched_to, channel.value)
         reflex = prepared.settled or (None if unsure else await self._reflex(asked, room, prepared.groups))
         if reflex is not None:
             async for reflex_event in self._act_on(reflex, text, channel, prepared, now):
@@ -474,11 +484,15 @@ class TurnRunner:
                 conversation_repo.mark_private(session, convo.id)
             asked = phrase_repo.request_for(session, text) or text
             settled = Reflex(OFF_REPLY) if mode == mode_repo.OFF else None
+            switched_to = None
             switch_to = None if unsure else wanted(asked, mode)
             if switch_to is not None and (settled is None or switch_to != mode_repo.OFF):
-                mode_repo.switch(session, switch_to, at=now, by=channel.value)
+                if mode_repo.switch(session, switch_to, at=now, by=channel.value):
+                    switched_to = switch_to
                 settled = Reflex(REPLIES[switch_to])
-            return _Prepared(convo.id, config, load_layers(session), asked, tool_repo.tool_groups(session), settled)
+            return _Prepared(
+                convo.id, config, load_layers(session), asked, tool_repo.tool_groups(session), switched_to, settled
+            )
 
     async def _recall(self, text: str, now: datetime) -> list[Recalled]:
         """Memories for this turn. Recall is an enhancement: any failure means none, never no reply."""
