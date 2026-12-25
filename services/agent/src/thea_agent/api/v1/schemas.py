@@ -130,6 +130,49 @@ class TranscribeResponse(BaseModel):
     text: str
 
 
+class HomeDevice(BaseModel):
+    id: str
+    name: str
+    kind: str  # Home Assistant's domain: light, switch, lock...
+    state: str
+    on: bool
+    reachable: bool
+    asks: bool  # changing it needs a second yes
+    actions: list[str]
+    sensor: str | None = None  # what a sensor measures: temperature, motion...
+    unit: str | None = None
+    brightness_percent: int | None = None
+    temperature: float | None = None
+    target_temperature: float | None = None
+
+
+class HomeRoom(BaseModel):
+    name: str
+    devices: list[HomeDevice]
+
+
+class HomeScene(BaseModel):
+    id: str
+    name: str
+    asks: bool
+
+
+class HomeResponse(BaseModel):
+    configured: bool
+    problem: str | None = None  # why there's nothing to show, safe to show itself
+    you_are_in: str | None = None
+    rooms: list[HomeRoom] = Field(default_factory=list)
+    scenes: list[HomeScene] = Field(default_factory=list)
+
+
+class HomeAct(BaseModel):
+    device: str = Field(max_length=100)
+    action: str = Field(max_length=40)
+    brightness_percent: int | None = Field(default=None, ge=1, le=100)
+    temperature: float | None = Field(default=None, ge=5, le=95)
+    confirmed: bool = False
+
+
 class ListeningSwitch(BaseModel):
     on: bool
 

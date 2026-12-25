@@ -19,6 +19,10 @@ agent:
 voice:
     uv run --package thea-voice uvicorn thea_voice.main:app --port 8010
 
+# A pretend Home Assistant on :8123 (HOME_ASSISTANT_URL=http://127.0.0.1:8123, HOME_ASSISTANT_TOKEN=fake-home)
+fake-home:
+    uv run uvicorn fake_home_assistant:app --app-dir services/agent/tests --port 8123
+
 # Run the web UI (http://localhost:3000)
 web:
     corepack pnpm --filter web dev

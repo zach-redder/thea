@@ -1,7 +1,7 @@
 """Picks the model tier for a turn (docs/agent-runtime.md#model-routing).
 
-Tiers 1 (fast) and 2 (default) only for now; tier 0 reflexes arrive with tools and tier 3 with
-planning. Deterministic and free: no classifier call, so routing adds no latency.
+Tiers 1 (fast) and 2 (default) only for now. Tier 0 is runtime/reflexes.py, which runs first; tier 3
+arrives with planning. Deterministic and free: no classifier call, so routing adds no latency.
 
 Short, casual turns go to the fast model on every channel: measured on the real prompt, its
 first token arrives in ~0.3 s against ~0.7-1.3 s for the default model. Anything that asks for

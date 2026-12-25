@@ -74,10 +74,13 @@ async def test_home_lists_devices_and_acts_only_on_known_ones() -> None:
     tools = by_name(home_tools(HomeAssistant("http://ha.local:8123/", "t", fake.http)))
     listing = await tools["home_devices"].handler({}, CTX)
     assert "Desk lamp (light.desk): on" in listing and "update.core" not in listing
-    args = {"device": "light.desk", "action": "turn_off"}
+    args = {"devices": ["light.desk"], "action": "turn_off"}
     assert "Desk lamp" in await tools["home_control"].handler(args, CTX)
-    assert json.loads(fake.seen[-1].content) == {"entity_id": "light.desk"}
-    for bad in ({"device": "light.nope", "action": "turn_off"}, {"device": "light.desk", "action": "unlock"}):
+    assert json.loads(fake.seen[-1].content) == {"entity_id": ["light.desk"]}
+    for bad in (
+        {"devices": ["light.nope"], "action": "turn_off"},
+        {"devices": ["light.desk"], "action": "unlock"},
+    ):
         with pytest.raises(ToolFailure):
             await tools["home_control"].handler(bad, CTX)
 
@@ -87,8 +90,8 @@ async def test_locks_and_doors_always_ask_even_when_the_lights_do_not() -> None:
     tools = by_name(home_tools(HomeAssistant("http://ha.local:8123", "t", fake.http)))
     assert not tools["home_control"].requires_confirm(RELAXED) and tools["home_secure"].requires_confirm(RELAXED)
     with pytest.raises(ToolFailure):  # the relaxed tool can't reach a lock
-        await tools["home_control"].handler({"device": "lock.front", "action": "unlock"}, CTX)
-    await tools["home_secure"].handler({"device": "lock.front", "action": "unlock"}, CTX)
+        await tools["home_control"].handler({"devices": ["lock.front"], "action": "unlock"}, CTX)
+    await tools["home_secure"].handler({"devices": ["lock.front"], "action": "unlock"}, CTX)
     assert fake.seen[-1].url.path == "/api/services/lock/unlock"
 
 

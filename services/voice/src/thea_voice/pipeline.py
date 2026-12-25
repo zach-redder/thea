@@ -105,6 +105,15 @@ class Listener:
         self._she_spoke = False
         self._expected = self._over_her = False
 
+    def reset(self) -> None:
+        """Forget everything half heard: the microphone was off, so nothing from before still counts."""
+        self._speech = Utterance(FRAME_S)
+        self._early = None
+        self._waiting.clear()
+        self._open_until = 0.0
+        self._her_last = self._now - ECHO_S
+        self._she_spoke = self._expected = self._over_her = False
+
     @property
     def hearing(self) -> bool:
         return self._speech.talking

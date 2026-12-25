@@ -67,6 +67,8 @@ class Room:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: str | None = None
         self._problem: str | None = None
+        self._muted = False  # told to stop listening, and the agent's switch doesn't say so yet
+        self._changed = asyncio.Event()
         self._sending: set[Future[None]] = set()
 
     def status(self) -> RoomStatus:
@@ -77,13 +79,24 @@ class Room:
         try:
             while True:
                 await self._check()
-                await asyncio.sleep(CHECK_S)
+                try:
+                    await asyncio.wait_for(self._changed.wait(), CHECK_S)
+                except TimeoutError:
+                    pass
+                self._changed.clear()
         finally:
             self._close()
             self._speaker.close()
             self._reader.shutdown(wait=False, cancel_futures=True)
 
     async def _check(self) -> None:
+        if self._muted:
+            # The microphone closes first, whatever the agent says, and stays closed until its switch agrees.
+            if self._stream is not None:
+                await asyncio.to_thread(self._close)
+            self._muted = not await self._agent.command("mute")
+            self._problem = NO_AGENT if self._muted else None
+            return
         wanted = await self._agent.settings()
         if wanted is None or not wanted.listening:
             self._problem = NO_AGENT if wanted is None else None
@@ -122,6 +135,7 @@ class Room:
         self._speaker.open()
         frames: queue.Queue[bytes | None] = queue.Queue(MAX_WAITING)
         self._frames = frames
+        self._listener.reset()
 
         def callback(data: Any, count: int, when: Any, status: Any) -> None:
             self._last_frame = time.monotonic()
@@ -159,7 +173,7 @@ class Room:
         logger.info("stopped listening in the %s", self._name)
 
     def _listen(self, frames: queue.Queue[bytes | None], detect: VoiceDetector) -> None:
-        while (data := frames.get()) is not None:
+        while (data := frames.get()) is not None and not self._muted:
             try:
                 frame: Audio = (np.frombuffer(data, dtype="<i2") / 32768).astype(np.float32)
                 self._listener.feed(frame, detect(frame))
@@ -175,12 +189,17 @@ class Room:
         self._send(self._agent.publish(utterance))
 
     def _command(self, command: Command) -> None:
+        if command == "mute":
+            self._muted = True
+            if self._loop is not None:
+                self._loop.call_soon_threadsafe(self._changed.set)
+            return
         self._send(self._agent.command(command))
 
     def _send(self, call: Coroutine[Any, Any, bool]) -> None:
         async def send() -> None:
             if not await call:
-                self._speaker.chime("off")  # she heard, but nothing is going to come of it
+                self._speaker.chime("failed")
 
         if self._loop is None:
             call.close()

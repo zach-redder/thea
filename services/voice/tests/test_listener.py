@@ -248,3 +248,13 @@ def test_a_greeting_never_answers_a_question(room: Room) -> None:
 def test_her_name_makes_any_word_count(room: Room) -> None:
     room.say("Hey Thea, hello.")
     assert [s.transcript for s in room.sent] == ["hello."]
+
+
+def test_switching_off_forgets_the_open_floor_and_half_a_sentence(room: Room) -> None:
+    room.say("Hey Thea.")
+    for _ in range(20):
+        room.listener.feed(FRAME, 0.9)
+    room.listener.reset()
+    assert not room.listener.hearing
+    room.say("What time is it?")
+    assert room.sent == []

@@ -1,7 +1,9 @@
 """The room's speaker, and everything the voice service does on behalf of the room."""
 
 import json
+import time
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -10,12 +12,13 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from thea_contracts import TriggerSource, VoiceUtterance
+from thea_contracts import RoomSettings, TriggerSource, VoiceUtterance
 from thea_voice.config import Settings, get_settings
 from thea_voice.main import create_app
 from thea_voice.output.speakers import Interrupted, RoomSpeaker
 from thea_voice.output.tts import ElevenLabs
 from thea_voice.publisher import AgentLink
+from thea_voice.room import Room
 
 AUTH = {"Authorization": "Bearer t"}
 SECOND = np.full(24_000, 1000, dtype="<i2").tobytes()
@@ -151,3 +154,57 @@ def test_the_speaker_knows_whether_she_asked_something(last: str, asked: bool) -
     speaker.saying("Is that so?")
     speaker.saying(last)
     assert speaker.asked_back is asked
+
+
+class FakeAgent:
+    def __init__(self) -> None:
+        self.on: bool | None = True
+        self.reachable = True
+        self.commands: list[str] = []
+
+    async def settings(self) -> RoomSettings | None:
+        return RoomSettings(listening=self.on) if self.reachable and self.on is not None else None
+
+    async def publish(self, utterance: VoiceUtterance) -> bool:
+        return self.reachable
+
+    async def command(self, command: str) -> bool:
+        self.commands.append(command)
+        if self.reachable and command == "mute":
+            self.on = False
+        return self.reachable
+
+
+class QuietRoom(Room):
+    """A room whose devices are pretend."""
+
+    opened = 0
+
+    def _open(self) -> None:
+        self.opened += 1
+        self._listener.reset()
+        self._stream, self._last_frame = SimpleNamespace(close=lambda: None), time.monotonic()
+
+
+def quiet_room(agent: FakeAgent) -> QuietRoom:
+    return QuietRoom("office", agent=agent, speaker=RoomSpeaker(), transcribe=lambda a: "")  # type: ignore[arg-type]
+
+
+async def test_stop_listening_closes_the_microphone_even_if_the_agent_is_gone() -> None:
+    agent = FakeAgent()
+    room = quiet_room(agent)
+    await room._check()
+    assert room.status().listening
+
+    agent.reachable = False
+    room._command("mute")
+    await room._check()
+    assert not room.status().listening
+
+    agent.reachable = True  # back, and its switch still says on: the spoken "off" has to reach it first
+    await room._check()
+    assert not room.status().listening and agent.on is False
+
+    agent.on = True  # switched on again on purpose
+    await room._check()
+    assert room.status().listening

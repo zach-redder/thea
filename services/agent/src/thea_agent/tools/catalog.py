@@ -55,6 +55,7 @@ def build_registry(
     tokens: AppTokens | None = None,
     links: Links | None = None,
     bank: Bank | None = None,
+    home: HomeAssistant | None = None,
     own: Iterable[ToolSpec] = (),  # tools over THEA's own data, which need the database
 ) -> ToolRegistry:
     http = http or httpx.AsyncClient()
@@ -78,7 +79,7 @@ def build_registry(
             *outlook_tools(tokens, http),
             *spotify_tools(tokens, http),
             twitch_tool(tokens, http),
-            *home_tools(HomeAssistant(keys.home_assistant_url, keys.home_assistant, http)),
+            *home_tools(home or HomeAssistant(keys.home_assistant_url, keys.home_assistant, http)),
             finance_tool(bank or NoBank()),
             *own,
         ]

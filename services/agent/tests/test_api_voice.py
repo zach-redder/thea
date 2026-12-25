@@ -261,3 +261,17 @@ def test_being_heard_in_a_room_says_where_they_are(
     hear(client, "hello there")
     until(lambda: redis_client.get("presence"))
     assert json.loads(redis_client.get("presence"))["room"] == "office"
+
+
+def test_stop_also_covers_a_question_still_waiting_its_turn(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    llm = fake_llm()
+    client = make_client(llm)
+    services = client.app.state.services  # type: ignore[attr-defined]
+    client.portal.call(services.room_turn.acquire)  # type: ignore[union-attr]  # someone else is being answered
+    hear(client, "and what about tomorrow?")
+    client.post("/api/v1/stop", headers=AUTH)
+    client.portal.call(services.room_turn.release)  # type: ignore[union-attr]
+    until(lambda: not services.background)
+    assert llm.calls == [] and voice.in_room == []

@@ -310,6 +310,39 @@ async function* readSse(response: Response): AsyncGenerator<StreamEvent> {
   }
 }
 
+export type HomeDevice = {
+  id: string
+  name: string
+  kind: string
+  state: string
+  on: boolean
+  reachable: boolean
+  /** Changing it opens or locks something, so it takes a second yes. */
+  asks: boolean
+  actions: string[]
+  sensor: string | null
+  unit: string | null
+  brightnessPercent: number | null
+  temperature: number | null
+  targetTemperature: number | null
+}
+
+export type Home = {
+  configured: boolean
+  problem: string | null
+  youAreIn: string | null
+  rooms: { name: string; devices: HomeDevice[] }[]
+  scenes: { id: string; name: string; asks: boolean }[]
+}
+
+export type HomeAct = {
+  device: string
+  action: string
+  brightnessPercent?: number
+  temperature?: number
+  confirmed?: boolean
+}
+
 export type RoomListening = {
   on: boolean
   room: string | null
@@ -343,6 +376,10 @@ export const theaApi = {
     if (!response.ok) throw await errorFrom(response)
     return keysToCamel<{ text: string }>(await response.json())
   },
+
+  home: () => request<Home>('GET', '/api/v1/home'),
+  /** Does it, and answers with the house as it is now. */
+  homeAct: (body: HomeAct) => request<Home>('POST', '/api/v1/home/act', body),
 
   /** The switch for "Hey THEA", and whether a room microphone is really open behind it. */
   listening: () => request<RoomListening>('GET', '/api/v1/voice/status'),

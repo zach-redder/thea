@@ -10,6 +10,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
+from datetime import datetime
 
 from thea_agent.api.v1.schemas import (
     MAX_MESSAGE_CHARS,
@@ -41,9 +42,13 @@ async def _with_approvals_said(events: AsyncIterator[StreamEvent]) -> AsyncItera
             yield StreamDelta(text=NEEDS_APPROVAL)
 
 
-async def answer(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None]) -> None:
+async def answer(
+    services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None], *, since: datetime
+) -> None:
     room = heard.room or "room"
     async with services.room_turn:  # one conversation per house: a second sentence waits for the first
+        if await services.control.stopped_since(since):  # "stop" also covers what was still waiting
+            return
         await services.presence.noticed(room, at=utc_now(), source="voice")
         request = ChatRequest(message=heard.transcript[:MAX_MESSAGE_CHARS], channel=ChannelKind.VOICE, room=room)
         events = _with_approvals_said(stream_turn(services.runner, request))
@@ -57,10 +62,11 @@ def start(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], s
     """Answers in the background: the voice service only needs to know the words arrived."""
     if heard.addressed < ANSWER_FROM or not heard.transcript.strip():
         return
+    since = utc_now()
 
     async def run() -> None:
         try:
-            await answer(services, heard, voice_id)
+            await answer(services, heard, voice_id, since=since)
         except Exception as err:  # nobody is waiting on this task; never log the words
             logger.error("a spoken turn failed (%s)", type(err).__name__)
 

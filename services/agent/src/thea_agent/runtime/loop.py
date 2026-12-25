@@ -17,11 +17,12 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
+from uuid import uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.base import ChannelKind
-from thea_agent.llm.claude_client import Done, LLMUnavailable, StreamEvent, TextDelta, Usage
+from thea_agent.llm.claude_client import Done, LLMUnavailable, StreamEvent, TextDelta, ToolUse, Usage
 from thea_agent.memory.retrieval import Recalled
 from thea_agent.runtime import context_builder
 from thea_agent.runtime.context_builder import ClaudeRequest, LiveContext, MemoryNote, PromptLayers, Turn
@@ -29,6 +30,8 @@ from thea_agent.runtime.intent_router import route
 from thea_agent.runtime.persona_guard import find_banned
 from thea_agent.runtime.phone import phone_lines
 from thea_agent.runtime.prompt_loader import load_layers
+from thea_agent.runtime.reflexes import TOOL as REFLEX_TOOL
+from thea_agent.runtime.reflexes import Reflex
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolFinished, ToolOutcome, ToolStarted
 from thea_agent.tools.registry import ToolContext
 from thea_db.awareness_store import Awareness, AwarenessStore
@@ -76,11 +79,16 @@ def news_lines(items: Sequence[Awareness], groups: Mapping[str, ToolGroup]) -> t
 FALLBACK_REPLY = "I'm having trouble thinking right now. Give me a minute and try again."
 STOPPED_REPLY = "Okay, stopped."
 GAVE_UP_REPLY = "I couldn't get that finished; it was taking too many steps."
+REFLEX_FAILED = "The house didn't take that. Try it again in a moment."
 REFUSAL_REPLY = "I'm not going to help with that one."
 
 
 class Recaller(Protocol):
     async def recall(self, text: str, *, now: datetime) -> list[Recalled]: ...
+
+
+class ReflexLike(Protocol):
+    async def consider(self, text: str, room: str | None) -> Reflex | None: ...
 
 
 class LLM(Protocol):
@@ -146,7 +154,9 @@ class TurnRunner:
         tools: ToolExecutor | None = None,
         awareness: AwarenessStore | None = None,
         phone: PhoneStore | None = None,
+        reflexes: ReflexLike | None = None,
     ) -> None:
+        self._reflexes = reflexes
         self._phone = phone
         self._awareness = awareness
         self._retriever = retriever
@@ -163,6 +173,12 @@ class TurnRunner:
         prepared = await asyncio.to_thread(self._prepare, text, channel, session_id, room, now)
         sid = prepared.session_id
         yield TurnStarted(sid)
+
+        reflex = await self._reflex(text, room, prepared.groups)
+        if reflex is not None:
+            async for reflex_event in self._act_on(reflex, text, channel, prepared, now):
+                yield reflex_event
+            return
 
         history, recalled = await asyncio.gather(self._history(sid), self._recall(text, now))
         await self._store.append_turn(sid, StoredTurn("user", text))
@@ -291,6 +307,43 @@ class TurnRunner:
             done.latency_ms,
         )
         yield TurnDone(sid, done.text, replied_at, done.model, flagged)
+
+    async def _reflex(self, text: str, room: str | None, groups: dict[str, ToolGroup]) -> Reflex | None:
+        """Only where the house may be changed without asking; otherwise the model asks, with a card."""
+        spec = self._tools.registry.get(REFLEX_TOOL) if self._tools and self._reflexes else None
+        if spec is None or self._reflexes is None:
+            return None
+        group = groups.get(spec.group)
+        if group is None or not group.enabled or spec.requires_confirm(group):
+            return None
+        return await self._reflexes.consider(text, room)
+
+    async def _act_on(
+        self, reflex: Reflex, text: str, channel: ChannelKind, prepared: _Prepared, now: datetime
+    ) -> AsyncIterator[TurnEvent]:
+        sid, started, reply = prepared.session_id, self._clock(), reflex.reply
+        await self._history(sid)  # fills the cache before this turn is added to it
+        await self._store.append_turn(sid, StoredTurn("user", text))
+        await self._store.set_current(sid, channel=channel.value)
+        if reflex.arguments is not None and self._tools is not None:
+            config = prepared.config
+            ctx = ToolContext(sid, now, config.timezone if config else None, config.location if config else None)
+            call = ToolUse(f"reflex_{uuid4().hex}", REFLEX_TOOL, reflex.arguments)
+            async for event in self._tools.run(
+                call, ctx=ctx, groups=prepared.groups, offered=[REFLEX_TOOL], turn_started=now
+            ):
+                if not isinstance(event, ToolOutcome):
+                    yield event
+                elif event.is_error:
+                    reply = REFLEX_FAILED
+        yield TextDelta(reply)
+        replied_at = self._clock()
+        latency_ms = round((replied_at - started).total_seconds() * 1000)
+        done = Done(reply, "reflex", "end_turn", Usage(0, 0, 0, 0), latency_ms)
+        await asyncio.to_thread(self._persist_reply, sid, channel, done, replied_at, [])
+        await self._store.append_turn(sid, StoredTurn("assistant", reply))
+        logger.info("turn session=%s model=reflex latency_ms=%s", sid, latency_ms)
+        yield TurnDone(sid, reply, replied_at, "reflex", [])
 
     async def _news(self, groups: dict[str, ToolGroup]) -> tuple[str, ...]:
         """Lines from syncs whose integration is switched on right now (off takes effect immediately)."""

@@ -36,6 +36,7 @@ def _tone(*notes: tuple[float, float]) -> bytes:
 CHIMES = {
     "wake": _tone((659.3, 0.0), (987.8, 0.09)),  # rising: go ahead
     "heard": _tone((987.8, 0.0)),  # got it, thinking
+    "failed": _tone((330.0, 0.0), (311.1, 0.14)),  # low and flat: she heard, but nothing will come of it
     "off": _tone((659.3, 0.0), (440.0, 0.09)),  # falling: done
 }
 
