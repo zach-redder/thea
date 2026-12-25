@@ -8,6 +8,7 @@ import pytest
 
 from thea_contracts import TriggerSource, VoiceUtterance
 from thea_voice.input.vad import FRAME_SAMPLES
+from thea_voice.input.voiceprint import Who
 from thea_voice.input.wake_word import WakePhrase
 from thea_voice.pipeline import FRAME_S, Listener
 
@@ -41,13 +42,16 @@ class Room:
         self.states: list[str] = []
         self.words = ""
         self.transcribed: list[int] = []
+        self.voice: Who | None = None
+        self.learning = False
+        self.learned = 0
 
         def transcribe(audio: np.ndarray) -> str:
             self.transcribed.append(len(audio))
             return self.words
 
-        def submit(work: Callable[[], str]) -> "Future[str]":
-            future: Future[str] = Future()
+        def submit[T](work: Callable[[], T]) -> "Future[T]":
+            future: Future[T] = Future()
             try:
                 future.set_result(work())
             except Exception as err:
@@ -64,7 +68,13 @@ class Room:
             submit=submit,
             note=self.noted.append,
             activity=self.states.append,
+            identify=lambda audio: submit(lambda: self.voice),
+            learn=self.learn,
         )
+
+    def learn(self, audio: np.ndarray) -> bool:
+        self.learned += self.learning
+        return self.learning
 
     def quiet(self, seconds: float) -> None:
         for _ in range(round(seconds / FRAME_S)):
@@ -404,3 +414,53 @@ def test_her_question_heard_back_does_not_answer_itself(room: Room) -> None:
     room.speaker.her_words = "Should I cancel the transfer first?"
     room.say("Should I cancel the transfer first?", seconds=1.5)
     assert room.sent == [] and room.speaker.interrupted == 0
+
+
+def test_whose_voice_it_was_goes_along(room: Room) -> None:
+    everyone: list[Who | None] = ["owner", "other", None]
+    for voice in everyone:
+        room.voice = voice
+        room.say("Hey Thea, what's on today?")
+    assert [s.speaker for s in room.sent] == ["owner", "other", None]
+
+
+def test_someone_else_needs_her_name(room: Room) -> None:
+    room.voice = "other"
+    room.listener.phrases = frozenset({"movie time"})
+    room.quiet(5)
+    room.say("Movie time.")
+    room.speaker.speaking = True
+    room.quiet(2)
+    room.speaker.speaking = False
+    room.quiet(1)
+    room.say("What's the weather tomorrow?")
+    assert room.sent == []
+
+
+def test_anyone_may_tell_her_to_stop(room: Room) -> None:
+    room.speaker.speaking = True
+    room.quiet(2)
+    room.speaker.speaking = False
+    room.quiet(1)
+    room.voice = "other"
+    room.say("Stop.")
+    assert room.commands == ["stop"]
+
+
+def test_over_her_own_voice_nobody_is_told_apart(room: Room) -> None:
+    room.voice = "other"
+    room.speaker.speaking = True
+    room.say("Hey Thea, actually make it eleven.")
+    assert [(s.transcript, s.speaker) for s in room.sent] == [("actually make it eleven.", None)]
+
+
+def test_what_is_read_out_to_learn_the_voice_goes_nowhere_else(room: Room) -> None:
+    room.learning = True
+    room.say("Hey Thea, this is my voice.")
+    assert room.learned == 1 and room.sent == [] and room.noted == [] and room.speaker.chimes == []
+
+
+def test_a_transcript_has_everyone_in_it(room: Room) -> None:
+    room.voice, room.listener.recording = "other", True
+    room.say("I think we should ship it.")
+    assert room.noted == ["I think we should ship it."]

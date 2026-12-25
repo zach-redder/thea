@@ -9,7 +9,15 @@ from collections.abc import AsyncIterator
 
 import httpx
 
-from thea_contracts import SPEECH_SAMPLE_RATE, RoomStatus, SpeakCommand, SynthesizeCommand, Transcript
+from thea_contracts import (
+    SPEECH_SAMPLE_RATE,
+    RoomStatus,
+    SpeakCommand,
+    SynthesizeCommand,
+    Transcript,
+    VoicePrint,
+    VoicePrintCommand,
+)
 
 TIMEOUT_S = 30.0
 # A tenth of a second of 16-bit audio: small enough to start quickly, big enough not to flood the stream.
@@ -84,6 +92,20 @@ class VoiceClient:
         if not response.is_success:
             raise _failure(response)
         return RoomStatus.model_validate(response.json())
+
+    async def voiceprint(self, command: VoicePrintCommand | None = None) -> VoicePrint:
+        """Whether the room knows Zach's voice, after doing `command` if there is one."""
+        url = f"{self._url}/api/v1/voiceprint"
+        try:
+            if command is None:
+                response = await self._http.get(url, headers=self._headers)
+            else:
+                response = await self._http.post(url, json=command.model_dump(mode="json"), headers=self._headers)
+        except httpx.HTTPError as err:
+            raise VoiceUnavailable(OFFLINE) from err
+        if not response.is_success:
+            raise _failure(response)
+        return VoicePrint.model_validate(response.json())
 
     async def wake(self) -> None:
         """Have the room listen now. Status 409: its microphone is closed."""

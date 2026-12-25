@@ -56,6 +56,25 @@ class RoomStatus(Message):
     problem: str | None = None  # why it isn't, when it should be; safe to show
 
 
+class VoicePrint(Message):
+    """Whether the room knows Zach's voice, or how far it is with learning it. Voice service, GET /api/v1/voiceprint."""
+
+    kind: Literal["voice_print"] = "voice_print"
+    available: bool = False  # the computer with the microphone can tell voices apart
+    known: bool = False
+    learning: bool = False
+    seconds: float = 0.0  # of speech heard so far, out of `needed`
+    needed: float = 0.0
+    problem: str | None = None  # safe to show
+
+
+class VoicePrintCommand(Message):
+    """Voice service, POST /api/v1/voiceprint. Learning keeps the old voice until it's done."""
+
+    kind: Literal["voice_print_command"] = "voice_print_command"
+    do: Literal["learn", "cancel", "forget"]
+
+
 # What /api/v1/synthesize streams back: raw 16-bit little-endian mono samples at this rate.
 SPEECH_SAMPLE_RATE = 24_000
 # The longest recording one push-to-talk may send, on both hops (about ten minutes of Opus).

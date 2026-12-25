@@ -67,5 +67,5 @@ Why the names changed: [decisions/0002-descriptive-names.md](decisions/0002-desc
 Phases 0 to 7 of the [implementation plan](implementation-plan.md) are built:
 talking, memory, tools and accounts, the phone, voice, home control and the desktop
 app. Home control and extra rooms wait for [hardware](hardware.md). Not built yet:
-speaker ID, cameras and proactivity (Phase 8), more accounts and production
+cameras and most of proactivity (Phase 8), more accounts and production
 hardening (Phase 9). [roadmap.md](roadmap.md) has the order.

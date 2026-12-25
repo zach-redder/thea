@@ -47,7 +47,8 @@ Run `just lint` and `just test` before calling a change done. For
    Change the contract first, then both ends.
 4. **Perception services send transcripts and labels, never raw audio or
    video.** Nothing perceptual is written to disk, except the text of a transcript Zach starts
-   himself, which the agent saves ([docs/modes-and-commands.md](docs/modes-and-commands.md)).
+   himself, which the agent saves ([docs/modes-and-commands.md](docs/modes-and-commands.md)), and the numbers
+   that describe Zach's voice, which stay in the voice service ([ADR 0019](docs/decisions/0019-knowing-his-voice.md)).
 5. **Actuators (`home`, voice output) don't decide.** They execute and report
    success or failure.
 6. **`.env` is for secrets and addresses only.** Behavior goes in

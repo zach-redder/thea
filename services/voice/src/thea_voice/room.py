@@ -18,11 +18,12 @@ from typing import Any, Literal
 import httpx
 import numpy as np
 
-from thea_contracts import RoomActivity, RoomStatus, TranscriptLine, VoiceUtterance
+from thea_contracts import RoomActivity, RoomStatus, TranscriptLine, VoicePrint, VoiceUtterance
 from thea_voice.buffer import Audio
 from thea_voice.input.computer import ComputerSound, Sound, SoundReader
 from thea_voice.input.stt import HearingUnavailable
 from thea_voice.input.vad import FRAME_SAMPLES, SAMPLE_RATE, VoiceDetector
+from thea_voice.input.voiceprint import Voices, Who
 from thea_voice.input.wake_word import WakePhrase
 from thea_voice.output.speakers import RoomSpeaker
 from thea_voice.pipeline import Command, Doing, Listener
@@ -51,6 +52,7 @@ class Room:
         transcribe: Callable[[Audio], str],
         microphone: str | None = None,
         computer: Callable[[Callable[[str], None]], Sound] | None = None,
+        voices: Voices | None = None,
     ) -> None:
         self._name = name
         self._agent = agent
@@ -62,6 +64,8 @@ class Room:
         self._sound_on = False
         self._sound_checked = 0.0
         self._sound_problem: str | None = None
+        self._voices = voices or Voices()
+        self._recognizer = ThreadPoolExecutor(1, thread_name_prefix="voices")
         self._listener = Listener(
             room=name,
             wake=WakePhrase(None),
@@ -72,6 +76,8 @@ class Room:
             submit=self._submit,
             note=self._note,
             activity=self._doing,
+            identify=self._identify,
+            learn=self._learn,
         )
         self._frames: queue.Queue[bytes | None] = queue.Queue(MAX_WAITING)
         self._stream: Any = None
@@ -93,6 +99,7 @@ class Room:
     async def run(self) -> None:
         self._loop = asyncio.get_running_loop()
         telling = asyncio.create_task(self._tell())
+        self._recognizer.submit(self._voices.warm_up)
         try:
             while True:
                 await self._check()
@@ -107,12 +114,26 @@ class Room:
             self._close()
             self._speaker.close()
             self._reader.shutdown(wait=False, cancel_futures=True)
+            self._recognizer.shutdown(wait=False, cancel_futures=True)
 
     def wake(self) -> bool:
         """Listen as if someone had said her name (a tap on the orb). False when the microphone is closed."""
         if self._stream is None:
             return False
         self._listener.open_floor()
+        return True
+
+    def voiceprint(self) -> VoicePrint:
+        return self._voices.status()
+
+    def set_voiceprint(self, do: Literal["learn", "cancel", "forget"]) -> bool:
+        """False when it can't learn now: the microphone is closed, or the model isn't here."""
+        if do == "learn":
+            return self._stream is not None and self._voices.start()
+        if do == "cancel":
+            self._voices.cancel()
+        else:
+            self._voices.forget()
         return True
 
     async def _tell(self) -> None:
@@ -241,6 +262,27 @@ class Room:
 
     def _submit(self, work: Callable[[], str]) -> Future[str]:
         return self._reader.submit(work)
+
+    def _identify(self, audio: Audio) -> Future[Who | None]:
+        if self._voices.known:
+            return self._recognizer.submit(self._voices.who, audio)
+        nobody: Future[Who | None] = Future()
+        nobody.set_result(None)
+        return nobody
+
+    def _learn(self, audio: Audio) -> bool:
+        if not self._voices.learning:
+            return False
+
+        def learn() -> None:
+            try:
+                if self._voices.learn(audio):
+                    self._speaker.chime("heard")
+            except Exception as err:
+                logger.warning("couldn't learn from that (%s)", type(err).__name__)
+
+        self._recognizer.submit(learn)
+        return True
 
     def _publish(self, utterance: VoiceUtterance) -> None:
         self._send(self._agent.publish(utterance))

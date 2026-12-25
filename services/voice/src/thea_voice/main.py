@@ -11,7 +11,15 @@ import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from thea_contracts import MAX_RECORDING_BYTES, RoomStatus, SpeakCommand, SynthesizeCommand, Transcript
+from thea_contracts import (
+    MAX_RECORDING_BYTES,
+    RoomStatus,
+    SpeakCommand,
+    SynthesizeCommand,
+    Transcript,
+    VoicePrint,
+    VoicePrintCommand,
+)
 from thea_voice.config import get_settings
 from thea_voice.input.relevance_filter import addressed
 from thea_voice.input.stt import Ears, HearingUnavailable, UnreadableAudio, Whisper
@@ -139,6 +147,17 @@ def create_app(
     @app.get("/api/v1/room", dependencies=[Depends(require_token)])
     async def room_status() -> RoomStatus:
         return room.status() if room else RoomStatus()
+
+    @app.get("/api/v1/voiceprint", dependencies=[Depends(require_token)])
+    async def voiceprint() -> VoicePrint:
+        return room.voiceprint() if room else VoicePrint()
+
+    @app.post("/api/v1/voiceprint", dependencies=[Depends(require_token)])
+    async def set_voiceprint(command: VoicePrintCommand) -> VoicePrint:
+        """Learn Zach's voice from what's said in the room next, stop doing that, or forget it."""
+        if room is None or not room.set_voiceprint(command.do):
+            raise HTTPException(409, "The room isn't listening. Switch that on first.")
+        return room.voiceprint()
 
     @app.post("/api/v1/room/wake", status_code=202, dependencies=[Depends(require_token)])
     async def wake() -> None:

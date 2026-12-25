@@ -24,3 +24,4 @@ next number, and never rewrite an accepted ADR; supersede it with a new one.
 | [0016](0016-desktop-bridge-inside-the-app.md) | The desktop bridge lives inside the app, not in an MCP sidecar |
 | [0017](0017-acting-without-asking.md) | Harmless, reversible things happen without asking, unless outside text was read |
 | [0018](0018-full-use-of-the-pc.md) | She uses the PC freely, and asks about what can't be taken back |
+| [0019](0019-knowing-his-voice.md) | She knows Zach's voice from numbers kept on the PC |

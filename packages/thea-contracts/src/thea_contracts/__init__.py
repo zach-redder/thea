@@ -16,6 +16,8 @@ from thea_contracts.commands import (
     SynthesizeCommand,
     Transcript,
     TranscriptLine,
+    VoicePrint,
+    VoicePrintCommand,
     phrase_key,
 )
 from thea_contracts.desktop import (
@@ -60,6 +62,8 @@ __all__ = [
     "Trigger",
     "TriggerSource",
     "VisionEvent",
+    "VoicePrint",
+    "VoicePrintCommand",
     "VoiceUtterance",
     "phrase_key",
 ]

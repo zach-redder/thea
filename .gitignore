@@ -41,6 +41,9 @@ pnpm-debug.log*
 apps/desktop/target/
 apps/desktop/src-tauri/gen/
 
+# Zach's voice, as numbers (ADR 0019)
+services/voice/data/
+
 # Local model weights (downloaded, large)
 services/voice/models/*
 !services/voice/models/.gitkeep

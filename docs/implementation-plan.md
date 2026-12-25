@@ -508,8 +508,9 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
 [ambient-and-home.md](ambient-and-home.md), [agent-runtime.md](agent-runtime.md#proactivity).
 
 ### Tasks
-- [ ] Speaker enrollment and `input/diarization.py`; guest handling and
-  `privacy_mode`.
+- [x] Speaker enrollment (`input/voiceprint.py`, a card in Settings) and a polite no for guests
+  ([ADR 0019](decisions/0019-knowing-his-voice.md)). Waits on Zach reading the text once.
+- [ ] Go private by herself when guests are around (`privacy_mode`).
 - [x] Modes, phrases, transcripts, memory and records by voice, a status light and
   timings on the Health page ([modes-and-commands.md](modes-and-commands.md)).
 - [x] Whatever switches `privacy_mode` also records when it was on, in Postgres in

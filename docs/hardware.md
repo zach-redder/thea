@@ -53,7 +53,9 @@ that stays on.
 - [ ] Check she doesn't hear herself through the speaker. Headphones hid this in
   testing so far.
 
-Until speaker ID exists (Phase 8), **anyone in the room can talk to her**.
+- [ ] `just voice-model`, then Settings → **Knows your voice** and read the text aloud from where
+  you normally talk. Until then **anyone in the room can talk to her**.
+
 Approvals are never by voice, so nothing that asks first can be approved that way.
 
 ## 3. More rooms

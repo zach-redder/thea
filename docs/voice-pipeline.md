@@ -6,7 +6,7 @@ decides what to say; voice decides nothing.
 
 > **Status:** talking in the web app works on phone and desktop, and a computer
 > with a microphone can be a room: "Hey THEA" and she answers from its speakers.
-> Speaker ID, ambient relevance and several synchronized rooms are not built.
+> She can learn Zach's voice. Ambient relevance and several synchronized rooms are not built.
 
 ## A room: "Hey THEA"
 
@@ -28,6 +28,7 @@ flowchart LR
 | Sentence | `buffer.py` | In memory only, with 0.4 s from before the first word. Ends after 0.6 s of quiet |
 | Her name | `input/wake_word.py` | [ADR 0015](decisions/0015-hey-thea-from-transcripts.md) |
 | Who it's for | `pipeline.py` | Name, follow-up window (8 s), passing words, "stop", "stop listening", [phrases, asleep and transcripts](modes-and-commands.md) |
+| Whose voice | `input/voiceprint.py` | [Below](#whose-voice-it-is) |
 | To the agent | `publisher.py` | Words, never audio |
 | Her voice | `output/speakers.py` | Gapless; stops at once when interrupted; soft chimes |
 
@@ -36,8 +37,23 @@ microphone, then `just voice`. It uses the system's default devices unless
 `VOICE_MICROPHONE` / `VOICE_SPEAKER` name others. Switch listening on under
 Settings.
 
-**Still to build (Phase 8):** `input/diarization.py` (whose voice is it) and
-`input/relevance_filter.py` (speech meant for her without her name).
+**Still to build (Phase 8):** `input/relevance_filter.py` (speech meant for her without her name).
+
+### Whose voice it is
+
+`just voice-model` downloads the model once. Then Zach reads a short text aloud under
+Settings → **Knows your voice** (20 seconds of speech; a chime says it's done). Why and how well it
+works: [ADR 0019](decisions/0019-knowing-his-voice.md).
+
+| She hears | What happens |
+|---|---|
+| Zach, or can't tell | As before. Under 1.2 s of sound, noise and talking over her are always "can't tell" |
+| Someone else, with her name | "I don't know your voice, so I'll sit this one out.", at most once a minute. No turn, no tools, nothing kept |
+| Someone else, without her name | Nothing, even right after she spoke. Only "stop" still stops her |
+| Anyone, during a transcript | Written down |
+
+While she learns, what's read out goes nowhere else. Two voices in one reading are noticed and refused, and the
+voice she knew before is kept.
 
 ## Output: the agent says something
 

@@ -53,6 +53,8 @@ See [security.md](security.md).
 | POST | `/api/v1/chat` | `{message, session_id?, channel?, room?, speak?}` | Send a message and get the full reply: `{session_id, reply, created_at, degraded}` |
 | POST | `/api/v1/chat/stream` | same | Same, but the reply streams back as Server-Sent Events |
 | POST | `/api/v1/voice/transcribe` | the recording itself (WebM or MP4, up to 10 MB) | `{text}`; empty when nobody spoke |
+| GET | `/api/v1/voice/print` | | `{available, known, learning, seconds, needed, problem}`: whether the room knows Zach's voice |
+| POST | `/api/v1/voice/print` | `{do: "learn" \| "cancel" \| "forget"}` | The same, afterwards. 409 when the room isn't listening |
 | WS | `/api/v1/ws` | first message `{"type":"auth","token":"..."}` | Live channel: streamed replies now; push-to-talk audio, approvals, proactive pushes later |
 
 - `session_id` is an integer. Leave it out to continue the current
@@ -171,6 +173,7 @@ Design: [stats-and-dashboard.md](stats-and-dashboard.md), [integrations.md](inte
 | POST | `/api/v1/triggers` (agent) | voice, vision | `VoiceUtterance`, `VisionEvent` or `PhoneContext` |
 | POST | `/api/v1/synthesize` (voice, :8010) | agent | `SynthesizeCommand` → streamed PCM |
 | POST | `/api/v1/transcribe` (voice, :8010) | agent | a recording → `Transcript` |
+| GET, POST | `/api/v1/voiceprint` (voice, :8010) | agent | `VoicePrintCommand` → `VoicePrint` |
 | POST | `/api/v1/speak` (voice, :8010) | agent | `SpeakCommand` (501 until there are room speakers) |
 | POST | `/api/v1/commands` (home, :8030) | agent | `DeviceCommand` |
 

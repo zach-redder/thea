@@ -353,6 +353,16 @@ export type RoomListening = {
   problem: string | null
 }
 
+/** Whether the room knows Zach's voice, or how much of it she has heard so far (seconds of `needed`). */
+export type VoicePrint = {
+  available: boolean
+  known: boolean
+  learning: boolean
+  seconds: number
+  needed: number
+  problem: string | null
+}
+
 export type Mode = 'active' | 'private' | 'asleep' | 'off'
 export type ModeState = { mode: Mode; since: string | null; recording: boolean }
 
@@ -473,6 +483,9 @@ export const theaApi = {
   listening: () => request<RoomListening>('GET', '/api/v1/voice/status'),
   setListening: (on: boolean) =>
     request<{ on: boolean }>('POST', '/api/v1/voice/listening', { on }),
+  voicePrint: () => request<VoicePrint>('GET', '/api/v1/voice/print'),
+  setVoicePrint: (what: 'learn' | 'cancel' | 'forget') =>
+    request<VoicePrint>('POST', '/api/v1/voice/print', { do: what }),
 
   listSessions: (offset = 0, limit = 50) =>
     request<SessionList>('POST', '/api/v1/sessions/list', { offset, limit }),

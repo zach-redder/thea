@@ -60,6 +60,8 @@ can act on all of them. Treat her like a password manager with arms.
 
 ## Privacy in the room
 
+- Zach's voice is kept as a list of numbers in one file on the computer with the microphone, and nowhere else. It
+  tells people apart but isn't proof of who's speaking ([ADR 0019](decisions/0019-knowing-his-voice.md)).
 - Raw audio and video stay in RAM inside the voice and vision services. Only
   transcripts and labels go to the agent. No sound or picture is written to disk.
 - **One exception for words:** a transcript you start yourself is saved as text on

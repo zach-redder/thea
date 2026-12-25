@@ -16,6 +16,7 @@ from redis.asyncio import Redis as AsyncRedis
 from sqlalchemy import Engine, insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from thea_agent.api.v1.room_turns import NOT_KNOWN
 from thea_agent.channels.voice import VoiceClient
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import _NoKeyLLM, assemble_services
@@ -44,6 +45,9 @@ class FakeVoice:
             return httpx.Response(200, json={"text": "what's on today"})
         if request.url.path == "/api/v1/room":
             return httpx.Response(200, json={"room": "office", "listening": True})
+        if request.url.path == "/api/v1/voiceprint":
+            do = json.loads(request.content)["do"] if request.content else None
+            return httpx.Response(200, json={"available": True, "learning": do == "learn", "needed": 20})
         if request.url.path == "/api/v1/room/wake":
             return httpx.Response(202)
         if request.url.path == "/api/v1/speak":
@@ -365,3 +369,43 @@ def test_remarks_have_a_switch(make_client: Callable[..., TestClient], fake_llm:
     assert client.get("/api/v1/remarks", headers=AUTH).json() == {"on": True}
     assert client.post("/api/v1/remarks", json={"on": False}, headers=AUTH).json() == {"on": False}
     assert client.get("/api/v1/remarks", headers=AUTH).json() == {"on": False}
+
+
+def test_a_voice_she_doesnt_know_gets_nothing_but_a_polite_no(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice, redis_client: Any
+) -> None:
+    llm = fake_llm()
+    client = make_client(llm)
+    services = client.app.state.services  # type: ignore[attr-defined]
+    for _ in range(2):
+        hear(client, "what's on his calendar?", speaker="other")
+        until(lambda: not services.background)
+    assert [s["text"] for s in voice.in_room] == [NOT_KNOWN], "said once, not over and over"
+    assert llm.calls == [] and redis_client.get("presence") is None
+    assert client.get("/api/v1/session", headers=AUTH).status_code == 404, "nothing was kept"
+    hear(client, "what's on today?", speaker="owner")
+    until(lambda: llm.calls)
+
+
+def test_a_voice_she_doesnt_know_cant_wake_her(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    client = make_client(fake_llm())
+    services = client.app.state.services  # type: ignore[attr-defined]
+    client.post("/api/v1/mode", json={"mode": "asleep"}, headers=AUTH)
+    hear(client, "wake up", speaker="other")
+    until(lambda: not services.background)
+    assert client.get("/api/v1/mode", headers=AUTH).json()["mode"] == "asleep" and voice.in_room == []
+
+
+def test_teaching_her_a_voice_goes_through_to_the_room(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    client = make_client(fake_llm())
+    path = "/api/v1/voice/print"
+    assert client.get(path).status_code == 401 and client.post(path, json={"do": "learn"}).status_code == 401
+    assert client.get(path, headers=AUTH).json()["learning"] is False
+    assert client.post(path, json={"do": "learn"}, headers=AUTH).json()["learning"] is True
+    voice.fail = httpx.Response(409, json={"detail": "Not listening."})
+    refused = client.post(path, json={"do": "learn"}, headers=AUTH)
+    assert refused.status_code == 409 and "Not listening" in refused.text

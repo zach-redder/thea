@@ -1,6 +1,7 @@
 # 0005: Local-first voice stack in its own service
 
-**Status:** accepted (2026-11-05). The wake word is now [0015](0015-hey-thea-from-transcripts.md).
+**Status:** accepted (2026-11-05). The wake word is now [0015](0015-hey-thea-from-transcripts.md),
+and telling voices apart [0019](0019-knowing-his-voice.md).
 
 ## Context
 

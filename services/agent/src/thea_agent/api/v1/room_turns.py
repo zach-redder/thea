@@ -1,7 +1,8 @@
 """Answers someone who spoke in a room: the turn runs here, her voice comes out of that room's speaker.
 
-The voice service only passes on words meant for her (docs/voice-pipeline.md). Whose voice it was isn't
-checked yet (Phase 8), so nothing risky is ever approved by voice: approvals stay on the phone and the app.
+The voice service only passes on words meant for her (docs/voice-pipeline.md). Someone whose voice she surely
+doesn't know gets a polite no: no answer, no tools, nothing kept (ADR 0019). A voice can be imitated or played
+back, so nothing risky is ever approved by voice: approvals stay on the phone and the app.
 """
 
 from __future__ import annotations
@@ -9,8 +10,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Coroutine
 from datetime import datetime
+from typing import Any
 
 from thea_agent.api.v1.schemas import (
     MAX_MESSAGE_CHARS,
@@ -27,7 +29,7 @@ from thea_agent.api.v1.spoken import speak_along
 from thea_agent.api.v1.timed import timed
 from thea_agent.api.v1.turns import stream_turn
 from thea_agent.channels.base import ChannelKind
-from thea_agent.channels.voice import RoomVoice
+from thea_agent.channels.voice import RoomVoice, VoiceUnavailable
 from thea_agent.core.services import Answering, AppServices
 from thea_agent.runtime.modes import wanted
 from thea_agent.stats.habits import utc_now
@@ -39,6 +41,8 @@ logger = logging.getLogger(__name__)
 
 # How sure the voice service must be that words without her name were for her (docs/ambient-and-home.md).
 ANSWER_FROM = 0.85
+NOT_KNOWN = "I don't know your voice, so I'll sit this one out."
+NOT_KNOWN_AGAIN_S = 60  # said once; a television may keep talking
 NEEDS_APPROVAL = "I need your okay for that. It's on your phone. "
 
 
@@ -82,9 +86,30 @@ async def answer(
                 logger.warning("couldn't answer out loud: %s", event.detail)
 
 
+async def turn_away(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None]) -> None:
+    if await asyncio.to_thread(_asleep, services):
+        return
+    if not await services.redis.set("voice:turned_away", "1", ex=NOT_KNOWN_AGAIN_S, nx=True):
+        return
+    voice = await asyncio.to_thread(voice_id)
+    if voice is None:
+        return
+    async with services.room_turn:
+        try:
+            async for _ in RoomVoice(services.voice, heard.room or "room", uuid.uuid4().hex).synthesize(
+                NOT_KNOWN, voice, None
+            ):
+                pass
+        except VoiceUnavailable as err:
+            logger.warning("couldn't say no out loud: %s", err)
+
+
 def start(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None]) -> None:
     """Answers in the background: the voice service only needs to know the words arrived."""
     if heard.addressed < ANSWER_FROM or not heard.transcript.strip():
+        return
+    if heard.speaker == "other":
+        _in_background(services, turn_away(services, heard, voice_id))
         return
     since = utc_now()
     before = services.answering
@@ -94,13 +119,18 @@ def start(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], s
         # They weren't done. What was asked is saved, so the next turn answers both parts as one.
         before.task.cancel()
 
+    task = _in_background(services, answer(services, heard, voice_id, since=since, unsure=unsure))
+    services.answering = Answering(task, unsure)
+
+
+def _in_background(services: AppServices, work: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
     async def run() -> None:
         try:
-            await answer(services, heard, voice_id, since=since, unsure=unsure)
+            await work
         except Exception as err:  # nobody is waiting on this task; never log the words
             logger.error("a spoken turn failed (%s)", type(err).__name__)
 
     task = asyncio.create_task(run())
-    services.answering = Answering(task, unsure)
     services.background.add(task)
     task.add_done_callback(services.background.discard)
+    return task

@@ -25,9 +25,9 @@ The hard part is the middle one. Everything else is a gate.
 
 A cascade, cheapest signals first. Each stage can decide, defer or discard.
 
-1. **Is it speech, and is it Zach?** VAD, then speaker ID (pyannote /
-   embedding match against his enrolled voice). Other voices default to
-   *guest*: don't act on them, enable `privacy_mode`.
+1. **Is it speech, and is it Zach?** VAD, then speaker ID against the
+   voice he taught her ([ADR 0019](decisions/0019-knowing-his-voice.md), built). Other
+   voices are *guests*: she doesn't act on them. Going private by herself isn't built.
 2. **Is there a wake word?** If yes → explicit.
 3. **Conversation window.** For 8 s after she speaks in a room, a
    follow-up needs no wake word. Passing words ("okay", "hello") don't count.

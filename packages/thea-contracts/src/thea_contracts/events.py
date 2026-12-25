@@ -24,7 +24,8 @@ class VoiceUtterance(Message):
     source: Literal[TriggerSource.WAKE_WORD, TriggerSource.AMBIENT, TriggerSource.PHRASE]
     transcript: str
     room: str | None = None
-    speaker: str | None = None  # None = unrecognized voice; the agent may switch to privacy mode
+    # Zach's voice, or surely someone else's. None: no voice was learned, or it can't tell.
+    speaker: Literal["owner", "other"] | None = None
     confidence: float = Field(ge=0.0, le=1.0)
     # How sure the relevance filter is that this was meant for THEA (1.0 for an explicit wake word).
     addressed: float = Field(default=1.0, ge=0.0, le=1.0)

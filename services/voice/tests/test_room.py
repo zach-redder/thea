@@ -4,6 +4,7 @@ import asyncio
 import json
 import time
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -13,8 +14,9 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from thea_contracts import RoomActivity, RoomSettings, TriggerSource, VoiceUtterance
+from thea_contracts import RoomActivity, RoomSettings, TriggerSource, VoicePrint, VoiceUtterance
 from thea_voice.config import Settings, get_settings
+from thea_voice.input.voiceprint import Voices
 from thea_voice.main import create_app
 from thea_voice.output.speakers import Interrupted, RoomSpeaker
 from thea_voice.output.tts import ElevenLabs
@@ -255,3 +257,51 @@ def test_all_she_has_yet_to_say_counts_as_her_words_and_then_fades(monkeypatch: 
     speaker.interrupt()
     now[0] += 60
     assert speaker.her_words == ""
+
+
+class FakeRoom:
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+        self.open = True
+
+    async def run(self) -> None: ...
+
+    def voiceprint(self) -> VoicePrint:
+        return VoicePrint(available=True, known=False, learning=bool(self.asked), needed=20)
+
+    def set_voiceprint(self, do: str) -> bool:
+        self.asked.append(do)
+        return self.open
+
+
+def test_learning_a_voice_is_asked_for_over_the_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    room = FakeRoom()
+    api = client(RoomSpeaker(), lambda r: httpx.Response(200))
+    assert api.get("/api/v1/voiceprint").status_code == 401
+    assert api.post("/api/v1/voiceprint", json={"do": "learn"}).status_code == 401
+    nobody = api.get("/api/v1/voiceprint", headers=AUTH).json()
+    assert nobody["available"] is False
+    assert api.post("/api/v1/voiceprint", json={"do": "learn"}, headers=AUTH).status_code == 409
+    monkeypatch.setattr("thea_voice.main.make_room", lambda *a, **k: room)
+    settings = Settings(thea_api_token=SecretStr("t"), voice_room="office", elevenlabs_api_key=None)
+    monkeypatch.setattr("thea_voice.main.get_settings", lambda: settings)
+    app = create_app()
+    app.dependency_overrides[get_settings] = lambda: settings
+    api = TestClient(app)
+    assert api.post("/api/v1/voiceprint", json={"do": "learn"}, headers=AUTH).json()["learning"] is True
+    room.open = False
+    assert api.post("/api/v1/voiceprint", json={"do": "learn"}, headers=AUTH).status_code == 409
+    assert api.post("/api/v1/voiceprint", json={"do": "sing"}, headers=AUTH).status_code == 422
+    assert room.asked == ["learn", "learn"]
+
+
+def test_a_voice_is_only_learned_while_the_room_listens(tmp_path: Path) -> None:
+    link = AgentLink("http://agent", "t", httpx.AsyncClient())
+    voices = Voices(tmp_path / "v.json", embed=lambda audio: np.array([1.0], dtype=np.float32))
+    room = Room("office", agent=link, speaker=RoomSpeaker(), transcribe=lambda audio: "", voices=voices)
+    assert not room.set_voiceprint("learn") and not room.voiceprint().learning
+    room._stream = object()
+    assert room.set_voiceprint("learn") and room.voiceprint().learning
+    assert room.set_voiceprint("cancel") and not room.voiceprint().learning
+    room._stream = None
+    assert room.set_voiceprint("forget")

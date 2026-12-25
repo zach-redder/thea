@@ -99,6 +99,5 @@ The Health page shows the last 50.
 | ntfy | Web Push reaches the phone without another service |
 | MQTT | Home Assistant already speaks it to the devices |
 | Snapcast, room mics, cameras, a physical status light | Need hardware ([hardware.md](hardware.md)) |
-| Speaker recognition | Next: Phase 8. It needs a recorded sample of Zach's voice |
 | Docker images built on every push | CI builds them for `main` and pull requests. Deploying them waits for the home server |
 | Self-tuning language | Phase 8, with preferences. It needs weeks of real conversations to learn from |
