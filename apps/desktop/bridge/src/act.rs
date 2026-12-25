@@ -6,14 +6,14 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use base64::prelude::{Engine, BASE64_STANDARD};
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 
-use crate::policy::{edits, in_the_field, letter, writes, Plan, Step, MOST_FIELDS};
+use crate::policy::{edits, in_the_field, letter, too_many, touches, writes, Plan, Step};
 use crate::protocol::Caution;
 use crate::windows;
 
@@ -43,24 +43,22 @@ static HANDS: Mutex<()> = Mutex::new(());
 
 /// What she typed in each window and hasn't sent with Enter, so words can't be split over requests to pass.
 #[derive(Default)]
-struct Before(HashMap<isize, (Instant, Vec<Step>)>);
+struct Before(HashMap<isize, Vec<Step>>);
 
 static BEFORE: LazyLock<Mutex<Before>> = LazyLock::new(Mutex::default);
-const KEPT_FOR: Duration = Duration::from_secs(15 * 60); // since the last step there
 
 impl Before {
     /// One step, with the window that was in front when it began and the one after it.
-    fn did(&mut self, step: &Step, from: isize, to: isize, now: Instant) {
+    fn did(&mut self, step: &Step, from: isize, to: isize) {
         if matches!(step, Step::Move { .. } | Step::Scroll { .. }) {
             return;
         }
-        let mut typed = self.steps(from, now);
+        let typed = self.0.entry(from).or_default();
         let text = match step {
             Step::Type { text } => Some(text.as_str()),
             Step::Press { keys } => letter(keys),
             _ => None,
         };
-        let full = typed.iter().filter(|s| writes(s)).count() > MOST_FIELDS; // it asks from here on anyway
         match (typed.last_mut(), text) {
             _ if matches!(step, Step::Press { keys } if keys == "enter") => {
                 // Only this field was sent; another one may still hold half a word.
@@ -80,24 +78,33 @@ impl Before {
                     typed.push(step.clone()); // it deletes something she didn't type
                 }
             }
-            _ if full => {}
             _ => typed.push(step.clone()),
         }
-        self.0.insert(from, (now, typed));
-        if from != to && !in_the_field(step) {
-            self.did(step, to, to, now);
+        if from == to {
+            return;
+        }
+        if matches!(step, Step::Press { keys } if keys == "enter") {
+            self.did(&Step::Press { keys: "tab".into() }, to, to); // nothing was sent there: another field, at most
+        } else {
+            self.did(step, to, to); // words too: some of them may have landed there
         }
     }
 
-    fn steps(&self, window: isize, now: Instant) -> Vec<Step> {
-        let recent = self.0.get(&window).filter(|(at, _)| now.duration_since(*at) < KEPT_FOR);
-        recent.map(|(_, typed)| typed.clone()).unwrap_or_default()
+    fn steps(&self, window: isize) -> Vec<Step> {
+        self.0.get(&window).cloned().unwrap_or_default()
+    }
+
+    /// Zach said yes there, so what was too much to judge doesn't have to be asked about forever.
+    fn agreed(&mut self, window: isize) {
+        if self.0.get(&window).is_some_and(|typed| too_many(typed)) {
+            self.0.remove(&window);
+        }
     }
 }
 
 /// What she typed earlier in the window that's in front now, and hasn't sent.
 pub fn unsent() -> Vec<Step> {
-    BEFORE.lock().unwrap_or_else(|e| e.into_inner()).steps(windows::front_id(), Instant::now())
+    BEFORE.lock().unwrap_or_else(|e| e.into_inner()).steps(windows::front_id())
 }
 
 impl View {
@@ -205,9 +212,12 @@ pub fn input(steps: &[Step], stop: &AtomicBool, asked: bool, caution: Caution) -
     let view = VIEW.lock().unwrap_or_else(|e| e.into_inner()).ok_or("Take a screenshot first.")?;
     let failed = "The mouse or keyboard didn't respond";
     let mut hands = Enigo::new(&Settings::default()).map_err(said(failed))?;
+    if asked {
+        BEFORE.lock().unwrap_or_else(|e| e.into_inner()).agreed(windows::front_id());
+    }
     let mut judged = None; // the window its words were judged for: a click can bring up another
     each_step(steps, view, stop, |at, step| {
-        if !asked && writes(step) && judged != Some(windows::front_id()) {
+        if !asked && touches(step) && judged != Some(windows::front_id()) {
             if Plan::Input(steps[at..].to_vec()).asks_after(&unsent(), caution) {
                 return Err(ADDS_UP.into());
             }
@@ -222,7 +232,7 @@ pub fn input(steps: &[Step], stop: &AtomicBool, asked: bool, caution: Caution) -
         }
         let from = windows::front_id();
         let result = perform(&mut hands, step, view);
-        BEFORE.lock().unwrap_or_else(|e| e.into_inner()).did(step, from, windows::front_id(), Instant::now());
+        BEFORE.lock().unwrap_or_else(|e| e.into_inner()).did(step, from, windows::front_id());
         result.map_err(|err| format!("{failed} ({err})."))
     })
 }
@@ -587,49 +597,65 @@ mod tests {
     #[test]
     fn what_was_typed_is_kept_where_it_was_typed() {
         let click = Step::Click { x: 1, y: 1 };
-        let (mut before, now) = (Before::default(), Instant::now());
+        let mut before = Before::default();
         for step in [typed("a"), press("b"), typed("cx"), press("backspace")] {
-            before.did(&step, 1, 1, now);
+            before.did(&step, 1, 1);
         }
-        assert_eq!(before.steps(1, now), [typed("abc")]);
-        before.did(&click, 1, 2, now);
-        before.did(&typed("c"), 2, 2, now);
-        assert_eq!(before.steps(1, now), [typed("abc"), click.clone()]);
-        assert_eq!(before.steps(2, now), [click.clone(), typed("c")]);
-        before.did(&press("enter"), 2, 2, now);
-        assert_eq!(before.steps(2, now), std::slice::from_ref(&click), "sent, so it's gone");
-        assert_eq!(before.steps(1, now), [typed("abc"), click], "nothing was sent here");
-        assert!(before.steps(1, now + KEPT_FOR * 2).is_empty(), "long ago");
-        before.did(&press("backspace"), 2, 2, now);
-        before.did(&press("tab"), 2, 2, now);
-        assert_eq!(before.steps(2, now), [Step::Click { x: 1, y: 1 }, press("backspace")]);
+        assert_eq!(before.steps(1), [typed("abc")]);
+        before.did(&click, 1, 2);
+        before.did(&typed("c"), 2, 2);
+        assert_eq!(before.steps(1), [typed("abc"), click.clone()]);
+        assert_eq!(before.steps(2), [click.clone(), typed("c")]);
+        before.did(&press("enter"), 2, 2);
+        assert_eq!(before.steps(2), std::slice::from_ref(&click), "sent, so it's gone");
+        assert_eq!(before.steps(1), [typed("abc"), click], "nothing was sent here");
+        before.did(&press("backspace"), 2, 2);
+        before.did(&press("tab"), 2, 2);
+        assert_eq!(before.steps(2), [Step::Click { x: 1, y: 1 }, press("backspace")]);
+    }
+
+    #[test]
+    fn enter_that_brings_up_another_window_sends_nothing_there() {
+        let mut before = Before::default();
+        before.did(&typed("power"), 2, 2);
+        before.did(&typed("a"), 1, 1);
+        before.did(&press("enter"), 1, 2);
+        assert!(before.steps(1).is_empty());
+        assert_eq!(before.steps(2), [typed("power"), press("tab")]);
+        before.did(&typed("b"), 1, 2);
+        assert_eq!(before.steps(2)[2], typed("b"), "it may have come up halfway");
     }
 
     #[test]
     fn enter_in_one_field_leaves_what_is_in_another() {
-        let (mut before, now) = (Before::default(), Instant::now());
+        let mut before = Before::default();
         for step in [typed("half"), press("tab"), typed("hi"), press("enter")] {
-            before.did(&step, 1, 1, now);
+            before.did(&step, 1, 1);
         }
-        assert_eq!(before.steps(1, now), [typed("half"), press("tab")]);
+        assert_eq!(before.steps(1), [typed("half"), press("tab")]);
     }
 
     #[test]
     fn nothing_pushes_unsent_words_out() {
-        let (mut before, now) = (Before::default(), Instant::now());
-        before.did(&typed("half"), 1, 1, now);
-        before.did(&press("left"), 1, 1, now);
+        let mut before = Before::default();
+        before.did(&typed("half"), 1, 1);
+        before.did(&press("left"), 1, 1);
         for _ in 0..500 {
-            before.did(&press("tab"), 1, 1, now);
+            before.did(&press("tab"), 1, 1);
         }
-        assert_eq!(before.steps(1, now), [typed("half"), press("left")], "moving the caret is what matters");
+        assert_eq!(before.steps(1), [typed("half"), press("left")], "moving the caret is what matters");
         for _ in 0..500 {
-            before.did(&typed("x"), 1, 1, now);
-            before.did(&press("tab"), 1, 1, now);
+            before.did(&typed("x"), 1, 1);
+            before.did(&press("tab"), 1, 1);
         }
-        let steps = before.steps(1, now);
-        assert!(steps[0] == typed("half") && steps.len() < 50);
+        let steps = before.steps(1);
+        assert_eq!((steps.len(), &steps[0]), (1002, &typed("half")));
         assert!(Plan::Input(vec![typed("hello")]).asks_after(&steps, Caution::Screen));
+        before.agreed(1);
+        assert!(before.steps(1).is_empty(), "until Zach says yes");
+        before.did(&typed("half"), 1, 1);
+        before.agreed(1);
+        assert_eq!(before.steps(1), [typed("half")], "what can be judged is still judged");
     }
 
     #[test]

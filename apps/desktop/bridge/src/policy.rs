@@ -118,14 +118,14 @@ impl Plan {
         let wary = caution != Caution::None;
         let Plan::Input(steps) = self else { return self.asks(caution) };
         let last = before.iter().rposition(writes);
-        let (true, Some(last)) = (steps.iter().any(writes), last) else { return self.asks(caution) };
+        let (true, Some(last)) = (steps.iter().any(touches), last) else { return self.asks(caution) };
         if self.asks(caution) {
             return true;
         }
         let all: Vec<Step> = before.iter().chain(steps).cloned().collect();
         let ([_, old], [joined, new], [_, whole]) = (words(before), words(steps), words(&all));
         let mut old: Vec<&str> = old.lines().filter(|l| !l.is_empty()).collect();
-        if wary && old.len() > MOST_FIELDS {
+        if wary && too_many(before) {
             return true;
         }
         let field = before[..last].iter().rposition(|s| !in_the_field(s)).map_or(0, |at| at + 1);
@@ -138,10 +138,12 @@ impl Plan {
         }
         old.drain(..old.len().saturating_sub(MOST_FIELDS));
         let new: Vec<&str> = new.lines().chain([joined.as_str()]).filter(|l| !l.is_empty()).collect();
-        (1_u32..1 << old.len()).any(|picked| {
+        let appended = (1_u32..1 << old.len()).any(|picked| {
             let some: String = old.iter().enumerate().filter(|(i, _)| picked >> i & 1 == 1).map(|(_, o)| *o).collect();
-            new.iter().any(|n| bad(&format!("{some}{n}")))
-        })
+            new.iter().any(|n| bad(&format!("{some}{n}")) || (wary && bad(&format!("{n}{some}"))))
+        });
+        // A click can put the caret in the middle of a word.
+        appended || (wary && old.iter().any(|o| new.iter().any(|n| put_inside(o, n).any(|w| bad(&w)))))
     }
 
     /// Whether it uses the keyboard, so that where the keys land matters.
@@ -297,6 +299,26 @@ pub(crate) fn writes(step: &Step) -> bool {
     }
 }
 
+/// Whether it can change what's in a field.
+pub(crate) fn touches(step: &Step) -> bool {
+    in_the_field(step) || changes(step)
+}
+
+/// Whether there's more unsent text than can be judged (`MOST_FIELDS`).
+pub(crate) fn too_many(before: &[Step]) -> bool {
+    before.iter().filter(|s| writes(s)).count() > MOST_FIELDS
+}
+
+/// `new` at every place in `old`, with the text around it.
+fn put_inside<'a>(old: &'a str, new: &'a str) -> impl Iterator<Item = String> + 'a {
+    const AROUND: usize = 200;
+    old.char_indices().map(move |(at, _)| {
+        let start = old[..at].char_indices().rev().take(AROUND).last().map_or(at, |(i, _)| i);
+        let end = old[at..].char_indices().nth(AROUND).map_or(old.len(), |(i, _)| at + i);
+        format!("{}{new}{}", &old[start..at], &old[at..end])
+    })
+}
+
 pub(crate) fn in_the_field(step: &Step) -> bool {
     writes(step) || matches!(step, Step::Press { keys } if keys == "backspace")
 }
@@ -304,21 +326,28 @@ pub(crate) fn in_the_field(step: &Step) -> bool {
 /// Whether it moves the caret or changes text in a way that can't be followed.
 pub(crate) fn edits(step: &Step) -> bool {
     let Step::Press { keys } = step else { return false };
+    let moves = ["left", "right", "up", "down", "home", "end", "pageup", "pagedown"];
+    changes(step) || keys.split('+').any(|k| moves.contains(&k))
+}
+
+/// Whether it adds or removes text nobody can name: deleting ahead, pasting, undoing.
+fn changes(step: &Step) -> bool {
+    let Step::Press { keys } = step else { return false };
     let held: Vec<&str> = keys.split('+').collect();
-    let moves = ["left", "right", "up", "down", "home", "end", "pageup", "pagedown", "delete"];
-    held.iter().any(|k| moves.contains(k))
+    held.iter().any(|k| ["delete", "insert"].contains(k))
         || (held.len() > 1 && held.contains(&"backspace"))
         || (held.contains(&"ctrl") && ["z", "y", "v", "x"].iter().any(|k| held.contains(k)))
 }
 
-/// Whether such keys come between words: what it ends up as can't be told then. A click can do the same, but
-/// filling in a form is clicking and typing; where it lands is checked instead.
+/// Whether text is changed after words, or the caret moved between them, so that what it ends up as can't be
+/// told. A click can do the same, but filling in a form is clicking and typing; `asks_after` tries the places
+/// it could land in.
 fn edits_in_between(steps: &[Step]) -> bool {
     let (Some(first), Some(last)) = (steps.iter().position(writes), steps.iter().rposition(writes)) else {
         return false;
     };
     let mut here = 0_usize; // letters typed in this field
-    steps[first..last].iter().any(|step| {
+    steps.iter().enumerate().skip(first).any(|(at, step)| {
         let blind = here == 0 && matches!(step, Step::Press { keys } if keys == "backspace");
         here = match step {
             Step::Type { text } => here + text.chars().count(),
@@ -326,7 +355,7 @@ fn edits_in_between(steps: &[Step]) -> bool {
             s if in_the_field(s) => here.saturating_sub(1),
             _ => 0,
         };
-        blind || edits(step)
+        blind || changes(step) || (at < last && edits(step))
     })
 }
 
@@ -954,11 +983,21 @@ mod tests {
             (vec!["evil.exa", "+tab", "hi"], vec!["+shift+tab", "mple", "+tab", "/x"]),
             (vec!["powerx", "+tab", "hi"], vec!["+shift+tab", "+backspace", "shell"]), // deletes who knows what
             (vec!["me@evil.example", "+tab", "Ann"], vec!["+shift+tab", "/x"]),        // agreed to, but not with this
+            (vec!["shell", "+tab", "hi"], vec!["+shift+tab", "power"]),                // in front of it
+            (vec!["pshell"], vec!["+tab", "ower"]),                                    // or in the middle
+            (vec!["powerxshell"], vec!["+delete"]),                                    // only takes something away
+            (vec!["power"], vec!["+ctrl+v"]),
+            (vec!["power"], vec!["+shift+insert"]),
+            (vec!["powershellx", "+tab"], vec!["+backspace"]),
         ] {
             assert!(ask(&before, &now, Caution::Screen), "{before:?} {now:?}");
         }
         let form = ["Ann", "+tab", "Lee", "+tab", "Boston", "+tab"];
         assert!(!ask(&form, &["teacher"], Caution::Screen), "an ordinary form");
+        assert!(!ask(&["hello"], &["+down", "+enter"], Caution::Screen), "picking a suggestion");
+        assert!(!ask(&["hellp"], &["+backspace", "o"], Caution::Screen), "a typo");
+        let emptied: Vec<&str> = std::iter::repeat_n(["h", "+backspace", "+tab"], MOST_FIELDS + 1).flatten().collect();
+        assert!(ask(&emptied, &["hello"], Caution::Screen), "counted the way they're kept");
         let many: Vec<&str> = std::iter::repeat_n(["hi", "+tab"], MOST_FIELDS + 1).flatten().collect();
         assert!(ask(&many, &["hello"], Caution::Screen), "too many to tell");
         assert!(!ask(&many, &["hello"], Caution::None));
