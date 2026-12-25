@@ -112,18 +112,24 @@ impl Plan {
         }
     }
 
-    /// The same, knowing what was typed just before (`act::typed_before`): words split over several requests
-    /// are judged as what they add up to.
+    /// The same, knowing what she typed in a window earlier (`act::typed_before`): words split over several
+    /// requests are judged as what they add up to. What was already there was judged then.
     pub fn asks_after(&self, before: &[Step], caution: Caution) -> bool {
+        let wary = caution != Caution::None;
         let Plan::Input(steps) = self else { return self.asks(caution) };
-        let writes = |s: &Step| matches!(s, Step::Type { .. } | Step::Press { .. });
-        if before.is_empty() || !steps.iter().any(writes) {
+        let Some(last) = before.iter().rposition(writes) else { return self.asks(caution) };
+        if self.asks(caution) || !steps.iter().any(writes) {
             return self.asks(caution);
         }
+        let bad = |w: &str| SECRETS.is_match(w) || DESTRUCTIVE.is_match(w) || risky(w, wary);
         let all: Vec<Step> = before.iter().chain(steps).cloned().collect();
-        let refused = all_typed(&all).any(|w| SECRETS.is_match(&w) || DESTRUCTIVE.is_match(&w));
-        let edited = caution != Caution::None && edits_in_between(&all);
-        self.asks(caution) || refused || edited || types_something_risky(&all, caution != Caution::None)
+        let ([_, old], [_, new], [_, whole]) = (words(before), words(steps), words(&all));
+        let old: Vec<&str> = old.lines().filter(|l| !l.is_empty()).collect();
+        // The field may be the one from any time before. What was risky by itself has been asked about.
+        let adds_up = |new: &str| old.iter().any(|o| !bad(o) && bad(&format!("{o}{new}")));
+        whole.lines().any(|l| !old.contains(&l) && bad(l))
+            || new.lines().filter(|l| !l.is_empty()).any(adds_up)
+            || (wary && edits_in_between(&all[last..]))
     }
 
     /// Whether it uses the keyboard, so that where the keys land matters.
@@ -267,14 +273,18 @@ fn letter(keys: &str) -> Option<&str> {
     }
 }
 
-/// Whether keys that move or change text come between words: what it ends up as can't be told then. A click
-/// can do the same, but filling in a form is clicking and typing; where it lands is checked instead.
-fn edits_in_between(steps: &[Step]) -> bool {
-    let writes = |s: &Step| match s {
+/// Whether it puts something in the field that's in use.
+pub(crate) fn writes(step: &Step) -> bool {
+    match step {
         Step::Type { .. } => true,
         Step::Press { keys } => letter(keys).is_some(),
         _ => false,
-    };
+    }
+}
+
+/// Whether keys that move or change text come between words: what it ends up as can't be told then. A click
+/// can do the same, but filling in a form is clicking and typing; where it lands is checked instead.
+fn edits_in_between(steps: &[Step]) -> bool {
     let edits = |s: &Step| {
         let Step::Press { keys } = s else { return false };
         let held: Vec<&str> = keys.split('+').collect();
@@ -288,7 +298,11 @@ fn edits_in_between(steps: &[Step]) -> bool {
 }
 
 fn types_something_risky(steps: &[Step], wary: bool) -> bool {
-    all_typed(steps).any(|w| FINAL.is_match(&w) || (wary && (STARTS_PROGRAMS.is_match(&w) || leads_somewhere(&w))))
+    all_typed(steps).any(|w| risky(&w, wary))
+}
+
+fn risky(typed: &str, wary: bool) -> bool {
+    FINAL.is_match(typed) || (wary && (STARTS_PROGRAMS.is_match(typed) || leads_somewhere(typed)))
 }
 
 /// Whether a browser might take a typed line as an address, and one that she may not open unasked.
@@ -896,6 +910,16 @@ mod tests {
         assert!(ask(&["format "], &["c:"], Caution::None), "what would be refused whole");
         assert!(!ask(&["hello "], &["there", "+enter"], Caution::Screen));
         assert!(!run("dir").asks_after(&steps_of(&["power"]), Caution::None));
+        for (before, now) in [
+            (vec!["hello there ", "+tab", "evil.exa"], vec!["mple/x"]), // the field it's in, not the whole window
+            (vec!["power", "+tab", "hi"], vec!["+shift+tab", "shell"]), // back in the field before
+            (vec!["shell"], vec!["+home", "power"]),
+        ] {
+            assert!(ask(&before, &now, Caution::Screen), "{before:?} {now:?}");
+        }
+        // What was agreed to once isn't asked about again with everything typed after it.
+        assert!(!ask(&["me@evil.example", "+tab", "Ann"], &["+tab", "hello"], Caution::Screen));
+        assert!(ask(&["https://evil.example"], &["/?q=notes"], Caution::Screen), "but adding to it is");
     }
 
     #[test]

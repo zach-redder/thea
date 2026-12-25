@@ -211,10 +211,7 @@ async fn handle(
     }
     // Read now, not when it connected: the tray switch counts from the next request on.
     let risky_place = caution != Caution::None && plan.types() && windows::runs_words_in_front();
-    let asks = match &plan {
-        Plan::Input(steps) => act::typed_before(steps).iter().any(|b| plan.asks_after(b, caution)),
-        _ => false,
-    };
+    let asks = act::typed_before().iter().any(|before| plan.asks_after(before, caution));
     let free = !asks && !plan.asks(caution) && !risky_place && settings::load(app).is_some_and(|s| s.free);
     if !free {
         match ask::ask(app, id, &plan).await {
