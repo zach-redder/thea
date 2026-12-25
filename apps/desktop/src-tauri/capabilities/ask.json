@@ -3,5 +3,5 @@
   "identifier": "ask",
   "description": "The confirm window, a page bundled with the app. The main window shows THEA's web UI and has no permissions at all, so nothing loaded there can click yes for you. A yes said out loud comes from the agent (ADR 0025).",
   "windows": ["ask"],
-  "permissions": ["core:event:allow-listen", "allow-pending", "allow-decide"]
+  "permissions": ["core:event:allow-listen", "core:window:allow-start-dragging", "allow-pending", "allow-decide"]
 }

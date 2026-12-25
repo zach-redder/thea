@@ -1,0 +1,438 @@
+//! The hologram: one see-through window over all screens, with THEA's orb and what floats around it
+//! (docs/desktop.md#the-hologram, ADR 0026).
+//!
+//! Its page is `/hologram` of her own web UI, so it's linked to her like the dashboard is. The page may say which
+//! parts of it can be touched, take the keyboard for its chat, open the dashboard and hide itself; nothing more. It
+//! can't answer the questions in ask.rs. The mouse goes through it everywhere else, and always while the hands are
+//! hers. She doesn't see it in her screenshots.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tauri::ipc::CapabilityBuilder;
+use tauri::{
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+use thea_bridge::act::{self, Area, Seen};
+use thea_bridge::policy::{FileJob, Plan, WindowAct, WindowJob};
+use thea_bridge::windows as desk;
+use url::Url;
+
+use crate::{settings, tray, windows};
+
+const NAME: &str = "hologram";
+const POINTER_EVERY: Duration = Duration::from_millis(30);
+const LOOK_EVERY: u32 = 20; // of those: how often to look at the slower things
+const LOAD_AGAIN: u32 = 20; // of these: a page that hasn't answered by then is asked for again
+
+#[derive(Default)]
+pub struct Layer {
+    ready: AtomicBool, // the page is there: until then the window stays hidden, or an error page would cover the screen
+    showing: AtomicBool,
+    over: AtomicBool, // the pointer is on something of hers
+    keys: AtomicBool,
+    solid: Mutex<Vec<Solid>>,
+}
+
+/// A part of the page that can be touched, in the page's own pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct Solid {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// A screen, in the page's own pixels.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Screen {
+    left: f64,
+    top: f64,
+    width: f64,
+    height: f64,
+    main: bool,
+}
+
+/// Where the window is and how its pixels relate to the page's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Place {
+    left: i32,
+    top: i32,
+    scale: f64,
+}
+
+impl Place {
+    fn of(window: &WebviewWindow) -> Option<Self> {
+        let at = window.outer_position().ok()?;
+        Some(Self { left: at.x, top: at.y, scale: window.scale_factor().ok()? })
+    }
+
+    fn point(self, x: i32, y: i32) -> (f64, f64) {
+        (f64::from(x - self.left) / self.scale, f64::from(y - self.top) / self.scale)
+    }
+
+    fn area(self, a: Area) -> Value {
+        let (left, top) = self.point(a.left, a.top);
+        json!({"left": left, "top": top, "width": f64::from(a.width) / self.scale, "height": f64::from(a.height) / self.scale})
+    }
+
+    /// What the page is told, with the places in its own pixels.
+    fn seen(self, seen: &Seen) -> Value {
+        let mut told = serde_json::to_value(seen).unwrap_or_default();
+        match *seen {
+            Seen::Move { x, y } | Seen::Click { x, y, .. } => {
+                let (x, y) = self.point(x, y);
+                told["x"] = json!(x);
+                told["y"] = json!(y);
+            }
+            Seen::Hands { screen } | Seen::Look { screen } => told["screen"] = self.area(screen),
+            _ => {}
+        }
+        told
+    }
+}
+
+fn touches(solid: &[Solid], (x, y): (f64, f64)) -> bool {
+    solid.iter().any(|s| x >= s.x && y >= s.y && x < s.x + s.width && y < s.y + s.height)
+}
+
+/// The smallest rectangle around all screens.
+fn around(screens: &[Area]) -> Option<Area> {
+    let left = screens.iter().map(|a| a.left).min()?;
+    let top = screens.iter().map(|a| a.top).min()?;
+    let right = screens.iter().map(|a| a.left + a.width).max()?;
+    let bottom = screens.iter().map(|a| a.top + a.height).max()?;
+    Some(Area { left, top, width: right - left, height: bottom - top })
+}
+
+/// What she's doing on the PC in a few words, without what's in a command or a text. None: it shows by itself.
+fn line(plan: &Plan) -> Option<(&'static str, String)> {
+    let name = |path: &std::path::Path| path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    Some(match plan {
+        Plan::OpenApp(app) => ("open", format!("Opening {app}")),
+        Plan::OpenFile(path) => ("open", format!("Opening {}", name(path))),
+        Plan::OpenUrl(url) => {
+            let host = Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned));
+            ("open", format!("Opening {}", host.as_deref().map_or("it", |h| h.trim_start_matches("www."))))
+        }
+        Plan::ReadClipboard => ("read", "Reading what you copied".into()),
+        Plan::ReadActiveWindow | Plan::Windows(WindowJob::List) => return None,
+        Plan::Screenshot { .. } => ("look", "Looking at your screen".into()),
+        Plan::Command { .. } => ("command", "Running a command".into()),
+        Plan::Input(_) => return None,
+        Plan::Code { .. } => ("command", "Starting Claude Code".into()),
+        Plan::Files(job) => match job {
+            FileJob::List(path) => ("files", format!("Looking in {}", name(path))),
+            FileJob::Search { name, .. } => ("files", format!("Searching for {name}")),
+            FileJob::Read { path, .. } => ("files", format!("Reading {}", name(path))),
+            FileJob::Write { path, .. } => ("files", format!("Writing {}", name(path))),
+            FileJob::Append { path, .. } => ("files", format!("Adding to {}", name(path))),
+            FileJob::Move { from, .. } => ("files", format!("Moving {}", name(from))),
+            FileJob::Copy { from, .. } => ("files", format!("Copying {}", name(from))),
+            FileJob::NewFolder(path) => ("files", format!("Making the folder {}", name(path))),
+            FileJob::Trash(path) => ("files", format!("Recycling {}", name(path))),
+        },
+        Plan::Windows(WindowJob::Change { act, .. }) => match act {
+            WindowAct::Focus => ("window", "Bringing it forward".into()),
+            WindowAct::Minimize => ("window", "Putting it away".into()),
+            WindowAct::Maximize => ("window", "Making it bigger".into()),
+            WindowAct::Close => ("window", "Closing it".into()),
+        },
+    })
+}
+
+fn tell(window: &WebviewWindow, name: &str, detail: &Value) {
+    // JSON is JavaScript, also for text that somebody else wrote.
+    let _ = window.eval(format!("window.dispatchEvent(new CustomEvent('thea:{name}', {{ detail: {detail} }}))"));
+}
+
+/// The window, while it's on screen.
+fn on_screen(app: &AppHandle) -> Option<WebviewWindow> {
+    app.state::<Layer>().showing.load(Ordering::SeqCst).then(|| app.get_webview_window(NAME)).flatten()
+}
+
+/// Shows it there. False when there's no hologram on screen, so it has to be said in another way.
+pub fn note(app: &AppHandle, title: &str, body: &str, tag: &str) -> bool {
+    let Some(window) = on_screen(app) else { return false };
+    tell(&window, "note", &json!({"title": title, "body": body, "tag": tag}));
+    true
+}
+
+pub fn doing(app: &AppHandle, plan: &Plan) {
+    let (Some(window), Some((kind, text))) = (on_screen(app), line(plan)) else { return };
+    let mut told = json!({"do": kind, "text": text});
+    if let Plan::Windows(WindowJob::Change { title, act }) = plan {
+        // Around the window as it is now; one that's put away has no place any more.
+        if let (Some(place), Some(area)) = (Place::of(&window), desk::area(title)) {
+            told["screen"] = place.area(area);
+            told["leaving"] = json!(matches!(act, WindowAct::Close | WindowAct::Minimize));
+        }
+    }
+    tell(&window, "act", &told);
+}
+
+fn build(app: &AppHandle) -> Result<(), String> {
+    let settings = settings::load(app).ok_or("not set up")?;
+    let token = settings::token().ok_or("not set up")?;
+    let page = page(&settings.web)?;
+    let origin = page.origin();
+    let mut rights = CapabilityBuilder::new(NAME).local(false).remote(format!("{}/*", settings.web)).window(NAME);
+    for command in ["ready", "solid", "keys", "open", "hide"] {
+        rights = rights.permission(format!("allow-layer-{command}"));
+    }
+    app.add_capability(rights).map_err(|e| e.to_string())?;
+    let window = WebviewWindowBuilder::new(app, NAME, WebviewUrl::External(page))
+        .title("")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .visible(false)
+        // Not in her screenshots, nor in what he shares of his screen: it can show private things.
+        .content_protected(!cfg!(debug_assertions))
+        .additional_browser_args(windows::BROWSER)
+        .initialization_script(windows::pair(&settings.web, &token))
+        .initialization_script("window.__THEA_LAYER__ = true;")
+        .on_navigation(move |url| url.origin() == origin)
+        .build()
+        .map_err(|e| e.to_string())?;
+    cover(&window);
+    float(&window, true, false);
+    Ok(())
+}
+
+fn page(web: &str) -> Result<Url, String> {
+    Url::parse(web).and_then(|u| u.join("/hologram")).map_err(|e| e.to_string())
+}
+
+#[cfg_attr(not(windows), allow(unused_variables))]
+fn float(window: &WebviewWindow, through: bool, keys: bool) {
+    #[cfg(windows)]
+    if let Ok(handle) = window.hwnd() {
+        desk::float(handle.0 as isize, through, keys);
+    }
+}
+
+fn areas(window: &WebviewWindow) -> Vec<Area> {
+    let screens = window.available_monitors().unwrap_or_default();
+    screens
+        .iter()
+        .map(|m| Area {
+            left: m.position().x,
+            top: m.position().y,
+            width: m.size().width as i32,
+            height: m.size().height as i32,
+        })
+        .collect()
+}
+
+/// Lays the window over all screens. True if it wasn't already.
+fn cover(window: &WebviewWindow) -> bool {
+    let Some(all) = around(&areas(window)) else { return false };
+    let (size, at) = (PhysicalSize::new(all.width as u32, all.height as u32), PhysicalPosition::new(all.left, all.top));
+    if window.outer_position().ok() == Some(at) && window.outer_size().ok() == Some(size) {
+        return false;
+    }
+    let _ = window.set_position(at);
+    let _ = window.set_size(size);
+    true
+}
+
+fn screens(window: &WebviewWindow) -> Vec<Screen> {
+    let Some(place) = Place::of(window) else { return vec![] };
+    let main = window.primary_monitor().ok().flatten().map(|m| *m.position());
+    let screens = window.available_monitors().unwrap_or_default();
+    screens
+        .iter()
+        .map(|m| {
+            let area = m.work_area(); // without the taskbar
+            let (left, top) = place.point(area.position.x, area.position.y);
+            Screen {
+                left,
+                top,
+                width: f64::from(area.size.width) / place.scale,
+                height: f64::from(area.size.height) / place.scale,
+                main: main == Some(*m.position()),
+            }
+        })
+        .collect()
+}
+
+pub fn start(app: &AppHandle) {
+    let _ = build(app); // not set up yet: `again` does it once it is
+    let watched = app.clone();
+    act::on_act(move |seen| {
+        if let Some(window) = on_screen(&watched) {
+            if let Some(place) = Place::of(&window) {
+                tell(&window, "act", &place.seen(&seen));
+            }
+        }
+    });
+    tauri::async_runtime::spawn(watch(app.clone()));
+}
+
+/// With a new address or token.
+pub fn again(app: &AppHandle) {
+    let layer = app.state::<Layer>();
+    layer.showing.store(false, Ordering::SeqCst);
+    layer.ready.store(false, Ordering::SeqCst);
+    if let Some(old) = app.get_webview_window(NAME) {
+        let _ = old.destroy();
+    }
+    if let Err(err) = build(app) {
+        eprintln!("no hologram: {err}");
+    }
+}
+
+/// The switch, from the menu or its own button.
+pub fn want(app: &AppHandle, wanted: bool) {
+    let saved = settings::load(app).map(|s| settings::save(app, &settings::Settings { hologram: wanted, ..s }));
+    let now = if matches!(saved, Some(Ok(()))) { wanted } else { !wanted };
+    if let Some(item) = app.try_state::<tray::Hologram>() {
+        let _ = item.0.set_checked(now);
+    }
+}
+
+/// Follows the pointer, so the window is only in the way where something of hers is; and hides it all while
+/// something fills the screen.
+async fn watch(app: AppHandle) {
+    let mut every = tokio::time::interval(POINTER_EVERY);
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let (mut round, mut waited, mut dashboard) = (0_u32, 0_u32, None);
+    loop {
+        every.tick().await;
+        let Some(window) = app.get_webview_window(NAME) else { continue };
+        let layer = app.state::<Layer>();
+        round = round.wrapping_add(1);
+        if round % LOOK_EVERY == 0 {
+            if !layer.ready.load(Ordering::SeqCst) {
+                waited += 1;
+                if waited % LOAD_AGAIN == 0 {
+                    if let Some(page) = settings::load(&app).and_then(|s| page(&s.web).ok()) {
+                        let _ = window.navigate(page); // her web server wasn't up yet
+                    }
+                }
+                continue;
+            }
+            let wanted = settings::load(&app).is_some_and(|s| s.hologram) && !desk::fills_the_screen();
+            if wanted != layer.showing.load(Ordering::SeqCst) {
+                show(&window, wanted);
+            }
+            if wanted && cover(&window) {
+                tell(&window, "screens", &json!(screens(&window)));
+            }
+            let front = app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false));
+            if dashboard.replace(front) != Some(front) {
+                tell(&window, "dashboard", &json!(front));
+            }
+            if layer.keys.load(Ordering::SeqCst) && !window.is_focused().unwrap_or(false) {
+                layer.keys.store(false, Ordering::SeqCst);
+                float(&window, !layer.over.load(Ordering::SeqCst), false);
+                tell(&window, "keys", &json!(false));
+            }
+        }
+        if !layer.showing.load(Ordering::SeqCst) {
+            continue;
+        }
+        let at = desk::pointer().zip(Place::of(&window)).map(|((x, y), place)| place.point(x, y));
+        let solid = layer.solid.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        // Her own clicks go to what's underneath, never to a button of hers.
+        let over = !act::hands_busy() && at.is_some_and(|at| touches(&solid, at));
+        if over != layer.over.swap(over, Ordering::SeqCst) {
+            float(&window, !over, layer.keys.load(Ordering::SeqCst));
+            tell(&window, "over", &json!(over));
+        }
+    }
+}
+
+fn show(window: &WebviewWindow, wanted: bool) {
+    let layer = window.state::<Layer>();
+    let _ = if wanted { window.show() } else { window.hide() };
+    float(window, true, false); // showing it puts back the styles it was made with
+    layer.over.store(false, Ordering::SeqCst);
+    layer.keys.store(false, Ordering::SeqCst);
+    layer.showing.store(wanted, Ordering::SeqCst);
+    tell(window, "over", &json!(false));
+    tell(window, "keys", &json!(false));
+}
+
+/// The page is up: it hears where the screens are, and may be shown.
+#[tauri::command]
+pub fn layer_ready(window: WebviewWindow, layer: State<'_, Layer>) -> Vec<Screen> {
+    layer.ready.store(true, Ordering::SeqCst);
+    screens(&window)
+}
+
+#[tauri::command]
+pub fn layer_solid(layer: State<'_, Layer>, parts: Vec<Solid>) {
+    *layer.solid.lock().unwrap_or_else(|e| e.into_inner()) = parts;
+}
+
+/// The keyboard, for typing to her. Only while the pointer is on something of hers: it follows a click there.
+#[tauri::command]
+pub fn layer_keys(window: WebviewWindow, layer: State<'_, Layer>, on: bool) {
+    let on = on && layer.over.load(Ordering::SeqCst);
+    layer.keys.store(on, Ordering::SeqCst);
+    float(&window, !layer.over.load(Ordering::SeqCst), on);
+    if on {
+        let _ = window.set_focus();
+    }
+}
+
+/// `async`: windows can't be opened from a command that runs on the main thread.
+#[tauri::command]
+pub async fn layer_open(app: AppHandle) {
+    windows::show(&app);
+}
+
+#[tauri::command]
+pub fn layer_hide(app: AppHandle) {
+    want(&app, false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LEFT: Area = Area { left: -1920, top: 200, width: 1920, height: 1080 };
+    const MAIN: Area = Area { left: 0, top: 0, width: 2560, height: 1440 };
+
+    #[test]
+    fn it_covers_every_screen_wherever_they_are() {
+        assert_eq!(around(&[MAIN, LEFT]), Some(Area { left: -1920, top: 0, width: 4480, height: 1440 }));
+        assert_eq!(around(&[]), None);
+    }
+
+    #[test]
+    fn places_are_in_the_pages_own_pixels() {
+        let place = Place { left: -1920, top: 0, scale: 1.5 };
+        assert_eq!(place.point(-1920, 150), (0.0, 100.0));
+        let told = place.seen(&Seen::Click { x: 0, y: 300, how: "once" });
+        assert_eq!(told, json!({"do": "click", "x": 1280.0, "y": 200.0, "how": "once"}));
+        assert_eq!(place.area(MAIN)["left"], json!(1280.0));
+    }
+
+    #[test]
+    fn only_her_own_parts_are_in_the_way() {
+        let solid = [Solid { x: 10.0, y: 10.0, width: 100.0, height: 50.0 }];
+        assert!(touches(&solid, (10.0, 10.0)));
+        assert!(!touches(&solid, (110.0, 20.0)));
+        assert!(!touches(&[], (0.0, 0.0)));
+    }
+
+    #[test]
+    fn it_says_what_she_does_but_not_what_is_in_it() {
+        let command = Plan::Command { command: "echo private".into(), folder: None };
+        assert_eq!(line(&command).unwrap().1, "Running a command");
+        let page = Plan::OpenUrl("https://www.example.test/a?private=1".into());
+        assert_eq!(line(&page).unwrap().1, "Opening example.test");
+        let file = Plan::Files(FileJob::Write { path: r"C:\a\list.txt".into(), text: "private".into() });
+        assert_eq!(line(&file).unwrap().1, "Writing list.txt");
+    }
+}

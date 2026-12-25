@@ -6,6 +6,30 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.4.0 (2026-12-25)
+
+### New
+
+- **THEA is on your screen, not just in a window.** Her orb floats over everything on the PC. Tap it to talk, drag it
+  anywhere on either screen, point at it for the controls: microphone, typing, your day, this computer, the dashboard,
+  her mode, hide, and stop while she's busy ([docs/desktop.md](docs/desktop.md#the-hologram)).
+- **She shows instead of tells.** The weather is a curve, your day a dial, the PC a set of gauges, steps a list you can tick
+  off. They unfold from the orb and fold back into it. Drag one to keep it where you want it, scroll on it to resize it,
+  throw it off the screen to be rid of it.
+- **You see her work.** The screen she's using glows at the edges, her pointer leaves a trail, clicks ripple, keys
+  show, and the window she takes hold of gets a frame.
+- Reminders, "leave now", what she saved and what she noticed show up there too. Helpers circle the orb.
+- When the PC starts, she wakes up on screen with your day and the state of the computer.
+
+### Changed
+
+- The question for permission on the PC looks like the rest of the hologram.
+- Her orb rests while you're in another window, so the dashboard takes less of the processor.
+
+### Fixed
+
+- More ways to run or send something with a command on the PC now ask first.
+
 ## 0.3.1 (2026-12-25)
 
 ### Fixed

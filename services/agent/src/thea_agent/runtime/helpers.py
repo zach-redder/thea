@@ -41,6 +41,7 @@ class Helpers:
         """`tell` puts a report into a conversation and gets it to Zach."""
         self._tell = tell
         self.work: Callable[[str, int, bool], Awaitable[Report]] | None = None  # set once there's a runner
+        self.on_change: Callable[[], None] = lambda: None  # one started or ended
         self.jobs: deque[Job] = deque(maxlen=KEPT)
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -57,6 +58,7 @@ class Helpers:
             running = asyncio.create_task(self._run(job, session_id, careful))
             self._tasks.add(running)
             running.add_done_callback(self._tasks.discard)
+        self.on_change()
 
     async def _run(self, job: Job, session_id: int, careful: bool) -> None:
         try:
@@ -71,6 +73,8 @@ class Helpers:
             logger.warning("a helper failed (%s)", type(err).__name__)
             job.state = "failed"
             report = Report(f"That didn't work out: {job.task[:120]}. Want me to try again?", outside=careful)
+        finally:
+            self.on_change()
         try:
             if report.text:
                 await self._tell(session_id, report)

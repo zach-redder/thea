@@ -18,7 +18,8 @@ import httpx
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.integrations.oauth import CALENDAR
-from thea_agent.tools.registry import ToolContext, ToolFailure, ToolSpec
+from thea_agent.tools.registry import ToolContext, ToolFailure, ToolOutput, ToolSpec
+from thea_agent.tools.views import AgendaEvent, AgendaView
 from thea_db.awareness_store import AwarenessStore
 from thea_db.db import transaction
 from thea_db.repositories import config_repo, tool_repo
@@ -27,6 +28,7 @@ EVENTS_URL = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 GROUP = "calendar_manage"
 TIMEOUT_S = 10.0
 MAX_EVENTS = 60
+MOST_SHOWN = 6  # on the screen
 MAX_DAYS = 31
 DEFAULT_LENGTH = timedelta(hours=1)
 LOOKAHEAD = timedelta(hours=24)
@@ -314,7 +316,15 @@ def day_window(args: dict[str, Any], ctx: ToolContext) -> tuple[date, int, tzinf
 def calendar_tools(calendar: GoogleCalendar) -> list[ToolSpec]:
     async def read(args: dict[str, Any], ctx: ToolContext) -> str:
         first, days, tz, begin, until = day_window(args, ctx)
-        return render_events(await calendar.events(begin, until, args.get("query")), first, days, tz)
+        events = await calendar.events(begin, until, args.get("query"))
+        going = [e for e in events if not e.declined][:MOST_SHOWN]
+        view = AgendaView(
+            events=[
+                AgendaEvent(title=e.title, start=e.start, end=e.end, all_day=not isinstance(e.start, datetime))
+                for e in going
+            ]
+        )
+        return ToolOutput(render_events(events, first, days, tz), view=view if going else None)
 
     async def create(args: dict[str, Any], ctx: ToolContext) -> str:
         start, end = _parse_span(args)

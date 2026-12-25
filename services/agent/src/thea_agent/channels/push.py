@@ -101,7 +101,7 @@ class Notifier:
         keys: VapidKeys | None,
         *,
         send: SendPush = send_web_push,
-        desktop: Callable[[str, str], Awaitable[bool]] | None = None,
+        desktop: Callable[[str, str, str], Awaitable[bool]] | None = None,
     ) -> None:
         self._desktop = desktop  # shows it on the PC too, while the app is open there
         self._factory = session_factory
@@ -128,7 +128,7 @@ class Notifier:
 
     async def notify(self, note: Note, *, ttl_s: int) -> int:
         """Send to every device; how many took it. A device that's gone is forgotten."""
-        shown = int(self._desktop is not None and await self._desktop(note.title, note.body))
+        shown = int(self._desktop is not None and await self._desktop(note.title, note.body, note.tag))
         keys = self._keys
         if keys is None:
             return shown

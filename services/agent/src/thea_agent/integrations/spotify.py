@@ -15,7 +15,8 @@ import httpx
 from thea_agent.integrations.google_calendar import Tokens
 from thea_agent.integrations.http import Refused, call, call_text
 from thea_agent.integrations.oauth import SPOTIFY
-from thea_agent.tools.registry import ToolContext, ToolFailure, ToolSpec
+from thea_agent.tools.registry import ToolContext, ToolFailure, ToolOutput, ToolSpec
+from thea_agent.tools.views import MusicView
 
 API = "https://api.spotify.com/v1"
 GROUP = "spotify_control"
@@ -115,7 +116,9 @@ def spotify_tools(
         best = items[0]
         body = {"uris": [best["uri"]]} if kind == "track" else {"context_uri": best["uri"]}
         where = await player(ctx, "PUT", "/me/player/play", starts=True, json=body)
-        return f"Playing {_label(best)}" + (f" on {where}" if where else "")
+        by = ", ".join(str(a["name"]) for a in best.get("artists") or []) or kind
+        view = MusicView(title=str(best.get("name")), by=by)
+        return ToolOutput(f"Playing {_label(best)}" + (f" on {where}" if where else ""), view=view)
 
     async def control(args: dict[str, Any], ctx: ToolContext) -> str:
         method, path, done = ACTIONS[str(args["action"])]

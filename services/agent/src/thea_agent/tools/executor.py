@@ -20,9 +20,11 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from jsonschema import Draft202012Validator
+from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.llm.claude_client import ToolUse
+from thea_agent.tools.cards import Card, card
 from thea_agent.tools.registry import (
     ToolContext,
     ToolDeclined,
@@ -117,9 +119,12 @@ class ToolExecutor:
         tool_timeout_s: float = TOOL_TIMEOUT_S,
         poll_s: float = POLL_S,
         on_waiting: Callable[[PendingApproval], Coroutine[Any, Any, None]] | None = None,
-        on_changed: Callable[[str], None] | None = None,
+        on_changed: Callable[[str, Card | None], None] | None = None,
+        on_view: Callable[[BaseModel], None] | None = None,
     ) -> None:
-        """`on_changed` hears the group of every tool that has just changed something."""
+        """`on_changed` hears the group of every tool that has just changed something, and what to show for it.
+        `on_view` gets the picture that comes with an answer."""
+        self._on_view = on_view
         self._on_changed = on_changed
         self._registry = registry
         self._factory = session_factory
@@ -214,7 +219,9 @@ class ToolExecutor:
             approved_by = "zach"
         await asyncio.to_thread(self._finish, call_row, status, approved_by, text if spec.keep_output else None)
         if spec.writes and status == "done" and self._on_changed is not None:
-            self._on_changed(spec.group)
+            self._on_changed(spec.group, card(spec, call.input))
+        if isinstance(text, ToolOutput) and text.view is not None and self._on_view is not None:
+            self._on_view(text.view)
         yield ToolFinished(ctx.session_id, call.id, spec.name, status)
         yield ToolOutcome(call.id, fence(spec.name, text), is_error=status != "done", image=image)
 

@@ -12,11 +12,13 @@ from typing import Any
 
 import httpx
 
-from thea_agent.tools.registry import ToolContext, ToolFailure, ToolSpec
+from thea_agent.tools.registry import ToolContext, ToolFailure, ToolOutput, ToolSpec
+from thea_agent.tools.views import WeatherDay, WeatherView
 
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 MAX_DAYS = 7
+HOURS = 24  # on the curve
 TIMEOUT_S = 8.0
 
 # WMO weather interpretation codes (Open-Meteo docs).
@@ -79,6 +81,41 @@ def _describe(code: Any) -> str:
     return _CODES.get(int(code), "unsettled") if isinstance(code, (int, float)) else "unknown"
 
 
+def _view(label: str, current: dict[str, Any], hourly: dict[str, Any], daily: dict[str, Any]) -> WeatherView | None:
+    """For the screen. None when something it needs is missing: the words are enough then."""
+    try:
+        now = str(current["time"])[:13]  # both are local to the place, to the hour
+        hours = [
+            t
+            for at, t in zip(hourly["time"], hourly["temperature_2m"], strict=True)
+            if at[:13] >= now and t is not None
+        ]
+        columns = (
+            daily[k]
+            for k in (
+                "time",
+                "weather_code",
+                "temperature_2m_max",
+                "temperature_2m_min",
+                "precipitation_probability_max",
+            )
+        )
+        return WeatherView(
+            place=label.split(",")[0],
+            temperature=current["temperature_2m"],
+            code=current["weather_code"],
+            text=_describe(current["weather_code"]),
+            wind=current.get("wind_speed_10m") or 0,
+            hours=hours[:HOURS],
+            days=[
+                WeatherDay(day=day, code=code, high=high, low=low, rain=rain)
+                for day, code, high, low, rain in zip(*columns, strict=True)
+            ],
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 class Weather:
     def __init__(self, client: httpx.AsyncClient | None = None) -> None:
         self._client = client
@@ -126,6 +163,7 @@ class Weather:
                 "latitude": lat,
                 "longitude": lon,
                 "current": "temperature_2m,weather_code,wind_speed_10m",
+                "hourly": "temperature_2m",
                 "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
                 "timezone": "auto",
                 "forecast_days": days,
@@ -149,7 +187,7 @@ class Weather:
                 + (f", {rain}% chance of rain or snow" if rain is not None else "")
                 + "."
             )
-        return "\n".join(lines)
+        return ToolOutput("\n".join(lines), view=_view(label, current, data.get("hourly") or {}, daily))
 
 
 def weather_tool(client: httpx.AsyncClient | None = None) -> ToolSpec:

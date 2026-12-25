@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, Notify};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::{ask, settings, tray};
+use crate::{ask, layer, settings, tray};
 
 const RETRY_FIRST: Duration = Duration::from_secs(2);
 const RETRY_MOST: Duration = Duration::from_secs(60);
@@ -115,7 +115,10 @@ async fn session(app: &AppHandle, settings: &settings::Settings, token: &str) ->
                 }
                 Ok(FromAgent::DesktopCancel { request_id }) => cancelled.add(request_id),
                 Ok(FromAgent::DesktopAnswer { request_id, yes }) => ask::answered_aloud(app, &request_id, yes),
-                Ok(FromAgent::DesktopNote { title, body }) => {
+                Ok(FromAgent::DesktopNote { title, body, tag }) => {
+                    if layer::note(app, &title, &body, &tag) {
+                        continue;
+                    }
                     let _ = app.notification().builder().title(title).body(body).show();
                 }
                 Err(_) => {} // {"type": "attached"}, or something newer than this app
@@ -253,6 +256,7 @@ async fn perform(
         Ok(()) => Ok(("Opened.".to_string(), None)),
         Err(err) => Err(format!("Couldn't open it ({err}).")),
     };
+    layer::doing(app, &plan);
     match plan {
         Plan::OpenFile(path) => opened(app.opener().open_path(path.to_string_lossy(), None::<&str>)),
         Plan::OpenUrl(url) => opened(app.opener().open_url(url, None::<&str>)),
@@ -262,7 +266,7 @@ async fn perform(
         }
         Plan::ReadClipboard => blocking(act::clipboard).await.map(|text| (text, None)),
         Plan::ReadActiveWindow => windows::active().map(|title| (title, None)),
-        Plan::Screenshot { screen } => look(screen).await,
+        Plan::Screenshot { screen } => look(screen).await.inspect(|_| act::looked()),
         Plan::Command { command, folder } => act::command(&command, folder.as_deref()).await.map(|out| (out, None)),
         Plan::Input(steps) => {
             tokio::time::sleep(Duration::from_millis(250)).await; // the question has to be gone first

@@ -125,6 +125,17 @@ One or two cameras with RTSP on the home network. None in bedrooms or bathrooms.
 - [ ] *Code (Phase 8):* `services/vision` is a skeleton: person detection, scene
   description, a privacy switch per camera. Nothing reads a camera yet.
 
+## A hologram in the room
+
+Checked in December 2026: nobody sells a hologram that floats free in the air and can be touched.
+[FlexiVol](https://www.eurekalert.org/news-releases/1079350) (Public University of Navarra) can be grabbed by hand, but it's a
+lab prototype. What can be bought is a screen with depth, without glasses: Looking Glass'
+[Hololuminescent Display](https://lookingglassfactory.com/hld-overview),
+[about $2,000 for 16 inches](https://checkout.lookingglassfactory.com/products/hld-displays-pre-order).
+
+Until then it's the PC's screens ([desktop.md](desktop.md#the-hologram)). Possible next steps, none tried yet: the orb on a
+spare tablet under a sheet of clear acrylic (a reflection that seems to float), and moving panels by hand with a webcam.
+
 ## Not hardware, still waiting
 
 - [ ] Plaid approval: put the Production secret in `.env`, restart the agent.

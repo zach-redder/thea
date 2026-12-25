@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
+from pydantic import BaseModel
+
 from thea_db.repositories.tool_repo import ToolGroup
 
 PC_GROUP = "desktop_control"
@@ -52,11 +54,14 @@ class ToolOutput(str):
     """What a tool says, with a picture for the model to look at (base64 JPEG)."""
 
     image: str | None
+    view: BaseModel | None  # what the screen shows with it (tools/views.py)
     asked: bool  # for `asks_elsewhere` tools: whether Zach was really asked
 
-    def __new__(cls, text: str, image: str | None = None, *, asked: bool = True) -> ToolOutput:
+    def __new__(
+        cls, text: str, image: str | None = None, *, asked: bool = True, view: BaseModel | None = None
+    ) -> ToolOutput:
         output = super().__new__(cls, text)
-        output.image, output.asked = image, asked
+        output.image, output.asked, output.view = image, asked, view
         return output
 
 
@@ -73,7 +78,7 @@ def _always_available() -> bool:
     return True
 
 
-def _default_summary(args: dict[str, Any]) -> str:
+def default_summary(args: dict[str, Any]) -> str:
     return ", ".join(f"{k}: {v}" for k, v in args.items())
 
 
@@ -90,7 +95,7 @@ class ToolSpec:
     outside: bool | None = None
     wary: bool = False  # an act_then_tell write that asks anyway once such text was read this turn
     activity: str = "Working on it"  # shown while it runs ("Checking the weather")
-    summarize: Callable[[dict[str, Any]], str] = _default_summary  # the approval card's one line
+    summarize: Callable[[dict[str, Any]], str] = default_summary  # the approval card's one line
     is_available: Callable[[], bool] = _always_available
     keep_output: bool = True  # False: the audit log records the call but not what came back (bank data)
     asks_elsewhere: bool = False  # the handler asks Zach itself, on the device it acts on (the desktop app)

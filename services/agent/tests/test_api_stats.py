@@ -16,7 +16,9 @@ from redis.asyncio import Redis as AsyncRedis
 from sqlalchemy import Engine, insert, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from thea_agent.api.v1 import stats
 from thea_agent.core.config import Settings, get_settings
+from thea_agent.core.machine import Disk, Machine
 from thea_agent.core.services import _NoKeyLLM, assemble_services
 from thea_agent.integrations.garmin import Garmin
 from thea_agent.integrations.github import GitHub
@@ -333,3 +335,13 @@ def test_sharing_a_link_remembers_it_unless_privacy_mode_is_on(client: TestClien
     refused = client.post("/api/v1/phone/share", json={"kind": "note", "content": "hidden"})
     assert refused.status_code == 409 and "Privacy mode" in refused.json()["detail"]
     assert len(db_session.execute(select(Memories.id)).all()) == 1
+
+
+def test_how_the_computer_is_doing(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stats, "read_machine", lambda: Machine(12.0, 8.0, 32.0, [Disk("D:", 100.0, 500.0)]))
+    assert client.get("/api/v1/machine").json() == {
+        "cpu": 12.0,
+        "memory_used": 8.0,
+        "memory": 32.0,
+        "disks": [{"name": "D:", "free": 100.0, "size": 500.0}],
+    }

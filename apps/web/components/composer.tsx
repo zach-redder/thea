@@ -10,7 +10,15 @@ const ROUND =
   'grid size-12 shrink-0 place-items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-arc disabled:opacity-40'
 
 /** Type to her, hold the microphone to talk, or tap it to keep talking hands-free. */
-export function Composer({ talk, disabled }: { talk: Conversation; disabled: boolean }) {
+export function Composer({
+  talk,
+  disabled,
+  autoFocus = false,
+}: {
+  talk: Conversation
+  disabled: boolean
+  autoFocus?: boolean
+}) {
   const [draft, setDraft] = useState('')
   const aloud = useReadAloud()
   // She can be stopped as long as she's at it, in the room too.
@@ -36,6 +44,7 @@ export function Composer({ talk, disabled }: { talk: Conversation; disabled: boo
         </label>
         <input
           id="message"
+          autoFocus={autoFocus}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder={asked ? 'Yes or no?' : 'Ask THEA anything'}

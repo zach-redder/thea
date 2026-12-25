@@ -42,6 +42,24 @@ async def test_several_jobs_run_at_once_and_each_reports() -> None:
     assert sorted(told) == [(7, "a is finished."), (7, "b is finished.")]
 
 
+async def test_the_screen_hears_who_is_still_at_it() -> None:
+    go = asyncio.Event()
+
+    async def work(task: str, session_id: int, careful: bool) -> Report:
+        await go.wait()
+        return Report("ok", outside=False)
+
+    helpers, _ = make(work)
+    seen: list[list[str]] = []
+    helpers.on_change = lambda: seen.append([j.task for j in helpers.jobs if j.state == "running"])
+    start, _ = helper_tools(helpers)
+    await start.handler({"tasks": ["a", "b"]}, ctx())
+    assert seen == [["a", "b"]]
+    go.set()
+    await helpers.finished()
+    assert seen[-1] == []
+
+
 async def test_what_she_read_makes_a_helper_careful_too() -> None:
     seen: list[bool] = []
 

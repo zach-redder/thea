@@ -19,6 +19,7 @@ from thea_agent.api.v1.schemas import (
     LifeItem,
     LifeListResponse,
     ListRequest,
+    MachineResponse,
     MetricLogRequest,
     MetricLogResponse,
     ProjectsResponse,
@@ -31,6 +32,7 @@ from thea_agent.api.v1.schemas import (
     StatsSummaryResponse,
     TodayResponse,
 )
+from thea_agent.core.machine import read_machine
 from thea_agent.core.services import Services
 from thea_agent.stats.habits import Habit, HabitError, UnknownHabit, utc_now
 from thea_agent.stats.numbers import Area, Sample, Series
@@ -92,6 +94,12 @@ async def today(services: Services) -> TodayResponse:
 async def reminder_done(id: int, services: Services) -> ReminderDone:
     """Tick off a reminder or cancel a timer. False if it wasn't open."""
     return ReminderDone(done=await services.reminders.clear(id, utc_now()))
+
+
+@router.get("/machine")
+async def machine() -> MachineResponse:
+    """How the computer she runs on is doing. Takes a second."""
+    return MachineResponse.model_validate(await asyncio.to_thread(read_machine), from_attributes=True)
 
 
 @router.get("/projects")

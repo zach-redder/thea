@@ -8,6 +8,9 @@ use crate::{link::Link, settings, windows};
 
 const ID: &str = "thea";
 
+/// The switch in the menu, so it can follow when the hologram is hidden from its own button.
+pub struct Hologram(pub CheckMenuItem<tauri::Wry>);
+
 pub fn say(app: &AppHandle, text: &str) {
     if let Some(tray) = app.tray_by_id(ID) {
         let _ = tray.set_tooltip(Some(text));
@@ -20,10 +23,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let access = CheckMenuItem::with_id(app, "access", "Let THEA ask to use this PC", true, allowed, None::<&str>)?;
     let free = settings::load(app).is_none_or(|s| s.free);
     let free = CheckMenuItem::with_id(app, "free", "Use this PC without asking each time", true, free, None::<&str>)?;
+    let shown = settings::load(app).is_none_or(|s| s.hologram);
+    let hologram = CheckMenuItem::with_id(app, "hologram", "Show the hologram", true, shown, None::<&str>)?;
+    app.manage(Hologram(hologram.clone()));
     let connection = MenuItem::with_id(app, "connection", "Connection...", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &access, &free, &connection, &line, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &hologram, &access, &free, &connection, &line, &quit])?;
     let mut tray = TrayIconBuilder::with_id(ID).tooltip("THEA").menu(&menu).show_menu_on_left_click(false);
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
@@ -40,6 +46,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             }
             app.state::<Link>().changed.notify_one();
         }
+        "hologram" => crate::layer::want(app, hologram.is_checked().unwrap_or(false)),
         "free" => {
             let wanted = free.is_checked().unwrap_or(false);
             let saved = settings::load(app).map(|s| settings::save(app, &settings::Settings { free: wanted, ..s }));

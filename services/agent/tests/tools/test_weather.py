@@ -7,7 +7,8 @@ import httpx
 import pytest
 
 from thea_agent.tools.native.weather import FORECAST_URL, GEOCODE_URL, Weather
-from thea_agent.tools.registry import ToolContext, ToolFailure
+from thea_agent.tools.registry import ToolContext, ToolFailure, ToolOutput
+from thea_agent.tools.views import WeatherView
 
 CTX = ToolContext(session_id=1, now=datetime(2026, 12, 24, tzinfo=UTC), timezone="UTC", location="Boston")
 
@@ -41,7 +42,11 @@ PLACES = {
     ],
 }
 FORECAST = {
-    "current": {"temperature_2m": -2.4, "weather_code": 71, "wind_speed_10m": 14.2},
+    "current": {"temperature_2m": -2.4, "weather_code": 71, "wind_speed_10m": 14.2, "time": "2026-12-24T09:15"},
+    "hourly": {
+        "time": ["2026-12-24T08:00", "2026-12-24T09:00", "2026-12-24T10:00", "2026-12-24T11:00"],
+        "temperature_2m": [-1.0, -2.4, -3.0, None],
+    },
     "daily": {
         "time": ["2026-12-24", "2026-12-25"],
         "weather_code": [71, 3],
@@ -63,6 +68,15 @@ def client(requests: list[httpx.Request], *, fail: bool = False) -> httpx.AsyncC
         return httpx.Response(200, json=FORECAST)
 
     return httpx.AsyncClient(transport=httpx.MockTransport(handle))
+
+
+async def test_the_answer_comes_with_a_picture_for_the_screen() -> None:
+    answer = await Weather(client([]))({}, CTX)
+    assert isinstance(answer, ToolOutput) and isinstance(answer.view, WeatherView)
+    view = answer.view
+    assert (view.place, view.temperature, view.code, view.text) == ("Boston", -2.4, 71, "light snow")
+    assert view.hours == [-2.4, -3.0]  # from this hour on, without the gaps
+    assert [(d.high, d.low, d.rain) for d in view.days] == [(0.4, -5.0, 80), (3.0, -1.2, 10)]
 
 
 async def test_defaults_to_where_he_is_and_gives_both_units() -> None:

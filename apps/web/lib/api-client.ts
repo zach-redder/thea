@@ -1,4 +1,5 @@
 import { keysToCamel, keysToSnake } from '@/lib/case-convert'
+import { inHologram } from '@/lib/layer'
 import type { LiveEvent } from '@/lib/live'
 
 // Contract: services/agent/src/thea_agent/api/v1/schemas.py (docs/api.md).
@@ -197,6 +198,15 @@ export type Today = {
   news: string[]
   /** Due today or overdue, until ticked off. */
   reminders: Reminder[]
+}
+
+export type Machine = {
+  /** Percent. */
+  cpu: number
+  /** GB, like the disks. */
+  memoryUsed: number
+  memory: number
+  disks: { name: string; free: number; size: number }[]
 }
 
 export type StatRange = '7d' | '30d' | '90d'
@@ -497,7 +507,8 @@ export const theaApi = {
     let wait = LIVE_RETRY_MS
     const connect = () => {
       const ws = (socket = new WebSocket(`${BASE_URL.replace(/^http/, 'ws')}/api/v1/ws`))
-      ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token: apiToken.get() }))
+      ws.onopen = () =>
+        ws.send(JSON.stringify({ type: 'auth', token: apiToken.get(), hologram: inHologram() }))
       ws.onmessage = (message) => {
         const frame = keysToCamel<{ type: string; event: LiveEvent }>(JSON.parse(message.data))
         if (frame.type === 'ready') wait = LIVE_RETRY_MS
@@ -582,6 +593,8 @@ export const theaApi = {
     ),
 
   today: () => request<Today>('GET', '/api/v1/today'),
+  /** How the computer she runs on is doing. Takes a second. */
+  machine: () => request<Machine>('GET', '/api/v1/machine'),
   projects: () => request<{ items: ProjectTile[] }>('GET', '/api/v1/projects'),
   finishReminder: (id: number) =>
     request<{ done: boolean }>('POST', `/api/v1/reminders/done?id=${encodeURIComponent(id)}`),

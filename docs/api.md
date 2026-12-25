@@ -55,7 +55,7 @@ See [security.md](security.md).
 | POST | `/api/v1/voice/transcribe` | the recording itself (WebM or MP4, up to 10 MB) | `{text}`; empty when nobody spoke |
 | GET | `/api/v1/voice/print` | | `{available, known, learning, seconds, needed, problem}`: whether the room knows Zach's voice |
 | POST | `/api/v1/voice/print` | `{do: "learn" \| "cancel" \| "forget"}` | The same, afterwards. 409 when the room isn't listening |
-| WS | `/api/v1/ws` | first message `{"type":"auth","token":"..."}` | Live channel: streamed replies now; push-to-talk audio, approvals, proactive pushes later |
+| WS | `/api/v1/ws` | first message `{"type":"auth","token":"..."}`; `"hologram": true` in it says views can be shown there | Live channel: streamed replies now; push-to-talk audio, approvals, proactive pushes later |
 
 - `session_id` is an integer. Leave it out to continue the current
   conversation: the most recent one active within the last 2 hours, from any
@@ -163,6 +163,7 @@ notification on the phone once that's built.
 | POST | `/api/v1/push/test` | — | Send a test → `{sent}`, how many devices took it |
 | GET | `/api/v1/today` | — | Agenda, habits due, news from connected accounts |
 | GET | `/api/v1/stats/summary` | `?range=7d` | Every measure with data (`7d`, `30d`, `90d`, `365d`), with the period before for comparison |
+| GET | `/api/v1/machine` | — | The computer she runs on: processor, memory, disks |
 | GET | `/api/v1/stats/series` | `?area=sleep&range=30d` | One area: sleep, activity, body, habits, calendar, github or thea |
 | POST | `/api/v1/habits/list` | `{search?, offset, limit}` | Habits with streaks and today's status |
 | POST | `/api/v1/habits/create` | `{name, frequency, category?}` | Start a habit. `frequency`: daily, weekdays, weekends, weekly, 3 times a week, days like `mon, wed, fri`, or anytime |

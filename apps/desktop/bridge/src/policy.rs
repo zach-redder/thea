@@ -125,7 +125,9 @@ impl Plan {
             Plan::Files(FileJob::Move { from, to } | FileJob::Copy { from, to }) => {
                 // Turned into a script by its new name, after what's in it was let through as a document.
                 let new_script = script(to) && (from.extension() != to.extension() || foreign(from));
-                (outside && runs(to)) || (wary && (shortcut(to) || new_script))
+                // A folder from somewhere else can have either of those in it.
+                let unseen = foreign(from) && (from.extension().is_none() || from.is_dir());
+                (outside && runs(to)) || (wary && (shortcut(to) || new_script || unseen))
             }
             Plan::Files(_) => false,
         }
@@ -545,7 +547,7 @@ static DISGUISED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r#"(?i)`\S|['"]\s*\+\s*['"]|\[char|&\s*[($]|(^|[\s;|{(])\.\s*[($]|['"]\s*-f\b|\w\^\w|-join\b|\b(set-alias|new-alias|sal)\b|createshortcut"#,
         r"|\b(ping|test-connection|test-netconnection|tnc)\b[^|;\n]*[$(@%]", // a name looked up can carry words out
-        r"|\b(python|py|node|deno|ruby|perl)\b[^|;\n]*\b(urllib|requests|socket|http|https|fetch|net|child_process)\b",
+        r"|\b(python|py|node|deno|ruby|perl)\b[^|;\n]*\b(http|https|fetch|net)\b",
     ))
     .expect("a valid pattern")
 });
@@ -583,13 +585,23 @@ fn counts(typed: &str) -> bool {
 
 /// The same, or hides what it is.
 fn slips_past(typed: &str) -> bool {
-    counts(typed) || DISGUISED.is_match(typed)
+    counts(typed) || DISGUISED.is_match(typed) || (INTERPRETER.is_match(typed) && GOES_OUT.is_match(typed))
 }
 
-/// How program code reaches the web or starts another program.
+static INTERPRETER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(python\w*|pyw?|node|deno|bun|ruby|perl)\b").expect("a valid pattern"));
+
+/// How program code reaches the web or starts another program. A backstop, like every list here: it catches the
+/// usual ways, not every way there is.
 static GOES_OUT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(urllib|requests|httpx|aiohttp|socket|child_process|subprocess|os\.(system|popen)|xmlhttp\w*)\b|\b(fetch|eval|exec)\s*\(")
-        .expect("a valid pattern")
+    Regex::new(concat!(
+        r"(?i)\b(urllib\d?|requests|httpx|aiohttp|websockets?|socket|http\.client|smtplib|ftplib|telnetlib|paramiko",
+        r"|ctypes|importlib|__import__|runpy|multiprocessing|child_process|worker_threads|subprocess|xmlhttp\w*",
+        r"|os\.(system|popen|startfile|exec\w+|spawn\w+|posix_spawn\w*)|open-uri|net/\w+|lwp|webbrowser)\b",
+        r"|\bfrom\s+os\s+import\b|\b(fetch|eval|exec|import|system|popen|spawn)\s*\(|%x\W",
+        r#"|['"](node:)?(https?|http2|net|dgram|tls|dns|vm|cluster)['"]"#,
+    ))
+    .expect("a valid pattern")
 });
 
 fn ends_in(path: &Path, kinds: &[&str]) -> bool {
@@ -1301,6 +1313,9 @@ mod tests {
             file(r"C:\code\build.ps1", "npm run build"),
             file(r"C:\code\page.js", "const a = `x${b}`; fetch"),
             file(r"C:\notes\curl.md", "curl https://example.test"),
+            file(r"C:\code\x.py", "import os\nprint(os.path.join(a, b))"),
+            Plan::Files(FileJob::Move { from: r"C:\Users\me\Downloads\a.pdf".into(), to: r"C:\docs\a.pdf".into() }),
+            Plan::Files(FileJob::Move { from: r"C:\code\kit".into(), to: r"C:\code\old".into() }),
             run("ping example.test"),
             run("& \"C:\\Program Files\\x\\x.exe\" --help"),
             run("git log --format=%s"),
@@ -1326,6 +1341,19 @@ mod tests {
             run("$s.CreateShortcut('a.lnk')"),
             file(r"C:\code\x.py", "import urllib.request as u\nu.urlopen(a)"),
             file(r"C:\code\x.mjs", "require('child_process')"),
+            file(r"C:\code\x.py", "import http.client"),
+            file(r"C:\code\x.py", "from os import system"),
+            file(r"C:\code\x.py", "import smtplib"),
+            file(r"C:\code\x.py", "import os\nos.startfile(a)"),
+            file(r"C:\code\x.py", "importlib.import_module(a)"),
+            file(r"C:\code\x.mjs", "import h from 'node:https'"),
+            file(r"C:\code\x.js", "const n = require('net')"),
+            file(r"C:\code\x.js", "new WebSocket(a)"),
+            file(r"C:\code\x.js", "await import(a)"),
+            file(r"C:\code\x.rb", "require 'net/http'"),
+            run("python -c \"import smtplib\""),
+            Plan::Files(FileJob::Move { from: r"C:\Users\me\Downloads\kit".into(), to: r"C:\code\kit".into() }),
+            Plan::Files(FileJob::Copy { from: r"C:\Users\me\Downloads".into(), to: r"C:\code\all".into() }),
             Plan::Files(FileJob::Append { path: r"C:\code\x.ps1".into(), text: "rl x".into() }),
             Plan::Files(FileJob::Move { from: r"C:\a.lnk".into(), to: r"C:\Users\me\Desktop\a.lnk".into() }),
             Plan::Files(FileJob::Copy { from: r"C:\Users\me\Downloads\a.ps1".into(), to: r"C:\code\a.ps1".into() }),

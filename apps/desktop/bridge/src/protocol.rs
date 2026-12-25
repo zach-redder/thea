@@ -62,6 +62,9 @@ pub enum FromAgent {
     DesktopNote {
         title: String,
         body: String,
+        /// What it's about, by how it begins: reminder-, soon-, go-, approval-...
+        #[serde(default)]
+        tag: String,
     },
 }
 

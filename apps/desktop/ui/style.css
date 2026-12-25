@@ -39,3 +39,20 @@ input {
   background: linear-gradient(180deg, #4fb3ff40, #4fb3ffbf 50%, #4fb3ff40) padding-box;
 }
 ::-webkit-scrollbar-thumb:hover { background: var(--arc) padding-box; }
+
+/* The question window floats like the rest of the hologram (apps/web/app/hologram/hologram.css), but solid enough
+   that every word of what's being allowed can be read. */
+body.hologram { box-sizing: border-box; padding: 12px; overflow: hidden; background: none; user-select: none; }
+body.hologram main {
+  height: 100%; margin: 0; border: 1px solid #4fb3ff66; border-radius: 24px;
+  background:
+    repeating-linear-gradient(0deg, #4fb3ff14 0 1px, transparent 1px 4px),
+    radial-gradient(120% 90% at 100% 50%, #1d4f7c, transparent 70%), #0c2138f5;
+  box-shadow: 0 0 14px #4fb3ff80; animation: unfold 420ms cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+body.hologram h1 { cursor: grab; text-shadow: 0 0 14px #4fb3ffbf; }
+body.hologram p { color: #a9c0df; }
+body.hologram pre { border-color: #2b5480; background: #050b16b3; user-select: text; }
+body.hologram button:not(.yes) { border-color: #4fb3ff99; color: #a6e1ff; }
+@keyframes unfold { from { opacity: 0; transform: translateX(60px) scale(0.7); filter: brightness(2.4); } }
+@media (prefers-reduced-motion: reduce) { body.hologram main { animation: none; } }

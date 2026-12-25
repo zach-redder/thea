@@ -70,11 +70,12 @@ class DesktopAnswer(Message):
 
 
 class DesktopNote(Message):
-    """Agent -> app: show a native notification."""
+    """Agent -> app: show this on the PC, as a hologram or a native notification."""
 
     kind: Literal["desktop_note"] = "desktop_note"
     title: str
     body: str
+    tag: str = "thea"  # what it's about, by how it begins: reminder-, soon-, go-, approval-, helper...
 
 
 class DesktopAsking(Message):

@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, SerializeAsAny
 
 MAX_BEHIND = 500
 
@@ -42,15 +42,37 @@ class LiveChanged(BaseModel):
 
     type: Literal["changed"] = "changed"
     area: str  # the tool's group: habits, reminders, personal_records...
+    title: str | None = None  # what to show for it, if anything: "Reminder set"
+    detail: str | None = None
+
+
+class LiveShow(BaseModel):
+    """Something to look at while she talks: the weather, the day, a list she made."""
+
+    type: Literal["show"] = "show"
+    view: SerializeAsAny[BaseModel]  # tools/views.py
+
+
+class LiveHelpers(BaseModel):
+    """What her helpers are working on right now; empty once they're all done."""
+
+    type: Literal["helpers"] = "helpers"
+    tasks: list[str]
 
 
 class LiveFeed:
     def __init__(self) -> None:
         self._screens: set[asyncio.Queue[BaseModel | None]] = set()
+        self._holograms: set[asyncio.Queue[BaseModel | None]] = set()
 
     @property
     def watched(self) -> bool:
         return bool(self._screens)
+
+    @property
+    def projected(self) -> bool:
+        """Whether one of them is the hologram over the PC's screens, where instruments appear."""
+        return bool(self._holograms & self._screens)
 
     def publish(self, event: BaseModel) -> None:
         for screen in list(self._screens):
@@ -62,11 +84,14 @@ class LiveFeed:
                 screen.put_nowait(None)
 
     @contextmanager
-    def watch(self) -> Iterator[asyncio.Queue[BaseModel | None]]:
+    def watch(self, *, hologram: bool = False) -> Iterator[asyncio.Queue[BaseModel | None]]:
         """Events from now on. None: this screen fell behind, so it has to start over."""
         screen: asyncio.Queue[BaseModel | None] = asyncio.Queue(MAX_BEHIND)
         self._screens.add(screen)
+        if hologram:
+            self._holograms.add(screen)
         try:
             yield screen
         finally:
+            self._holograms.discard(screen)
             self._screens.discard(screen)

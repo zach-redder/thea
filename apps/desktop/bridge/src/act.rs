@@ -5,11 +5,12 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::Duration;
 
 use base64::prelude::{Engine, BASE64_STANDARD};
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
+use serde::Serialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 
@@ -40,6 +41,86 @@ struct View {
 static VIEW: Mutex<Option<View>> = Mutex::new(None);
 /// Held while the mouse and keyboard are hers.
 static HANDS: Mutex<()> = Mutex::new(());
+
+/// Where she is at work and with what, for the effects on the screen (the app's hologram). Real screen pixels.
+/// Never the words she types: only how many letters.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum Seen {
+    /// The mouse and keyboard are hers, on this screen.
+    Hands {
+        screen: Area,
+    },
+    HandsOff,
+    Move {
+        x: i32,
+        y: i32,
+    },
+    Click {
+        x: i32,
+        y: i32,
+        how: &'static str,
+    },
+    Scroll {
+        amount: i32,
+    },
+    Type {
+        letters: usize,
+    },
+    Press {
+        keys: String,
+    },
+    /// She has just looked at all of this.
+    Look {
+        screen: Area,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Area {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+type Watcher = Box<dyn Fn(Seen) + Send + Sync>;
+static WATCHER: OnceLock<Watcher> = OnceLock::new();
+
+/// Who hears what she does, as it happens. It mustn't take long: her hands wait for it.
+pub fn on_act(watcher: impl Fn(Seen) + Send + Sync + 'static) {
+    let _ = WATCHER.set(Box::new(watcher));
+}
+
+fn tell(seen: Seen) {
+    if let Some(watcher) = WATCHER.get() {
+        watcher(seen);
+    }
+}
+
+/// Says she's done however the work ends.
+struct AtWork;
+
+impl Drop for AtWork {
+    fn drop(&mut self) {
+        tell(Seen::HandsOff);
+    }
+}
+
+fn seen(step: &Step, view: View) -> Option<Seen> {
+    let click = |x: i32, y: i32, how| view.place(x, y).ok().map(|(x, y)| Seen::Click { x, y, how });
+    match step {
+        Step::Click { x, y } => click(*x, *y, "once"),
+        Step::DoubleClick { x, y } => click(*x, *y, "twice"),
+        Step::RightClick { x, y } => click(*x, *y, "right"),
+        Step::Move { x, y } => view.place(*x, *y).ok().map(|(x, y)| Seen::Move { x, y }),
+        Step::Scroll { amount, .. } => Some(Seen::Scroll { amount: *amount }),
+        Step::Type { text } => Some(Seen::Type { letters: text.chars().count() }),
+        // One letter pressed is typing, and words aren't shown.
+        Step::Press { keys } if letter(keys).is_some() => Some(Seen::Type { letters: 1 }),
+        Step::Press { keys } => Some(Seen::Press { keys: keys.clone() }),
+    }
+}
 
 /// What she typed in each window and hasn't sent with Enter, so words can't be split over requests to pass.
 #[derive(Default)]
@@ -126,6 +207,11 @@ impl View {
         let real = |v: i32| (f64::from(v) * self.scale).round() as i32;
         Ok((self.left + real(x), self.top + real(y)))
     }
+
+    fn area(&self) -> Area {
+        let real = |v: u32| (f64::from(v) * self.scale).round() as i32;
+        Area { left: self.left, top: self.top, width: real(self.width), height: real(self.height) }
+    }
 }
 
 fn said<E: std::fmt::Display>(what: &'static str) -> impl Fn(E) -> String {
@@ -143,6 +229,13 @@ pub fn clipboard() -> Result<String, String> {
 /// The screen she looked at last, so what she sees after clicking is the same one.
 pub fn last_screen() -> usize {
     VIEW.lock().unwrap_or_else(|e| e.into_inner()).map_or(1, |v| v.screen)
+}
+
+/// Says that she has looked, for a screenshot that was asked for. The ones after each click would only flicker.
+pub fn looked() {
+    if let Some(view) = *VIEW.lock().unwrap_or_else(|e| e.into_inner()) {
+        tell(Seen::Look { screen: view.area() });
+    }
 }
 
 /// A screen as (description, base64 JPEG), small enough for the model to read cheaply. 1 is the main one.
@@ -241,6 +334,8 @@ pub fn input(steps: &[Step], stop: &AtomicBool, asked: bool, caution: Caution) -
     if asked {
         BEFORE.lock().unwrap_or_else(|e| e.into_inner()).agreed(windows::front_id());
     }
+    tell(Seen::Hands { screen: view.area() });
+    let _at_work = AtWork;
     let mut judged = None; // the window its words were judged for: a click can bring up another
     each_step(steps, view, stop, |at, step| {
         let under = match step {
@@ -259,6 +354,9 @@ pub fn input(steps: &[Step], stop: &AtomicBool, asked: bool, caution: Caution) -
                 return Err(ASKS_HERE.into());
             }
             judged = Some(windows::front_id());
+        }
+        if let Some(seen) = seen(step, view) {
+            tell(seen);
         }
         let from = windows::front_id();
         let result = perform(&mut hands, step, view);
@@ -614,6 +712,20 @@ pub(crate) fn shorten(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_effects_show_where_she_is_but_not_what_she_types() {
+        let view = View { left: 2560, top: 174, width: 1280, height: 720, scale: 1.5, screen: 2 };
+        let at = Seen::Click { x: 2710, y: 324, how: "twice" };
+        assert_eq!(seen(&Step::DoubleClick { x: 100, y: 100 }, view), Some(at));
+        assert_eq!(seen(&Step::Click { x: 5000, y: 1 }, view), None);
+        assert_eq!(seen(&Step::Type { text: "h\u{e9}llo".into() }, view), Some(Seen::Type { letters: 5 }));
+        assert_eq!(seen(&Step::Press { keys: "a".into() }, view), Some(Seen::Type { letters: 1 }));
+        assert_eq!(seen(&Step::Press { keys: "ctrl+s".into() }, view), Some(Seen::Press { keys: "ctrl+s".into() }));
+        assert_eq!(view.area(), Area { left: 2560, top: 174, width: 1920, height: 1080 });
+        let sent = serde_json::to_value(Seen::HandsOff).unwrap();
+        assert_eq!(sent, serde_json::json!({"do": "hands_off"}));
+    }
 
     #[test]
     fn clicks_land_where_the_picture_showed_them() {

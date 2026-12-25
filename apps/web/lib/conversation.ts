@@ -7,6 +7,7 @@ import { audioContext, SpeechPlayer } from '@/lib/audio-out'
 import { resting } from '@/lib/ears'
 import { lookAgain } from '@/lib/her-state'
 import { ELSEWHERE, watch, type LiveEvent } from '@/lib/live'
+import { inHologram } from '@/lib/layer'
 import { Mic, micProblem } from '@/lib/mic'
 import { play } from '@/lib/sound'
 import { errorText, reloadAll } from '@/lib/use-loaded'
@@ -79,6 +80,7 @@ const GOODBYE =
 class ConversationStore {
   private state = INITIAL
   private listeners = new Set<() => void>()
+  private audience = new Set<(event: LiveEvent) => void>()
   private mic = new Mic()
   private player = new SpeechPlayer()
   private sessionId: number | undefined
@@ -106,6 +108,12 @@ class ConversationStore {
     return () => void this.listeners.delete(listener)
   }
   snapshot = () => this.state
+
+  /** Every live event as it comes in, for what isn't part of the conversation. */
+  overhear = (listener: (event: LiveEvent) => void) => {
+    this.audience.add(listener)
+    return () => void this.audience.delete(listener)
+  }
 
   private set(change: Partial<Conversation>): void {
     this.state = { ...this.state, ...change }
@@ -179,6 +187,7 @@ class ConversationStore {
   private here = () => this.turn !== null || this.state.mode !== 'off'
 
   private onLive = (event: LiveEvent): void => {
+    this.audience.forEach((l) => l(event))
     if (event.type === 'changed') return reloadAll()
     if (event.type === 'mode') return this.switched(event.mode, event.by)
     if (event.type === 'stop') {
@@ -207,7 +216,8 @@ class ConversationStore {
       if (this.shown.reply === null) this.shown.reply = this.addLine('thea', reply)
       else this.setLine(this.shown.reply, () => reply)
     }
-    if (event.type === 'approval') play('attention')
+    // The hologram and the dashboard run side by side on the PC: only one of them rings.
+    if (event.type === 'approval' && !inHologram()) play('attention')
     this.set({
       orb: now.orb,
       hearing: now.hearing,

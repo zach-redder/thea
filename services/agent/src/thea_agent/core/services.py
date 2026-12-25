@@ -18,12 +18,13 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import Depends, HTTPException, Request, status
+from pydantic import BaseModel
 from redis.asyncio import Redis
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.desktop import DesktopLink
-from thea_agent.channels.live import LiveChanged, LiveFeed, LiveMode, LiveRemark
+from thea_agent.channels.live import LiveChanged, LiveFeed, LiveHelpers, LiveMode, LiveRemark, LiveShow
 from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, send_web_push
 from thea_agent.channels.voice import RoomVoice, VoiceClient, VoiceUnavailable
 from thea_agent.core.config import Settings
@@ -70,10 +71,12 @@ from thea_agent.stats.habits import HabitBook, habit_tools
 from thea_agent.stats.numbers import StatsBook, stats_tool
 from thea_agent.stats.records import record_tools
 from thea_agent.stats.today import TodayView
+from thea_agent.tools.cards import Card
 from thea_agent.tools.catalog import build_registry, make_platforms
 from thea_agent.tools.desktop import app_opener, desktop_tools
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor
 from thea_agent.tools.registry import ToolContext, ToolFailure
+from thea_agent.tools.views import show_tool
 from thea_db.awareness_store import AwarenessStore
 from thea_db.control_store import ControlStore
 from thea_db.db import make_engine, make_session_factory, transaction
@@ -145,6 +148,7 @@ class AppServices:
 
 HTTP_TIMEOUT_S = 10.0
 REPORT_TTL_S = 4 * 60 * 60
+HELPER_CHARS = 80  # of a task, on the screen
 DEFAULT_TRANSCRIPTS_DIR = Path.home() / "Documents" / "THEA" / "Transcripts"
 DEFAULT_WEB_URL = "http://localhost:3000"
 DEFAULT_VOICE_URL = "http://127.0.0.1:8010"
@@ -222,7 +226,18 @@ def assemble_services(
     writer = MemoryWriter(embedder)
     transcripts = Transcripts(TranscriptStore(redis), session_factory, extraction_llm, transcripts_dir)
     helpers = Helpers(lambda session_id, report: tell(session_id, report))
+
+    def helping() -> None:
+        live.publish(LiveHelpers(tasks=[j.task[:HELPER_CHARS] for j in helpers.jobs if j.state == "running"]))
+
+    helpers.on_change = helping
+
+    def show(view: BaseModel) -> bool:
+        live.publish(LiveShow(view=view))
+        return live.projected
+
     own = [
+        show_tool(show),
         *helper_tools(helpers),
         mode_tool(session_factory, lambda mode, by: switched(mode, by), clock),
         *habit_tools(habits),
@@ -257,8 +272,9 @@ def assemble_services(
     )
     github, calendar = GitHub(keys.github, http), GoogleCalendar(accounts, http)
 
-    def changed(area: str) -> None:
-        live.publish(LiveChanged(area=area))
+    def changed(area: str, card: Card | None) -> None:
+        title, detail = card or (None, None)
+        live.publish(LiveChanged(area=area, title=title, detail=detail))
         if area == CALENDAR_GROUP:
             nudges.look_again()
 
@@ -269,6 +285,7 @@ def assemble_services(
         clock=clock,
         on_waiting=lambda a: notifier.nudge(a, control),
         on_changed=changed,
+        on_view=lambda view: live.publish(LiveShow(view=view)),
     )
     today = TodayView(session_factory, calendar, habits, awareness, reminders)
     voice = voice or VoiceClient(DEFAULT_VOICE_URL, None)

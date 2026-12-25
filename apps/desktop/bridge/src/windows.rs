@@ -133,6 +133,32 @@ pub fn front_id() -> isize {
     system::front_id()
 }
 
+/// Where the window with this title is, for the brackets around it. It's the title `find` gave.
+pub fn area(title: &str) -> Option<crate::act::Area> {
+    system::area(pick(title, &system::open()).ok()?.handle)
+}
+
+/// Where the mouse is.
+pub fn pointer() -> Option<(i32, i32)> {
+    system::pointer()
+}
+
+/// Whether what's in front fills its whole screen: a game, a film, a presentation. A maximized window doesn't.
+pub fn fills_the_screen() -> bool {
+    system::fills_the_screen()
+}
+
+/// Makes a window of the app float over everything without being in the way: not in Alt+Tab, never in front by
+/// itself. `through`: the mouse goes to what's under it. `keys`: it may have the keyboard.
+pub fn float(handle: isize, through: bool, keys: bool) {
+    system::float(handle, through, keys);
+}
+
+/// Back on top of the other windows that stay on top, without the keyboard.
+pub fn raise(handle: isize) {
+    system::raise(handle);
+}
+
 /// Whether her own window is in front, where a press could answer a question that is meant for Zach.
 pub fn hers_in_front() -> bool {
     is_hers(system::front_program(), &system::front().0)
@@ -238,20 +264,26 @@ mod job {
 #[cfg(windows)]
 mod system {
     use windows_sys::core::BOOL;
-    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, POINT, RECT};
+    use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
     use windows_sys::Win32::System::SystemInformation::GetTickCount;
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextW,
-        GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow, ShowWindow,
-        WindowFromPoint, GA_ROOT, GWL_EXSTYLE, GW_OWNER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WM_CLOSE,
-        WS_EX_TOOLWINDOW,
+        EnumWindows, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowLongW,
+        GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
+        SetForegroundWindow, SetPropW, SetWindowLongW, SetWindowPos, ShowWindow, WindowFromPoint, GA_ROOT, GWL_EXSTYLE,
+        GW_OWNER, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WM_CLOSE,
+        WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     };
 
     use super::Open;
+    use crate::act::Area;
     use crate::policy::WindowAct;
 
     fn title(window: HWND) -> String {
@@ -268,6 +300,69 @@ mod system {
         let window = unsafe { GetForegroundWindow() };
         let length = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
         (title(window), String::from_utf16_lossy(&class[..length.max(0) as usize]))
+    }
+
+    pub fn pointer() -> Option<(i32, i32)> {
+        let mut at = POINT { x: 0, y: 0 };
+        // SAFETY: the struct outlives the call.
+        (unsafe { GetCursorPos(&mut at) } != 0).then_some((at.x, at.y))
+    }
+
+    pub fn area(handle: isize) -> Option<Area> {
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        // Without the invisible border Windows counts to a window.
+        // SAFETY: the struct outlives the call and its size is passed; a dead window gives an error.
+        let failed = unsafe {
+            let size = size_of::<RECT>() as u32;
+            DwmGetWindowAttribute(handle as HWND, DWMWA_EXTENDED_FRAME_BOUNDS as u32, (&raw mut r).cast(), size)
+        } != 0;
+        // SAFETY: only reads.
+        let gone = failed || unsafe { IsIconic(handle as HWND) } != 0;
+        (!gone).then_some(Area { left: r.left, top: r.top, width: r.right - r.left, height: r.bottom - r.top })
+    }
+
+    pub fn fills_the_screen() -> bool {
+        let (_, class) = front();
+        if ["Progman", "WorkerW", "Shell_TrayWnd", "XamlExplorerHostIslandWindow"].contains(&class.as_str()) {
+            return false; // the desktop itself
+        }
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..unsafe { std::mem::zeroed() } };
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        // SAFETY: both structs outlive the calls; null (no window in front) makes them fail.
+        let known = unsafe {
+            let window = GetForegroundWindow();
+            GetWindowRect(window, &mut r) != 0
+                && GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &mut info) != 0
+        };
+        let m = info.rcMonitor;
+        known && r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+    }
+
+    pub fn float(handle: isize, through: bool, keys: bool) {
+        let window = handle as HWND;
+        let mut style = WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+        if through {
+            style |= WS_EX_TRANSPARENT | WS_EX_LAYERED;
+        }
+        if !keys {
+            style |= WS_EX_NOACTIVATE;
+        }
+        // SAFETY: plain changes to a window of this app; one that has gone is ignored.
+        unsafe {
+            let kept = GetWindowLongW(window, GWL_EXSTYLE) as u32
+                & !(WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_APPWINDOW);
+            SetWindowLongW(window, GWL_EXSTYLE, (kept | style) as i32);
+            // It covers the screens but isn't a full-screen program: without this the taskbar could step aside.
+            let name: Vec<u16> = "NonRudeHWND\0".encode_utf16().collect();
+            SetPropW(window, name.as_ptr(), 1 as HANDLE);
+        }
+    }
+
+    pub fn raise(handle: isize) {
+        // SAFETY: as above.
+        unsafe {
+            SetWindowPos(handle as HWND, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
     }
 
     pub fn front_id() -> isize {
@@ -379,8 +474,20 @@ mod system {
 #[cfg(not(windows))]
 mod system {
     use super::Open;
+    use crate::act::Area;
     use crate::policy::WindowAct;
 
+    pub fn pointer() -> Option<(i32, i32)> {
+        None
+    }
+    pub fn area(_: isize) -> Option<Area> {
+        None
+    }
+    pub fn fills_the_screen() -> bool {
+        false
+    }
+    pub fn float(_: isize, _: bool, _: bool) {}
+    pub fn raise(_: isize) {}
     pub fn front() -> (String, String) {
         Default::default()
     }

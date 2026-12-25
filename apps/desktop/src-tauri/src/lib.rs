@@ -2,6 +2,7 @@
 //! native notifications, and the bridge that lets her use this PC one confirmed action at a time.
 
 mod ask;
+mod layer;
 mod link;
 mod settings;
 mod tray;
@@ -26,9 +27,15 @@ pub fn run() {
         )
         .manage(ask::Desk::default())
         .manage(link::Link::default())
+        .manage(layer::Layer::default())
         .invoke_handler(tauri::generate_handler![
             ask::pending,
             ask::decide,
+            layer::layer_ready,
+            layer::layer_solid,
+            layer::layer_keys,
+            layer::layer_open,
+            layer::layer_hide,
             windows::load_settings,
             windows::save_settings
         ])
@@ -42,6 +49,7 @@ pub fn run() {
             }
             windows::show(handle);
             tauri::async_runtime::spawn(link::run(handle.clone()));
+            layer::start(handle);
             Ok(())
         })
         .run(tauri::generate_context!())

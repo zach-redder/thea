@@ -96,6 +96,10 @@ pub async fn ask(app: &AppHandle, id: &str, plan: &Plan) -> Option<bool> {
     let window = app.get_webview_window("ask")?;
     let _ = window.emit_to("ask", "question", ());
     let _ = window.center();
+    #[cfg(windows)]
+    if let Ok(handle) = window.hwnd() {
+        thea_bridge::windows::raise(handle.0 as isize); // over the hologram
+    }
     let _ = window.show(); // without taking the keyboard: what you're typing can't answer it
     match tokio::time::timeout(TIME_TO_ANSWER, heard).await {
         Ok(answer) => Some(answer.unwrap_or(false)),
@@ -106,8 +110,11 @@ pub async fn ask(app: &AppHandle, id: &str, plan: &Plan) -> Option<bool> {
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let window = WebviewWindowBuilder::new(app, "ask", WebviewUrl::App("ask.html".into()))
         .title("THEA is asking")
-        .inner_size(520.0, 400.0)
-        .resizable(true)
+        .inner_size(560.0, 440.0)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
         .minimizable(false)
         .maximizable(false)
         .always_on_top(true)

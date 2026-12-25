@@ -33,6 +33,7 @@ from thea_agent.runtime.preferences import preference_tools
 from thea_agent.tools.catalog import build_registry
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolFinished, ToolStarted, fence
 from thea_agent.tools.registry import ToolContext, ToolOutput, ToolRegistry, ToolSpec
+from thea_agent.tools.views import MusicView
 from thea_db.control_store import ControlStore, PendingApproval
 from thea_db.models.thea import Config, Tools
 from thea_db.repositories import conversation_repo, mode_repo, prompts_repo, tool_repo
@@ -678,14 +679,30 @@ async def test_she_already_sees_the_screen_when_it_is_about_the_screen(
 async def test_screens_hear_about_what_a_tool_changed(
     config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
 ) -> None:
-    changed: list[str] = []
+    changed: list[Any] = []
     write = ToolSpec("add_it", "writing", "Add.", SCHEMA, Recorder(), writes=True, act_then_tell=True)
+    write = dataclasses.replace(write, summarize=lambda a: "It")
     db_session.execute(update(Tools).where(Tools.name == "writing").values(requires_confirm=False))
     llm = ScriptedLLM([("look_up", {}), ("add_it", {})], "Added.")
     registry = ToolRegistry([specs(Recorder(), Recorder())[0], write])
-    runner, _ = make_runner(db_session_factory, redis_async, llm, registry, on_changed=changed.append)
+    runner, _ = make_runner(db_session_factory, redis_async, llm, registry, on_changed=lambda *c: changed.append(c))
     _ = [e async for e in runner.run("add it", channel=ChannelKind.WEB)]
-    assert changed == ["writing"]
+    assert changed == [("writing", ("Done", "It"))]
+
+
+async def test_screens_get_the_picture_that_comes_with_an_answer(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    async def playing(args: dict[str, Any], ctx: ToolContext) -> str:
+        return ToolOutput("Playing Song by Band", view=MusicView(title="Song", by="Band"))
+
+    shown: list[Any] = []
+    llm = ScriptedLLM([("music", {})], "There.")
+    registry = ToolRegistry([ToolSpec("music", "reading", "Play.", SCHEMA, playing)])
+    runner, _ = make_runner(db_session_factory, redis_async, llm, registry, on_view=shown.append)
+    _ = [e async for e in runner.run("music please", channel=ChannelKind.WEB)]
+    assert shown == [MusicView(title="Song", by="Band")]
+    assert "Playing Song" in tool_results(llm.calls[1])[0]["content"]
 
 
 async def test_a_helper_in_a_private_conversation_can_write_nothing_down(

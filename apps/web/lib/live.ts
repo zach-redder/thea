@@ -1,4 +1,5 @@
 import type { Mode, PendingApproval, StreamEvent } from '@/lib/api-client'
+import type { View } from '@/lib/hologram'
 
 type RoomState = 'idle' | 'listening' | 'hearing' | 'speaking'
 
@@ -13,7 +14,11 @@ export type LiveEvent =
   /** Whatever any screen is still saying ends. */
   | { type: 'stop' }
   /** Something she keeps was changed, so what's on screen may be out of date. */
-  | { type: 'changed'; area: string }
+  | { type: 'changed'; area: string; title?: string | null; detail?: string | null }
+  /** Something to look at while she talks; the hologram shows it. */
+  | { type: 'show'; view: View }
+  /** What her helpers are working on; empty once they're done. */
+  | { type: 'helpers'; tasks: string[] }
   | StreamEvent
 
 /** A conversation that isn't happening on this screen: the last question asked in a room, and her answer. */

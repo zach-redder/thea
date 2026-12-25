@@ -196,12 +196,12 @@ class DesktopLink:
             logger.warning("couldn't reach the desktop app (%s)", type(err).__name__)
             self.detach(app)
 
-    async def note(self, title: str, body: str) -> bool:
-        """A native notification, if the app is there to show it."""
+    async def note(self, title: str, body: str, tag: str = "thea") -> bool:
+        """On the PC's screen, if the app is there to show it."""
         app = self._app
         if app is None:
             return False
-        await self._send(app, DesktopNote(title=title, body=body))
+        await self._send(app, DesktopNote(title=title, body=body, tag=tag))
         return self._app is app
 
     def started(self, request_id: UUID, task: str, folder: str) -> None:

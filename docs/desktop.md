@@ -1,17 +1,19 @@
 # Desktop
 
-The desktop app (`apps/desktop`, Tauri 2) does two things:
+The desktop app (`apps/desktop`, Tauri 2) does three things:
 
 1. **THEA on your desktop:** her window, a tray icon, native notifications, and
    push-to-talk from any program with **Ctrl+Alt+Space**.
 2. **THEA using your desktop:** she opens things, looks at the screen, works with
    files and windows, runs commands, uses the mouse and keyboard, and starts
    Claude Code. The app asks you first about what can't be taken back.
+3. **THEA over your desktop:** her orb and what she shows, floating above your windows.
 
 Decisions: [ADR 0006](decisions/0006-tauri-desktop.md),
 [ADR 0016](decisions/0016-desktop-bridge-inside-the-app.md),
-[ADR 0020](decisions/0020-asking-only-when-it-counts.md) and
-[ADR 0025](decisions/0025-relaxed-and-a-spoken-yes.md).
+[ADR 0020](decisions/0020-asking-only-when-it-counts.md),
+[ADR 0025](decisions/0025-relaxed-and-a-spoken-yes.md) and
+[ADR 0026](decisions/0026-the-hologram.md).
 
 ## Using it
 
@@ -29,6 +31,35 @@ Decisions: [ADR 0006](decisions/0006-tauri-desktop.md),
 | Hold Ctrl+Alt+Space | Talk; let go to send |
 | Tap it | Hands-free; tap again to stop |
 | F11 | Full screen, and back |
+
+## The hologram
+
+At rest only the orb is there. Everything else unfolds from it when it matters and folds back by itself.
+
+| You | She |
+|---|---|
+| Tap the orb | Listens; tap again to stop. The same as in the dashboard |
+| Drag it | Stays there, on either screen, also after a restart |
+| Point at it | Shows the controls: microphone, type, your day, this computer, dashboard, hide, mode, and stop while she's busy |
+| Drag a panel | Leaves it there until you're done with it |
+| Scroll on a panel | Makes it bigger or smaller |
+| Throw it off the screen or into the orb, or right-click it | Puts it away |
+
+What shows up: the weather, your agenda, music, your day, habits, the PC, facts, steps and bars she puts together
+herself (`show_on_screen`), reminders and alerts, what she saved or noticed, her words while you talk, and questions that wait for
+a yes. While she uses the mouse and keyboard you see where.
+
+- **It doesn't get in the way.** Clicks go through to your windows except on the orb and the panels. It never takes the
+  keyboard, unless you open the chat. It hides while something fills the whole screen, like a game or a film.
+- **It stays private.** Windows leaves it out of screenshots, recordings and shared screens, hers included.
+- **Off:** hide it from the orb, or **Show the hologram** in the tray menu.
+- What it can't do: Windows draws nothing over a program in exclusive full screen, and this is light on a monitor, not in the
+  air ([hardware.md](hardware.md#a-hologram-in-the-room)).
+
+How it works: one transparent window over all the screens shows `/hologram` from the web app. The page tells the app which parts
+can be touched (`layer_solid`); the app watches the pointer and lets everything else through. What the bridge does arrives
+as `act` events, notes as `note`, and what she shows over the live channel. Only this window, only on her own
+address, may call those few commands.
 
 ## How a request travels
 
@@ -139,4 +170,7 @@ something for 20 seconds, she may say one thing about it, and usually doesn't
 | `apps/desktop/src-tauri/src/link.rs` | The connection |
 | `apps/desktop/src-tauri/src/ask.rs`, `ui/ask.*` | The question |
 | `apps/desktop/src-tauri/src/windows.rs`, `tray.rs` | Windows, tray, push-to-talk |
+| `apps/desktop/src-tauri/src/layer.rs` | The hologram's window |
+| `apps/web/components/hologram/`, `lib/hologram.ts`, `lib/layer.ts` | What's drawn in it, and where |
+| `services/agent/.../tools/views.py`, `cards.py` | What she can show |
 | `services/agent/.../channels/desktop.py` | The agent's end |

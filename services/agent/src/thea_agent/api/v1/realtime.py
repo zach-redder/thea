@@ -6,12 +6,12 @@ Protocol: client sends {"type": "auth", "token"} first, the server answers {"typ
 doing, what was asked there and how she answers, and what she says unasked (channels/live.py).
 
 Browsers can't set an Authorization header on a WebSocket, so the token travels
-as the first message: {"type": "auth", "token": "..."}. Nothing else is read or
+as the first message: {"type": "auth", "token": "...", "hologram"?: true}. Nothing else is read or
 sent until that check passes.
 """
 
 import asyncio
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, ValidationError
@@ -28,19 +28,23 @@ router = APIRouter(tags=["realtime"])
 AUTH_TIMEOUT_SECONDS = 5.0
 
 
-async def authenticated(websocket: WebSocket, expected: str | None) -> bool:
+async def authenticated(websocket: WebSocket, expected: str | None) -> dict[str, Any] | None:
+    """Its first message, once the token in it is right."""
     try:
         first = await asyncio.wait_for(websocket.receive_json(), timeout=AUTH_TIMEOUT_SECONDS)
     except (TimeoutError, ValueError, WebSocketDisconnect):
-        return False
-    token = first.get("token") if isinstance(first, dict) and first.get("type") == "auth" else None
-    return token_matches(token if isinstance(token, str) else None, expected)
+        return None
+    if not isinstance(first, dict) or first.get("type") != "auth":
+        return None
+    token = first.get("token")
+    return first if token_matches(token if isinstance(token, str) else None, expected) else None
 
 
 @router.websocket("/ws")
 async def realtime(websocket: WebSocket, settings: Annotated[Settings, Depends(get_settings)]) -> None:
     await websocket.accept()
-    if not await authenticated(websocket, configured_token(settings)):
+    hello = await authenticated(websocket, configured_token(settings))
+    if hello is None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
@@ -50,7 +54,7 @@ async def realtime(websocket: WebSocket, settings: Annotated[Settings, Depends(g
         await websocket.close(code=status.WS_1011_INTERNAL_ERROR)
         return
 
-    with services.live.watch() as screen:
+    with services.live.watch(hologram=hello.get("hologram") is True) as screen:
         await websocket.send_json({"type": "ready"})
         showing = asyncio.create_task(_show(websocket, screen))
         try:

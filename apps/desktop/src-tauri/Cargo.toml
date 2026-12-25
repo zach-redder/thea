@@ -1,6 +1,6 @@
 [package]
 name = "thea-desktop"
-version = "0.3.1"
+version = "0.4.0"
 description = "THEA on the desktop: the web UI in a native window, push-to-talk, and the confirmed bridge to this PC."
 edition = "2021"
 

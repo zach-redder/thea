@@ -190,6 +190,19 @@ class HomeAct(BaseModel):
     confirmed: bool = False
 
 
+class MachineDisk(BaseModel):
+    name: str
+    free: float  # GB, like the memory
+    size: float
+
+
+class MachineResponse(BaseModel):
+    cpu: float  # percent
+    memory_used: float
+    memory: float
+    disks: list[MachineDisk]
+
+
 class ListeningSwitch(BaseModel):
     on: bool
 

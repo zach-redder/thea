@@ -72,7 +72,7 @@ fn main(app: &AppHandle) -> Result<(), String> {
 }
 
 /// Pairs the page with the token already given here. Only on her own address, and only if it isn't yet.
-fn pair(web: &str, token: &str) -> String {
+pub fn pair(web: &str, token: &str) -> String {
     let (web, token) = (serde_json::json!(web), serde_json::json!(token));
     format!(
         "window.__THEA_DESKTOP__ = true; \
@@ -134,8 +134,8 @@ pub async fn save_settings(
     api: String,
     token: String,
 ) -> Result<(), String> {
-    let (access, free) = settings::load(&app).map_or((true, true), |s| (s.access, s.free));
-    let new = Settings::new(&web, &api, access, free)?;
+    let (access, free, hologram) = settings::load(&app).map_or((true, true, true), |s| (s.access, s.free, s.hologram));
+    let new = Settings { hologram, ..Settings::new(&web, &api, access, free)? };
     let token = token.trim();
     if !token.is_empty() {
         settings::save_token(token)?;
@@ -148,6 +148,7 @@ pub async fn save_settings(
         old.destroy().map_err(|e| e.to_string())?;
     }
     main(&app)?;
+    crate::layer::again(&app);
     if let Some(window) = app.get_webview_window("setup") {
         let _ = window.close();
     }
