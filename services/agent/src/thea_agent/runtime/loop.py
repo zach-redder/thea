@@ -14,7 +14,8 @@ from __future__ import annotations
 import asyncio
 import itertools
 import logging
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping, Sequence
+import re
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -28,7 +29,7 @@ from thea_agent.llm.claude_client import Done, LLMUnavailable, StreamEvent, Text
 from thea_agent.memory.retrieval import Recalled
 from thea_agent.runtime import context_builder
 from thea_agent.runtime.context_builder import ClaudeRequest, LiveContext, MemoryNote, PromptLayers, Turn
-from thea_agent.runtime.intent_router import route
+from thea_agent.runtime.intent_router import asks_for_action, route
 from thea_agent.runtime.modes import OFF_REPLY, REPLIES, wanted
 from thea_agent.runtime.persona_guard import find_banned
 from thea_agent.runtime.phone import phone_lines
@@ -58,12 +59,51 @@ TURN_DEADLINE_S = 90.0
 # A previous reply this long was a considered answer: keep its follow-ups on the default model.
 DEEP_REPLY_WORDS = 60
 # Tool rounds per turn before she stops and says so; a runaway loop costs money on every round.
-MAX_TOOL_ROUNDS = 6
-PC_TOOL_ROUNDS = 20  # looking and clicking takes many small steps
+MAX_TOOL_ROUNDS = 12
+PC_TOOL_ROUNDS = 30  # looking and clicking takes many small steps
 PC_REPLY_TOKENS = 4000  # room to write a file
+TOOL_TURN_TOKENS = 1000  # a tool's arguments have to fit too, however short the reply
 PICTURES_KEPT = 2  # older screenshots only cost: the screen has changed since
 # Work on the PC that takes judgment: from here on the better model does it.
 PC_WORK = frozenset(f"desktop_{name}" for name in ("screenshot", "input", "command", "files", "windows"))
+NOT_FOR_HELPERS = frozenset({"helpers_start", "helpers_status", "mode_switch"})
+# He means what's in front of him, so she looks before answering instead of saying that she will.
+_ABOUT_THE_SCREEN = re.compile(
+    r"\b(?:(?:my|the|this|on) (?:screen|monitor)|look at (?:this|that|it)|(?:do|can) you see"
+    r"|what am i (?:looking at|doing)"
+    r"|(?:this|that) (?:page|window|tab|error|code|button|website|video|image|picture|chart|message|popup))\b",
+    re.IGNORECASE,
+)
+# "On it", "Opened it": fine to say, as long as a tool was called too.
+_CLAIMS = re.compile(
+    r"\b(?:on it|done|all set|there you go|here (?:it|you) (?:is|go)|got it|sure|okay|right away"
+    r"|one (?:sec|moment|second)|i'?(?:ll|m going to|m on|ve)|let me"
+    r"|(?:open|start|add|creat|play|search|click|look|find|check|sav|mak|pull|set|turn"
+    r"|clos|mov|send|writ|typ|updat|delet|remov|remind|work|gett)(?:ing|ting|ning)"
+    r"|(?:opened|started|added|created|playing|clicked|saved|made|pulled|closed|moved|sent|wrote|typed|updated|deleted"
+    r"|removed|scheduled|logged|marked|changed|switched|fixed|renamed))\b",
+    re.IGNORECASE,
+)
+_ABOUT_TO = re.compile(
+    r"\b(?:let me|i'?ll|i'?m going to|i am going to|next i|now i)\b(?! know)[^.?!]*[.!:\u2026]*\s*$", re.IGNORECASE
+)
+_NOTHING_LEFT = re.compile(r"^\W*ok(?:ay)?\W*$", re.IGNORECASE)
+CHECK_IDLE = (
+    "<check>\nThis is an automatic check, not them. You called no tool, so nothing has happened yet. If they asked "
+    "you to do something, do it now with your tools. If it can't be done, say that in one sentence. If there was "
+    "nothing to do, or you were asking them something, answer only: OK\n</check>"
+)
+CHECK_ACTED = (
+    "<check>\nThis is an automatic check, not them. You said what you'd do next and then stopped. Do it now with your "
+    "tools and finish the job, then say how it went. If it's all done already, answer only: OK\n</check>"
+)
+HELPER = (
+    "You're working on this by yourself in the background; they're busy with something else and can't answer you.\n"
+    "<job>\n{task}\n</job>\n"
+    "Do all of it with your tools. When something fails, try another way. Check the result before you call it done. "
+    "Then write the one message they'll get from you: what came of it, in one to four sentences, said as you'd say it "
+    "to them. Say plainly what you couldn't do. If there's a lot to read, put it in a file and say where it is."
+)
 CACHE_LIFE_S = 5 * 60  # how long the provider keeps an unused prompt prefix
 # Which thea.tools group gates each awareness source; a source not listed here is never shown.
 AWARENESS_GROUPS = {
@@ -139,6 +179,20 @@ class _Prepared:
     groups: dict[str, ToolGroup] = field(default_factory=dict)
     switched_to: str | None = None
     settled: Reflex | None = None  # the answer needs no thinking: a switched mode, or she's off
+
+
+@dataclass
+class _Work:
+    messages: list[dict[str, Any]]
+    model: str
+    rounds: int
+    better: str | None  # the model for what takes judgment
+    texts: list[str] = field(default_factory=list)
+    usage: Usage = Usage(0, 0, 0, 0)
+    latency_ms: int = 0
+    done: Done | None = None
+    ending: str | None = None  # it was cut short, and this says so
+    failed: str | None = None
 
 
 def _add_usage(a: Usage, b: Usage) -> Usage:
@@ -293,64 +347,32 @@ class TurnRunner:
             # now or later in the conversation, isn't quite his own idea.
             ctx.read_outside.add("desktop_remark")
 
-        messages = list(request.messages)
-        texts: list[str] = []
-        usage = Usage(0, 0, 0, 0)
-        latency_ms = 0
-        done: Done | None = None
-        ending: str | None = None
         model, rounds, max_tokens = decision.model, MAX_TOOL_ROUNDS, MAX_TOKENS[channel]
+        if offered:
+            max_tokens = max(max_tokens, TOOL_TURN_TOKENS)
         if any(name in PC_WORK for name in offered):
             max_tokens = PC_REPLY_TOKENS
-        for round_no in itertools.count():
-            if round_no and self._tools and await self._tools.stopped(now):
-                ending = STOPPED_REPLY
-                break
-            done = None
-            separated = not texts  # a new round's text starts a new paragraph
-            try:
-                async with asyncio.timeout(TURN_DEADLINE_S):
-                    async for event in self._llm.stream_reply(
-                        replace(request, messages=list(messages)),  # a snapshot: later rounds append
-                        model=model,
-                        max_tokens=max_tokens,
-                        temperature=config.temperature,
-                    ):
-                        if isinstance(event, TextDelta):
-                            if not separated:
-                                separated = True
-                                yield TextDelta("\n\n")
-                            yield event
-                        else:
-                            done = event
-            except (LLMUnavailable, TimeoutError) as err:
-                logger.warning("turn failed for session %s: %s", sid, type(err).__name__)
-                yield TurnFailed(sid, FALLBACK_REPLY, type(err).__name__)
-                return
-            if done is None:
-                break
-            usage, latency_ms = _add_usage(usage, done.usage), latency_ms + done.latency_ms
-            if done.text.strip():
-                texts.append(done.text.strip())
-            if done.stop_reason != "tool_use" or not done.tool_calls or self._tools is None:
-                break
-            if any(call.name in PC_WORK for call in done.tool_calls):
-                model, rounds = config.default_model or model, PC_TOOL_ROUNDS
-            if round_no >= rounds:
-                ending = GAVE_UP_REPLY
-                break
-            messages.append({"role": "assistant", "content": done.content})
-            results: list[dict[str, Any]] = []
-            for call in done.tool_calls:
-                async for tool_event in self._tools.run(
-                    call, ctx=ctx, groups=prepared.groups, offered=offered, turn_started=now
-                ):
-                    if isinstance(tool_event, ToolOutcome):
-                        results.append(tool_event.block())
-                    else:
-                        yield tool_event
-            messages.append({"role": "user", "content": results})
-            _forget_old_pictures(messages)
+        work = _Work(list(request.messages), model, rounds, better=config.default_model)
+        if "desktop_screenshot" in offered and _ABOUT_THE_SCREEN.search(asked):
+            async for look_event in self._look(work, ctx, prepared.groups, offered):
+                yield look_event
+            work.model = config.default_model or model
+        async for work_event in self._work(
+            work,
+            request,
+            ctx,
+            prepared.groups,
+            offered,
+            max_tokens=max_tokens,
+            temperature=config.temperature,
+            asked=asked,
+        ):
+            yield work_event
+        if work.failed is not None:
+            yield TurnFailed(sid, FALLBACK_REPLY, work.failed)
+            return
+        texts, done, ending = work.texts, work.done, work.ending
+        usage, latency_ms = work.usage, work.latency_ms
 
         if ending is not None:
             yield TextDelta(("\n\n" if texts else "") + ending)
@@ -386,6 +408,137 @@ class TurnRunner:
             done.latency_ms,
         )
         yield TurnDone(sid, done.text, replied_at, done.model, flagged)
+
+    async def _look(
+        self, work: _Work, ctx: ToolContext, groups: dict[str, ToolGroup], offered: list[str]
+    ) -> AsyncIterator[TurnEvent]:
+        """It's about what's on the screen, so she has it in front of her before she starts to think."""
+        assert self._tools is not None
+        call = ToolUse(f"look_{uuid4().hex}", "desktop_screenshot", {})
+        async for event in self._tools.run(call, ctx=ctx, groups=groups, offered=offered, turn_started=ctx.now):
+            if not isinstance(event, ToolOutcome):
+                yield event
+            elif not event.is_error:  # otherwise she answers without, and can try herself
+                use = {"type": "tool_use", "id": call.id, "name": call.name, "input": call.input}
+                work.messages.append({"role": "assistant", "content": [use]})
+                work.messages.append({"role": "user", "content": [event.block()]})
+
+    async def _work(
+        self,
+        work: _Work,
+        request: ClaudeRequest,
+        ctx: ToolContext,
+        groups: dict[str, ToolGroup],
+        offered: Collection[str],
+        *,
+        max_tokens: int,
+        temperature: float | None,
+        asked: str,
+    ) -> AsyncIterator[TurnEvent]:
+        """Think, act, look at what came back, until it's done. What came of it is left in `work`."""
+        config_model, acted, checked, checking = work.better, False, False, False
+        for round_no in itertools.count():
+            if round_no and self._tools and await self._tools.stopped(ctx.now):
+                work.ending = STOPPED_REPLY
+                return
+            done: Done | None = None
+            separated = not work.texts  # a new round's text starts a new paragraph
+            try:
+                async with asyncio.timeout(TURN_DEADLINE_S):
+                    async for event in self._llm.stream_reply(
+                        replace(request, messages=list(work.messages)),  # a snapshot: later rounds append
+                        model=work.model,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                    ):
+                        if not isinstance(event, TextDelta):
+                            done = event
+                        elif not checking:  # what she says to a check may be for nobody
+                            if not separated:
+                                separated = True
+                                yield TextDelta("\n\n")
+                            yield event
+            except (LLMUnavailable, TimeoutError) as err:
+                logger.warning("turn failed for session %s: %s", ctx.session_id, type(err).__name__)
+                work.failed = type(err).__name__
+                return
+            if done is None:
+                return
+            work.usage, work.latency_ms = _add_usage(work.usage, done.usage), work.latency_ms + done.latency_ms
+            text = done.text.strip()
+            if checking and text and not _NOTHING_LEFT.match(text):
+                yield TextDelta(("\n\n" if work.texts else "") + text)
+            if text and not (checking and _NOTHING_LEFT.match(text)):
+                work.texts.append(text)
+            checking = False
+            work.done = done
+            if self._tools is None:
+                return
+            if done.stop_reason != "tool_use" or not done.tool_calls:
+                if checked or not offered or done.stop_reason != "end_turn" or not text:
+                    return
+                if not (_ABOUT_TO.search(text) if acted else asks_for_action(asked) and _CLAIMS.search(text)):
+                    return
+                checked = checking = True
+                work.model = config_model or work.model
+                work.messages.append({"role": "assistant", "content": done.content or text})
+                work.messages.append({"role": "user", "content": CHECK_ACTED if acted else CHECK_IDLE})
+                continue
+            acted = True
+            if any(call.name in PC_WORK for call in done.tool_calls):
+                work.model, work.rounds = config_model or work.model, max(work.rounds, PC_TOOL_ROUNDS)
+            if round_no >= work.rounds:
+                work.ending = GAVE_UP_REPLY
+                return
+            work.messages.append({"role": "assistant", "content": done.content})
+            results: list[dict[str, Any]] = []
+            for call in done.tool_calls:
+                async for tool_event in self._tools.run(
+                    call, ctx=ctx, groups=groups, offered=offered, turn_started=ctx.now
+                ):
+                    if isinstance(tool_event, ToolOutcome):
+                        results.append(tool_event.block())
+                    else:
+                        yield tool_event
+            work.messages.append({"role": "user", "content": results})
+            _forget_old_pictures(work.messages)
+
+    async def work_alone(self, task: str, session_id: int, careful: bool, on_event: Callable[[TurnEvent], None]) -> str:
+        """One job handed to a helper: the same tools and instructions, its own thread of thought, and only its
+        report comes back. It can't hand work on."""
+        now = self._clock()
+
+        def read() -> tuple[ConfigSnapshot | None, PromptLayers, dict[str, ToolGroup]]:
+            with transaction(self._factory) as session:
+                return config_repo.get_config(session), load_layers(session), tool_repo.tool_groups(session)
+
+        config, layers, groups = await asyncio.to_thread(read)
+        model = config.default_model or config.fast_model if config else None
+        if config is None or model is None or self._tools is None:
+            raise RuntimeError("no model configured")
+        listed = await self._offered_tools(session_id, groups)
+        live = LiveContext(now=now, timezone=config.timezone, location=config.location)
+        request = context_builder.build_request(
+            layers,
+            ChannelKind.DESKTOP,
+            live,
+            history=[],
+            user_message=HELPER.format(task=task),
+            tools=self._tools.registry.definitions(listed),
+        )
+        ctx = ToolContext(session_id=session_id, now=now, timezone=config.timezone, location=config.location)
+        if careful:
+            ctx.read_outside.add("the task")
+        work = _Work(list(request.messages), model, PC_TOOL_ROUNDS, better=config.default_model)
+        able = [name for name in listed if name not in NOT_FOR_HELPERS]
+        async for event in self._work(
+            work, request, ctx, groups, able, max_tokens=PC_REPLY_TOKENS, temperature=config.temperature, asked=task
+        ):
+            if not isinstance(event, TextDelta):
+                on_event(event)
+        if work.failed is not None or not (work.texts or work.ending):
+            raise RuntimeError(work.failed or "no report")
+        return "" if work.ending == STOPPED_REPLY else work.ending or work.texts[-1]
 
     async def _reflex(self, text: str, room: str | None, groups: dict[str, ToolGroup]) -> Reflex | None:
         """Only where the house may be changed without asking; otherwise the model asks, with a card."""

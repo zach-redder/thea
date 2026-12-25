@@ -5,7 +5,7 @@ arrives with planning. Deterministic and free: no classifier call, so routing ad
 
 Short, casual turns go to the fast model on every channel: measured on the real prompt, its
 first token arrives in ~0.3 s against ~0.7-1.3 s for the default model. Anything that asks for
-judgment, runs long, or follows a long considered answer stays on the default model.
+judgment, wants something done, runs long, or follows a long considered answer stays on the default model.
 """
 
 from __future__ import annotations
@@ -24,6 +24,24 @@ _THINKING_WORDS = re.compile(
     r"|analy[sz]e|write|draft|advice|worried|stressed)\b",
     re.IGNORECASE,
 )
+
+
+# Being asked to do something, not to talk. The fast model says "on it" and forgets to do it.
+_LEAD_IN = r"^(?:(?:ok(?:ay)?|so|and|now|then|hey|thea|please|also|just|alright|yeah|no|actually|cool)\W+)*"
+_DOING = re.compile(
+    _LEAD_IN
+    + r"(?:(?:can|could|would|will) you (?:please |just )?|i (?:want|need) you to |go (?:ahead and |and )?|let'?s "
+    r"|try to )?"
+    r"(?:open|close|click|type|press|scroll|move|drag|find|search|look (?:up|for|at)|google|play|pause|skip|queue|put"
+    r"|make|create|add|set|start|stop|finish|run|launch|install|write|save|delete|remove|rename|change|switch|fix"
+    r"|update|edit|send|message|email|text|call|book|schedule|remind|log|mark|check|turn|copy|download|organi[sz]e"
+    r"|clean|sort|record|track|cancel|do|get|pull|show|build|fill|order|buy|post|read|research)\b",
+    re.IGNORECASE,
+)
+
+
+def asks_for_action(text: str) -> bool:
+    return _DOING.match(text.strip()) is not None
 
 
 class Tier(IntEnum):
@@ -46,7 +64,8 @@ def route(
     deep_thread: bool = False,
 ) -> Route:
     """`deep_thread`: the previous reply was long and considered, so a terse follow-up isn't small talk."""
-    wants_fast = not deep_thread and len(text.split()) <= FAST_MAX_WORDS[channel] and not _THINKING_WORDS.search(text)
+    small = len(text.split()) <= FAST_MAX_WORDS[channel] and not _THINKING_WORDS.search(text)
+    wants_fast = small and not deep_thread and not asks_for_action(text)
     if wants_fast and fast_model:
         return Route(Tier.FAST, fast_model)
     if default_model:

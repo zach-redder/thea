@@ -498,7 +498,7 @@ async def test_a_job_on_the_pc_gets_more_steps_a_better_model_and_only_recent_pi
             yield event
 
     llm.stream_reply = noting  # type: ignore[method-assign]
-    events = [e async for e in r.run("Click it.", channel=ChannelKind.VOICE)]
+    events = [e async for e in r.run("Is it there?", channel=ChannelKind.VOICE)]
     assert events[-1].reply == "All set."  # type: ignore[union-attr]
     assert models[0] == "model-small" and set(models[1:]) == {"model-big"}
     pictures = [
@@ -572,3 +572,76 @@ async def test_it_shows_while_a_turn_is_running(
     await anext(turn)
     await turn.aclose()  # type: ignore[attr-defined]
     assert not r.running
+
+
+def reply(events: list[Any]) -> str:
+    assert isinstance(events[-1], TurnDone)
+    return events[-1].reply
+
+
+async def test_saying_it_is_done_without_doing_it_gets_her_to_do_it(
+    config_row: None, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    read = Recorder()
+    llm = ScriptedLLM("On it.", [("look_up", {"q": "x"})], "Found it.")
+    runner, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry(specs(read, Recorder())))
+    events = [e async for e in runner.run("find my essay", channel=ChannelKind.WEB)]
+    assert len(read.calls) == 1
+    assert reply(events) == "On it.\n\nFound it."
+
+
+async def test_when_nothing_was_left_to_do_the_check_is_not_heard(
+    config_row: None, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    llm = ScriptedLLM("Done.", "OK.", "never asked for")
+    runner, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry(specs(Recorder(), Recorder())))
+    events = [e async for e in runner.run("find my essay", channel=ChannelKind.WEB)]
+    assert reply(events) == "Done." and len(llm.calls) == 2
+    assert "".join(e.text for e in events if isinstance(e, TextDelta)).strip() == "Done."
+
+
+async def test_stopping_halfway_with_a_promise_carries_on(
+    config_row: None, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    read = Recorder()
+    call = [("look_up", {"q": "x"})]
+    llm = ScriptedLLM(call, "Not there. Let me try the other folder.", call, "Got it.")
+    runner, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry(specs(read, Recorder())))
+    events = [e async for e in runner.run("find my essay", channel=ChannelKind.WEB)]
+    assert len(read.calls) == 2 and reply(events).endswith("Got it.")
+
+
+async def test_ordinary_talk_is_not_checked(
+    config_row: None, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    llm = ScriptedLLM("Done with work already? Nice.")
+    runner, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry(specs(Recorder(), Recorder())))
+    _ = [e async for e in runner.run("I'm home", channel=ChannelKind.WEB)]
+    assert len(llm.calls) == 1
+
+
+async def test_she_already_sees_the_screen_when_it_is_about_the_screen(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    async def picture(args: dict[str, Any], ctx: ToolContext) -> str:
+        return ToolOutput("The screen.", "aW1n")
+
+    look = ToolSpec("desktop_screenshot", "reading", "See.", {"type": "object", "properties": {}}, picture)
+    llm = ScriptedLLM("That's a missing bracket.")
+    runner, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry([look]))
+    _ = [e async for e in runner.run("what's wrong with this code on my screen", channel=ChannelKind.VOICE)]
+    assert len(llm.calls) == 1
+    assert tool_results(llm.calls[0])[0]["content"][1]["type"] == "image"
+
+
+async def test_screens_hear_about_what_a_tool_changed(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    changed: list[str] = []
+    write = ToolSpec("add_it", "writing", "Add.", SCHEMA, Recorder(), writes=True, act_then_tell=True)
+    db_session.execute(update(Tools).where(Tools.name == "writing").values(requires_confirm=False))
+    llm = ScriptedLLM([("look_up", {}), ("add_it", {})], "Added.")
+    registry = ToolRegistry([specs(Recorder(), Recorder())[0], write])
+    runner, _ = make_runner(db_session_factory, redis_async, llm, registry, on_changed=changed.append)
+    _ = [e async for e in runner.run("add it", channel=ChannelKind.WEB)]
+    assert changed == ["writing"]

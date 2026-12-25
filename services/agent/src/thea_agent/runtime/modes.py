@@ -5,9 +5,18 @@ The whole message has to be the command: "remind me to go to sleep" is not one.
 
 from __future__ import annotations
 
+import asyncio
 import re
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.runtime.reflexes import plain
+from thea_agent.tools.registry import ToolContext, ToolSpec
+from thea_db.db import transaction
+from thea_db.repositories import mode_repo
 from thea_db.repositories.mode_repo import ACTIVE, ASLEEP, OFF, PRIVATE
 
 _ENTER = (
@@ -31,7 +40,7 @@ REPLIES = {
     ACTIVE: "I'm here.",
     PRIVATE: "Private. I won't remember any of this.",
     ASLEEP: "Going quiet. Say wake up when you want me.",
-    OFF: "Switching off. You can turn me back on from the app.",
+    OFF: "Switching off. I won't hear you now, so tap me in the app to bring me back.",
 }
 OFF_REPLY = "I'm switched off. Type wake up, or turn me on in the app."
 
@@ -43,3 +52,40 @@ def wanted(said: str, now: str | None = None) -> str | None:
         if re.fullmatch(pattern, words):
             return mode
     return ACTIVE if now == ASLEEP and _RISING.fullmatch(words) else None
+
+
+def mode_tool(
+    factory: sessionmaker[Session], switched: Callable[[str, str], Awaitable[None]], clock: Callable[[], datetime]
+) -> ToolSpec:
+    """For when he says it in his own words. Off isn't here: it closes her ears, so that takes the exact words."""
+
+    async def switch(args: dict[str, Any], ctx: ToolContext) -> str:
+        mode = args["mode"]
+
+        def save() -> bool:
+            with transaction(factory) as session:
+                return mode_repo.switch(session, mode, at=clock(), by="thea")
+
+        if await asyncio.to_thread(save):
+            await switched(mode, "thea")
+        return "Switched."
+
+    return ToolSpec(
+        name="mode_switch",
+        group="herself",
+        description=(
+            "Switch your own mode when he asks for it in his own words. asleep: you stay quiet until he wakes you "
+            '("take a break", "get some rest"). private: nothing is remembered. active: back to normal. To be '
+            'switched off completely he has to say "shut down" or use the app.'
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {"mode": {"type": "string", "enum": [ACTIVE, ASLEEP, PRIVATE]}},
+            "required": ["mode"],
+        },
+        handler=switch,
+        writes=True,
+        act_then_tell=True,
+        wary=True,
+        activity="Switching mode",
+    )

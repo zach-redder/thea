@@ -31,6 +31,13 @@ class LiveMode(BaseModel):
     by: str  # "dashboard", or the channel it was said on
 
 
+class LiveChanged(BaseModel):
+    """She changed something, so pages that show it load it again."""
+
+    type: Literal["changed"] = "changed"
+    area: str  # the tool's group: habits, reminders, personal_records...
+
+
 class LiveFeed:
     def __init__(self) -> None:
         self._screens: set[asyncio.Queue[BaseModel | None]] = set()

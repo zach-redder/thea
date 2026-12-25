@@ -47,7 +47,9 @@ async def set_mode(request: ModeSwitch, services: Services) -> ModeState:
         with transaction(services.session_factory) as session:
             return mode_repo.switch(session, request.mode, at=utc_now(), by=BY)
 
-    if await asyncio.to_thread(save):
+    changed = await asyncio.to_thread(save)
+    if changed or request.mode == mode_repo.OFF:  # off again: maybe the first time didn't stop everything
+        await services.runner.switched(request.mode, BY)
         if request.mode in (mode_repo.ASLEEP, mode_repo.OFF):
             if services.answering is not None:
                 services.answering.task.cancel()
@@ -55,7 +57,6 @@ async def set_mode(request: ModeSwitch, services: Services) -> ModeState:
                 await services.voice.hush()
             except VoiceUnavailable as err:  # then nobody is talking there either
                 logger.info("couldn't silence the room: %s", err)
-        await services.runner.switched(request.mode, BY)
     return await get_mode(services)
 
 

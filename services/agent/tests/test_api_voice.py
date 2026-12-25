@@ -462,3 +462,23 @@ def test_switching_her_off_stops_what_she_was_doing(
     assert client.portal.call(control.stopped_since, before) is False  # type: ignore[union-attr]
     client.post("/api/v1/chat", json={"message": "shut down"}, headers=AUTH)
     assert client.portal.call(control.stopped_since, before) is True  # type: ignore[union-attr]
+
+
+def test_off_stops_her_even_when_the_voice_service_hangs_or_she_was_off_already(
+    make_client: Callable[..., TestClient], fake_llm: Any
+) -> None:
+    client = make_client(fake_llm())
+    services = client.app.state.services  # type: ignore[attr-defined]
+    order: list[str] = []
+
+    async def hush() -> None:
+        order.append("hush")
+
+    async def stop(at: datetime) -> int:
+        order.append("stop")
+        return 0
+
+    services.voice.hush, services.control.stop_everything = hush, stop
+    for _ in range(2):
+        client.post("/api/v1/mode", json={"mode": "off"}, headers={"Authorization": "Bearer t"})
+    assert order == ["stop", "hush", "stop", "hush"]

@@ -20,8 +20,9 @@ from redis.asyncio import Redis
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from thea_agent.api.v1.turns import as_stream
 from thea_agent.channels.desktop import DesktopLink
-from thea_agent.channels.live import LiveFeed, LiveMode
+from thea_agent.channels.live import LiveChanged, LiveFeed, LiveMode, LiveRemark
 from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, send_web_push
 from thea_agent.channels.voice import RoomVoice, VoiceClient, VoiceUnavailable
 from thea_agent.core.config import Settings
@@ -44,9 +45,11 @@ from thea_agent.memory.session_end import SessionCloser
 from thea_agent.memory.tools import memory_tools
 from thea_agent.memory.transcripts import Transcripts, transcript_tools
 from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
-from thea_agent.runtime.companion import Companion
+from thea_agent.runtime.companion import Companion, quiet_hours
 from thea_agent.runtime.context_builder import ClaudeRequest
-from thea_agent.runtime.loop import LLM, TurnRunner
+from thea_agent.runtime.helpers import Helpers, helper_tools
+from thea_agent.runtime.loop import LLM, TurnEvent, TurnRunner
+from thea_agent.runtime.modes import mode_tool
 from thea_agent.runtime.reflexes import Reflexes
 from thea_agent.runtime.whereabouts import Whereabouts
 from thea_agent.scheduler.brief import MorningBrief
@@ -59,7 +62,7 @@ from thea_agent.stats.records import record_tools
 from thea_agent.stats.today import TodayView
 from thea_agent.tools.catalog import build_registry, make_platforms
 from thea_agent.tools.desktop import app_opener, desktop_tools
-from thea_agent.tools.executor import ToolExecutor
+from thea_agent.tools.executor import ApprovalRequested, ToolExecutor
 from thea_db.awareness_store import AwarenessStore
 from thea_db.control_store import ControlStore
 from thea_db.db import make_engine, make_session_factory, transaction
@@ -67,8 +70,9 @@ from thea_db.link_store import LinkStore
 from thea_db.oauth_state_store import OAuthStateStore
 from thea_db.phone_store import PhoneStore
 from thea_db.presence_store import PresenceStore
-from thea_db.repositories import config_repo, home_repo, mode_repo
-from thea_db.session_store import SessionStore
+from thea_db.repositories import config_repo, conversation_repo, home_repo, mode_repo
+from thea_db.repositories.config_repo import ConfigSnapshot
+from thea_db.session_store import SessionStore, Turn
 from thea_db.timing_store import TimingStore
 from thea_db.transcript_store import TranscriptStore
 
@@ -115,6 +119,7 @@ class AppServices:
     live: LiveFeed
     room_turn: asyncio.Lock  # held while someone in a room is being answered
     companion: Companion
+    helpers: Helpers
     answering: Answering | None = None  # the newest spoken turn
     background: set[asyncio.Task[None]] = field(default_factory=set)  # answers being given in a room
 
@@ -197,7 +202,10 @@ def assemble_services(
     reminders = ReminderBook(session_factory, notifier)
     writer = MemoryWriter(embedder)
     transcripts = Transcripts(TranscriptStore(redis), session_factory, extraction_llm, transcripts_dir)
+    helpers = Helpers(lambda session_id, text: tell(session_id, text))
     own = [
+        *helper_tools(helpers),
+        mode_tool(session_factory, lambda mode, by: switched(mode, by), clock),
         *habit_tools(habits),
         stats_tool(stats),
         *reminder_tools(reminders),
@@ -229,7 +237,12 @@ def assemble_services(
     )
     github, calendar = GitHub(keys.github, http), GoogleCalendar(accounts, http)
     tools = ToolExecutor(
-        registry, session_factory, control, clock=clock, on_waiting=lambda a: notifier.nudge(a, control)
+        registry,
+        session_factory,
+        control,
+        clock=clock,
+        on_waiting=lambda a: notifier.nudge(a, control),
+        on_changed=lambda area: live.publish(LiveChanged(area=area)),
     )
     today = TodayView(session_factory, calendar, habits, awareness, reminders)
     voice = voice or VoiceClient(DEFAULT_VOICE_URL, None)
@@ -241,6 +254,7 @@ def assemble_services(
             companion.forget()
         if mode == mode_repo.OFF:
             await control.stop_everything(clock())
+            await helpers.stop()
 
     runner = TurnRunner(
         session_factory=session_factory,
@@ -253,6 +267,15 @@ def assemble_services(
         reflexes=Reflexes(home, whereabouts),
         on_mode=switched,
     )
+
+    async def work_alone(task: str, session_id: int, careful: bool) -> str:
+        def show(event: TurnEvent) -> None:
+            if isinstance(event, ApprovalRequested):
+                live.publish(as_stream(event))
+
+        return await runner.work_alone(task, session_id, careful, show)
+
+    helpers.work = work_alone
 
     async def in_the_middle_of_something() -> bool:
         return runner.running or room_turn.locked() or await transcripts.started() is not None
@@ -277,6 +300,30 @@ def assemble_services(
         except VoiceUnavailable:
             return False
         return True
+
+    async def tell(session_id: int, text: str) -> None:
+        """A helper's report: into the conversation, onto every screen, and out loud if he can be spoken to."""
+
+        def save() -> ConfigSnapshot | None:
+            with transaction(session_factory) as session:
+                config = config_repo.get_config(session)
+                if config is None or config.mode == mode_repo.OFF:
+                    return None
+                conversation_repo.append_message(
+                    session, session_id, role="assistant", content=text, channel="desktop", created_at=clock()
+                )
+                return config
+
+        config = await asyncio.to_thread(save)
+        if config is None:
+            return
+        if await store.get_turns(session_id) is not None:
+            await store.append_turn(session_id, Turn("assistant", text))
+        await store.add_remark(session_id, text)  # it may repeat what others wrote
+        live.publish(LiveRemark(session_id=session_id, text=text))
+        silent = config.mode == mode_repo.ASLEEP or config.do_not_disturb or quiet_hours(config, clock())
+        if silent or not await say(text):
+            await notifier.notify(Note("THEA", text[:200], tag="helper"), ttl_s=REPORT_TTL_S)
 
     companion = Companion(
         session_factory,
@@ -326,6 +373,7 @@ def assemble_services(
         live=live,
         room_turn=room_turn,
         companion=companion,
+        helpers=helpers,
         presence=presence,
         desktop=desktop,
         home=home,
@@ -373,6 +421,7 @@ def build_services(settings: Settings) -> AppServices:
 
 async def close_services(services: AppServices) -> None:
     await services.companion.close()
+    await services.helpers.stop()
     for task in services.background:
         task.cancel()
     await asyncio.gather(*services.background, return_exceptions=True)

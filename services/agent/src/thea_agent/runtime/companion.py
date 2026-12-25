@@ -92,7 +92,7 @@ def _instructions() -> str:
     return (Path(__file__).parent / "prompts" / "companion.md").read_text(encoding="utf-8").strip()
 
 
-def _quiet_hours(config: ConfigSnapshot, now: datetime) -> bool:
+def quiet_hours(config: ConfigSnapshot, now: datetime) -> bool:
     begin, end = config.do_not_disturb_start, config.do_not_disturb_end
     if begin is None or end is None or begin == end:
         return False
@@ -299,7 +299,7 @@ class Companion:
             return convo.id
 
     async def _speak(self, text: str, config: ConfigSnapshot, now: datetime) -> bool:
-        if _quiet_hours(config, now) or not await self._one_more("spoken", SPOKEN_A_DAY, config, now):
+        if quiet_hours(config, now) or not await self._one_more("spoken", SPOKEN_A_DAY, config, now):
             return False
         return await self._say(text)
 

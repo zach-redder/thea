@@ -5,7 +5,7 @@ from typing import TypedDict
 import pytest
 
 from thea_agent.channels.base import ChannelKind
-from thea_agent.runtime.intent_router import Tier, route
+from thea_agent.runtime.intent_router import Tier, asks_for_action, route
 
 
 class Models(TypedDict):
@@ -65,3 +65,15 @@ def test_missing_fast_model_falls_back_to_default() -> None:
 def test_no_models_configured_is_an_error() -> None:
     with pytest.raises(ValueError, match="thea.config"):
         route("hi", ChannelKind.WEB, default_model=None, fast_model=None)
+
+
+@pytest.mark.parametrize(
+    "text", ["open spotify", "can you add a habit", "okay now click the blue button", "find my essay"]
+)
+def test_being_asked_to_do_something_goes_to_the_better_model(text: str) -> None:
+    assert route(text, ChannelKind.VOICE, **MODELS).tier is Tier.DEFAULT
+
+
+@pytest.mark.parametrize("text", ["what's playing", "I opened it already", "thanks for that", "how are you"])
+def test_talking_is_not_asking_for_something(text: str) -> None:
+    assert not asks_for_action(text)

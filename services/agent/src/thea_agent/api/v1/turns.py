@@ -36,15 +36,20 @@ async def stream_turn(runner: TurnRunner, request: ChatRequest, *, unsure: bool 
                 yield StreamTool(session_id=sid, call_id=cid, name=name, status="running", label=label)
             case ToolFinished(session_id=sid, call_id=cid, name=name, status=done_status):
                 yield StreamTool(session_id=sid, call_id=cid, name=name, status=done_status)  # type: ignore[arg-type]
-            case ApprovalRequested(session_id=sid, approval=a):
-                yield StreamApproval(
-                    approval_id=a.id,
-                    session_id=sid,
-                    tool=a.tool,
-                    summary=a.summary,
-                    arguments=a.arguments,
-                    expires_at=a.expires_at,
-                )
+            case ApprovalRequested():
+                yield as_stream(event)
+
+
+def as_stream(event: ApprovalRequested) -> StreamApproval:
+    a = event.approval
+    return StreamApproval(
+        approval_id=a.id,
+        session_id=event.session_id,
+        tool=a.tool,
+        summary=a.summary,
+        arguments=a.arguments,
+        expires_at=a.expires_at,
+    )
 
 
 async def run_turn(events: AsyncIterator[StreamEvent]) -> ChatResponse:

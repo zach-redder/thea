@@ -1,0 +1,86 @@
+"""Helpers: work she hands off and reports on by herself (docs/agent-runtime.md#helpers)."""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+
+import pytest
+
+from thea_agent.runtime.helpers import MOST_AT_ONCE, Helpers, helper_tools
+from thea_agent.tools.registry import ToolContext, ToolFailure
+
+NOW = datetime(2026, 12, 25, 18, 0, tzinfo=UTC)
+
+
+def ctx() -> ToolContext:
+    return ToolContext(session_id=7, now=NOW, timezone="UTC", location=None)
+
+
+def make(work: Callable[[str, int, bool], Awaitable[str]]) -> tuple[Helpers, list[tuple[int, str]]]:
+    told: list[tuple[int, str]] = []
+
+    async def tell(session_id: int, text: str) -> None:
+        told.append((session_id, text))
+
+    helpers = Helpers(tell)
+    helpers.work = work
+    return helpers, told
+
+
+async def test_several_jobs_run_at_once_and_each_reports() -> None:
+    together = asyncio.Barrier(2)
+
+    async def work(task: str, session_id: int, careful: bool) -> str:
+        await together.wait()  # only passes if both are running
+        return f"{task} is finished."
+
+    helpers, told = make(work)
+    start, _ = helper_tools(helpers)
+    answer = await start.handler({"tasks": ["a", "b"]}, ctx())
+    assert "report" in answer
+    await helpers.finished()
+    assert sorted(told) == [(7, "a is finished."), (7, "b is finished.")]
+
+
+async def test_what_she_read_makes_a_helper_careful_too() -> None:
+    seen: list[bool] = []
+
+    async def work(task: str, session_id: int, careful: bool) -> str:
+        seen.append(careful)
+        return "ok"
+
+    helpers, _ = make(work)
+    start, _ = helper_tools(helpers)
+    context = ctx()
+    await start.handler({"tasks": ["a"]}, context)
+    context.read_outside.add("web_search")
+    await start.handler({"tasks": ["b"]}, context)
+    await helpers.finished()
+    assert seen == [False, True]
+
+
+async def test_a_helper_that_fails_says_so_and_too_many_are_refused() -> None:
+    async def work(task: str, session_id: int, careful: bool) -> str:
+        await asyncio.sleep(0)
+        raise RuntimeError("no")
+
+    helpers, told = make(work)
+    start, status = helper_tools(helpers)
+    await start.handler({"tasks": [str(n) for n in range(MOST_AT_ONCE)]}, ctx())
+    with pytest.raises(ToolFailure):
+        await start.handler({"tasks": ["one more"]}, ctx())
+    await helpers.finished()
+    assert len(told) == MOST_AT_ONCE and "didn't" in told[0][1]
+    assert "failed" in await status.handler({}, ctx())
+
+
+async def test_stopping_ends_them_without_a_report() -> None:
+    async def work(task: str, session_id: int, careful: bool) -> str:
+        await asyncio.sleep(30)
+        return "never"
+
+    helpers, told = make(work)
+    start, _ = helper_tools(helpers)
+    await start.handler({"tasks": ["a"]}, ctx())
+    await helpers.stop()
+    assert told == [] and helpers.running == 0

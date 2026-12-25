@@ -109,7 +109,10 @@ class ToolExecutor:
         tool_timeout_s: float = TOOL_TIMEOUT_S,
         poll_s: float = POLL_S,
         on_waiting: Callable[[PendingApproval], Coroutine[Any, Any, None]] | None = None,
+        on_changed: Callable[[str], None] | None = None,
     ) -> None:
+        """`on_changed` hears the group of every tool that has just changed something."""
+        self._on_changed = on_changed
         self._registry = registry
         self._factory = session_factory
         self._control = control
@@ -201,6 +204,8 @@ class ToolExecutor:
         if spec.asks_elsewhere and status == "done" and (not isinstance(text, ToolOutput) or text.asked):
             approved_by = "zach"
         await asyncio.to_thread(self._finish, call_row, status, approved_by, text if spec.keep_output else None)
+        if spec.writes and status == "done" and self._on_changed is not None:
+            self._on_changed(spec.group)
         yield ToolFinished(ctx.session_id, call.id, spec.name, status)
         yield ToolOutcome(call.id, fence(spec.name, text), is_error=status != "done", image=image)
 
