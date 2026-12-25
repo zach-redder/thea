@@ -65,3 +65,20 @@ def test_a_finished_one_is_answered_quickly(words: str) -> None:
 def test_without_a_clue_she_waits_for_a_breath() -> None:
     assert 0.6 < patience("play some music") <= 1.0
     assert patience(None) == patience("play some music")
+
+
+ASKED = "Want me to send the money to Sam, or should I cancel the transfer first?"
+
+
+@pytest.mark.parametrize("words", ["send the money to Sam", "should I cancel the transfer first", "the transfer first"])
+def test_her_own_question_coming_back_is_never_an_answer_to_it(words: str) -> None:
+    assert addressed(words, her_words=ASKED, asked_back=True, over_her=True) < 0.5
+
+
+def test_a_long_echo_after_her_question_is_still_an_echo() -> None:
+    assert addressed("should I cancel the transfer first", her_words=ASKED, asked_back=True) < 0.5
+    assert addressed("The transfer.", her_words=ASKED, asked_back=True) >= 0.5  # a short answer borrows her words
+
+
+def test_a_yes_while_she_is_still_talking_is_not_an_answer_yet() -> None:
+    assert addressed("Yeah.", her_words=ASKED, asked_back=True, over_her=True) < 0.5

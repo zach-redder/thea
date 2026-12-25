@@ -69,7 +69,7 @@ async def answer(
             return
         await services.presence.noticed(room, at=utc_now(), source="voice")
         request = ChatRequest(message=heard.transcript[:MAX_MESSAGE_CHARS], channel=ChannelKind.VOICE, room=room)
-        events = _with_approvals_said(stream_turn(services.runner, request))
+        events = _with_approvals_said(stream_turn(services.runner, request, unsure=heard.over_her))
         speaker = RoomVoice(services.voice, room, uuid.uuid4().hex)
         spoken = speak_along(events, speaker, await asyncio.to_thread(voice_id))
         services.live.publish(LiveHeard(room=room, text=request.message))

@@ -355,6 +355,24 @@ async def test_after_reading_what_others_wrote_a_wary_write_asks_again(
     assert not any(isinstance(e, ApprovalRequested) for e in events)
 
 
+async def test_words_that_may_be_her_own_voice_make_a_wary_write_ask(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    db_session.execute(update(Tools).values(requires_confirm=False))
+    write = Recorder()
+    registry = ToolRegistry(
+        [ToolSpec("make_page", "writing", "Write.", SCHEMA, write, writes=True, act_then_tell=True, wary=True)]
+    )
+    llm = ScriptedLLM([("make_page", {"text": "x"})], "Done.")
+    r, control = make_runner(db_session_factory, redis_async, llm, registry, approval_timeout_s=5)
+    asked = False
+    async for event in r.run("Make a page.", channel=ChannelKind.VOICE, unsure=True):
+        if isinstance(event, ApprovalRequested):
+            asked = True
+            await control.decide(event.approval.id, "denied")
+    assert asked and not write.calls
+
+
 def test_calendar_tools_are_offered_only_while_the_account_is_signed_in() -> None:
     registry = build_registry()
     signed_out = tool_repo.ToolGroup(1, "calendar_manage", True, True, "google_calendar", connected=False)

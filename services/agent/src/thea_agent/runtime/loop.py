@@ -171,15 +171,23 @@ class TurnRunner:
         self._clock = clock
 
     async def run(
-        self, text: str, *, channel: ChannelKind, session_id: int | None = None, room: str | None = None
+        self,
+        text: str,
+        *,
+        channel: ChannelKind,
+        session_id: int | None = None,
+        room: str | None = None,
+        unsure: bool = False,
     ) -> AsyncIterator[TurnEvent]:
+        """`unsure`: these words may not be Zach's (heard over her own voice), so be as careful as after
+        reading outside text."""
         now = self._clock()
         prepared = await asyncio.to_thread(self._prepare, text, channel, session_id, room, now)
         sid = prepared.session_id
         yield TurnStarted(sid)
 
         asked = prepared.asked
-        reflex = prepared.settled or await self._reflex(asked, room, prepared.groups)
+        reflex = prepared.settled or (None if unsure else await self._reflex(asked, room, prepared.groups))
         if reflex is not None:
             async for reflex_event in self._act_on(reflex, text, channel, prepared, now):
                 yield reflex_event
@@ -226,6 +234,8 @@ class TurnRunner:
         ctx = ToolContext(session_id=sid, now=now, timezone=config.timezone, location=config.location)
         if any(note.outside for note in notes):
             ctx.read_outside.add("shared page")
+        if unsure:
+            ctx.read_outside.add("heard over her")
 
         messages = list(request.messages)
         texts: list[str] = []

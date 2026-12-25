@@ -388,3 +388,19 @@ def test_the_floor_can_be_opened_from_the_app(room: Room) -> None:
     assert room.states == ["listening"] and room.speaker.chimes == ["wake"]
     room.say("What time is it?")
     assert [s.transcript for s in room.sent] == ["What time is it?"]
+
+
+def test_what_was_said_over_her_without_her_name_is_marked(room: Room) -> None:
+    room.speaker.speaking, room.speaker.her_words = True, "You have two meetings today."
+    room.say("Wait, cancel the second one.", seconds=1.5)
+    room.speaker.speaking = False
+    room.quiet(8)
+    room.say("Hey Thea, what time is it?")
+    assert [s.over_her for s in room.sent] == [True, False]
+
+
+def test_her_question_heard_back_does_not_answer_itself(room: Room) -> None:
+    room.speaker.speaking, room.speaker.asked_back = True, True
+    room.speaker.her_words = "Should I cancel the transfer first?"
+    room.say("Should I cancel the transfer first?", seconds=1.5)
+    assert room.sent == [] and room.speaker.interrupted == 0

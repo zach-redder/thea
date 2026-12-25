@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 DIRECT, PLAIN, MUTTERED, PASSING, ECHO = 0.95, 0.6, 0.2, 0.1, 0.0
+SHORT = 3  # words in an answer that may well repeat hers ("the second one")
 ECHO_SHARE = 0.65  # this much of it is what she's saying: it's her, coming back through the speakers
 
 # Said without her name, these are mostly for someone else, or for no one.
@@ -45,12 +46,15 @@ def _echoes(said: list[str], hers: set[str]) -> bool:
     return len(said) >= 2 and sum(w in hers for w in said) / len(said) >= ECHO_SHARE
 
 
-def addressed(words: str, *, her_words: str = "", asked_back: bool = False) -> float:
-    """`her_words`: what she has just been saying. `asked_back`: and it ended in a question."""
+def addressed(words: str, *, her_words: str = "", asked_back: bool = False, over_her: bool = False) -> float:
+    """`her_words`: what she has just been saying. `asked_back`: and it ended in a question.
+    `over_her`: this began while she was still talking, so it can't be an answer yet and may well be her."""
     said = _tokens(words)
+    asked_back = asked_back and not over_her
     if not said or set(said) <= _GREETING:
         return ECHO
-    if _echoes(said, set(_tokens(her_words))) and not asked_back:
+    answer = asked_back and len(said) <= SHORT
+    if not answer and _echoes(said, set(_tokens(her_words))):
         return ECHO
     if set(said) <= _GREETING | _ACKNOWLEDGING:
         return PLAIN if asked_back else PASSING

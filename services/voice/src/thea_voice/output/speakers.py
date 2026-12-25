@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections import deque
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -42,6 +42,16 @@ CHIMES = {
 }
 
 
+ECHO_LASTS_S = 10.0  # how long after a sentence the microphone may still be busy with it
+
+
+@dataclass
+class _Sentence:
+    text: str
+    ends: int | None = None  # its last byte, counted from the first she ever played
+    over_at: float | None = None  # when that byte was played
+
+
 class RoomSpeaker:
     def __init__(self, device: str | None = None) -> None:
         self._device = device
@@ -54,7 +64,8 @@ class RoomSpeaker:
         self._stream: Any = None
         self._asked_at: float | None = None
         self._asked_back = False
-        self._lately: deque[str] = deque(maxlen=6)
+        self._sentences: list[_Sentence] = []
+        self._written = 0
 
     @property
     def asked_back(self) -> bool:
@@ -63,11 +74,25 @@ class RoomSpeaker:
 
     @property
     def her_words(self) -> str:
-        """Her last few sentences: what the microphone may be hearing back."""
-        return " ".join(self._lately)
+        """What the microphone may be hearing back: all she has yet to say, and what she just said."""
+        with self._lock:
+            now = time.monotonic()
+            self._sentences = [s for s in self._sentences if s.over_at is None or now - s.over_at < ECHO_LASTS_S]
+            return " ".join(s.text for s in self._sentences)
+
+    def _played(self) -> None:
+        """Notes which sentences are over. The lock is held."""
+        now, played = time.monotonic(), self._written - len(self._speech)
+        for sentence in self._sentences:
+            if sentence.over_at is None and sentence.ends is not None and sentence.ends <= played:
+                sentence.over_at = now
 
     def saying(self, text: str) -> None:
-        self._lately.append(text)
+        with self._lock:
+            if self._sentences and self._sentences[-1].ends is None:
+                self._sentences[-1].ends = self._written  # its voice never came
+            self._sentences.append(_Sentence(text))
+            self._played()
         self._asked_back = text.rstrip(" \"'”’").endswith("?")
 
     def asked(self, at: float) -> None:
@@ -87,6 +112,9 @@ class RoomSpeaker:
             pcm = self._odd + pcm
             whole = len(pcm) - len(pcm) % 2
             self._speech += pcm[:whole]
+            self._written += whole
+            if self._sentences:
+                self._sentences[-1].ends, self._sentences[-1].over_at = self._written, None
             if self._asked_at is not None:
                 waited, self._asked_at = time.monotonic() - self._asked_at, None
                 logger.info("first sound %.0f ms after they stopped talking", waited * 1000)
@@ -95,6 +123,9 @@ class RoomSpeaker:
     def interrupt(self) -> None:
         with self._lock:
             self._speech.clear()
+            for sentence in self._sentences:
+                sentence.ends = self._written if sentence.ends is None else sentence.ends
+            self._played()
             self._odd = b""
             self._refused = self._reply
 
@@ -108,6 +139,7 @@ class RoomSpeaker:
         with self._lock:
             speech = bytes(self._speech[:size])
             del self._speech[:size]
+            self._played()
             chime = bytes(self._chime[:size])
             del self._chime[:size]
         if chime:

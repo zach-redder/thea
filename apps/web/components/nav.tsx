@@ -51,7 +51,7 @@ export function Nav() {
       )}
       <nav
         aria-label="Primary"
-        className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-ink/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:inset-y-0 lg:right-auto lg:w-24 lg:overflow-y-auto lg:border-t-0 lg:border-r lg:pb-0"
+        className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-ink/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:inset-y-0 lg:right-auto lg:w-24 lg:overflow-x-hidden lg:overflow-y-auto lg:[scrollbar-width:none] lg:border-t-0 lg:border-r lg:pb-0"
       >
         <div className="hidden min-h-20 flex-col items-center justify-center pt-4 lg:flex">
           <MiniOrb />

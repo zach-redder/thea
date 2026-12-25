@@ -239,3 +239,19 @@ async def test_the_app_can_only_wake_a_room_that_is_listening() -> None:
 def test_a_room_that_is_not_there_cannot_be_woken() -> None:
     app = client(None, lambda r: httpx.Response(200))
     assert app.post("/api/v1/room/wake", headers=AUTH).status_code == 409
+
+
+def test_all_she_has_yet_to_say_counts_as_her_words_and_then_fades(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [100.0]
+    monkeypatch.setattr("thea_voice.output.speakers.time.monotonic", lambda: now[0])
+    speaker = RoomSpeaker()
+    for i in range(9):
+        speaker.saying(f"Sentence{i}.")
+        speaker.write(b"\0\0" * 100, "r")
+    assert "Sentence0" in speaker.her_words and "Sentence8" in speaker.her_words
+    speaker.fill(bytearray(200))  # the first one is out
+    now[0] += 60
+    assert "Sentence0" not in speaker.her_words and "Sentence1" in speaker.her_words
+    speaker.interrupt()
+    now[0] += 60
+    assert speaker.her_words == ""

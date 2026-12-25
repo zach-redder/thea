@@ -207,13 +207,14 @@ class Listener:
         if not self._peek.done():
             return
         words, self._peek = self._known(self._peek), None
-        if words and (self.wake.after(words) is not None or self._sure(words) >= CLEARLY_FOR_HER):
+        if words and (self.wake.after(words) is not None or self._sure(words, over_her=True) >= CLEARLY_FOR_HER):
             self._broke_in = True
             self._speaker.interrupt()
             self._she_spoke = False
 
-    def _sure(self, words: str) -> float:
-        return addressed(words, her_words=self._speaker.her_words, asked_back=self._speaker.asked_back)
+    def _sure(self, words: str, *, over_her: bool) -> float:
+        speaker = self._speaker
+        return addressed(words, her_words=speaker.her_words, asked_back=speaker.asked_back, over_her=over_her)
 
     def _tell(self) -> None:
         theirs = self._expected or self._continues or self._broke_in
@@ -259,7 +260,7 @@ class Listener:
             theirs = heard.broke_in or heard.continues or (heard.expected and not heard.over_her)
             if not theirs and not heard.over_her:
                 return
-            if self._sure(words) < (FOR_HER if theirs else CLEARLY_FOR_HER):
+            if self._sure(words, over_her=heard.over_her) < (FOR_HER if theirs else CLEARLY_FOR_HER):
                 return
         said = request if request is not None else words
         self._speaker.interrupt()  # talking over her means she stops
@@ -287,6 +288,7 @@ class Listener:
                     room=self._room,
                     confidence=1.0,
                     continues=heard.continues,
+                    over_her=heard.over_her and not called,
                     addressed=FOLLOW_UP_SURE if source == TriggerSource.AMBIENT else 1.0,
                 )
             )

@@ -30,6 +30,8 @@ class VoiceUtterance(Message):
     addressed: float = Field(default=1.0, ge=0.0, le=1.0)
     # More of the request just before it, which she hasn't begun to answer: answer both as one.
     continues: bool = False
+    # It began while she was talking, and nobody said her name: it may be her own voice, reading something out.
+    over_her: bool = False
 
 
 class RoomActivity(Message):
