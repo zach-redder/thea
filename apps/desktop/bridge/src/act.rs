@@ -13,7 +13,7 @@ use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Se
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 
-use crate::policy::{edits, in_the_field, letter, too_many, touches, writes, Plan, Step};
+use crate::policy::{edits, in_the_field, letter, too_many, touches, writes, Plan, Step, MOST_LETTERS};
 use crate::protocol::Caution;
 use crate::windows;
 
@@ -99,7 +99,14 @@ impl Before {
     fn agreed(&mut self, window: isize) {
         let Some(typed) = self.0.get_mut(&window) else { return };
         while too_many(typed) {
-            typed.drain(..typed.len().div_ceil(2));
+            if typed.iter().filter(|s| writes(s)).count() > 1 {
+                typed.drain(..typed.len() / 2);
+                continue;
+            }
+            typed.retain(writes); // one long text: its end is what new words would go on from
+            let Some(Step::Type { text }) = typed.first_mut() else { return };
+            let skip = text.chars().count().saturating_sub(MOST_LETTERS / 2);
+            *text = text.chars().skip(skip).collect();
         }
     }
 }
@@ -629,6 +636,17 @@ mod tests {
     }
 
     #[test]
+    fn a_yes_keeps_the_end_of_a_long_text() {
+        let mut before = Before::default();
+        before.did(&typed(&format!("{}power", "é ".repeat(3000))), 1, 1);
+        before.did(&press("tab"), 1, 1);
+        before.agreed(1);
+        let kept = before.steps(1);
+        assert!(!too_many(&kept));
+        assert!(Plan::Input(vec![typed("shell")]).asks_after(&kept, Caution::Screen));
+    }
+
+    #[test]
     fn enter_in_one_field_leaves_what_is_in_another() {
         let mut before = Before::default();
         for step in [typed("half"), press("tab"), typed("hi"), press("enter")] {
@@ -656,8 +674,6 @@ mod tests {
         before.agreed(1);
         let kept = before.steps(1);
         assert!(!too_many(&kept) && kept.iter().any(writes), "after a yes the latest are still judged");
-        before.did(&typed("more"), 1, 1);
-        let kept = before.steps(1);
         before.agreed(1);
         assert_eq!(before.steps(1), kept, "nothing goes when it can be judged");
     }

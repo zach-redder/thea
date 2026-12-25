@@ -359,7 +359,7 @@ fn edits_in_between(steps: &[Step]) -> bool {
 
 /// With more unsent fields than this in one window, what they could add up to isn't worked out: it asks.
 pub const MOST_FIELDS: usize = 8;
-const MOST_LETTERS: usize = 1000; // the same, in all of them together
+pub(crate) const MOST_LETTERS: usize = 1000; // the same, in all of them together
 
 fn types_something_risky(steps: &[Step], wary: bool) -> bool {
     all_typed(steps).any(|w| risky(&w, wary))
@@ -469,15 +469,21 @@ static LOOKING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)^\s*(get-(childitem|content|item|itemproperty|location|process|service|date|computerinfo|filehash|psdrive|volume)",
         r"|select-(object|string)|sort-object|measure-object|format-(table|list)|group-object|test-path|resolve-path",
-        r"|dir|ls|cat|type|pwd|echo|tasklist|systeminfo|hostname|whoami|ipconfig)($|\s)",
+        r"|dir|ls|cat|type|pwd|echo|hostname|whoami|ipconfig)($|\s)",
+        r"|^\s*(tasklist|systeminfo)\s*$", // they take another computer's name
     ))
     .expect("a valid pattern")
 });
 
+static ELSEWHERE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(^|\W)[-\u2013\u2014\u2015]c").expect("a valid pattern"));
+
 fn only_looks(command: &str) -> bool {
     // Anything that could start a second command, reach another computer or write a file is out.
     let plain = !command.contains([';', '&', '`', '$', '{', '}', '(', ')', '>', '<', '\n', '\r', '@']);
-    let stays = !command.contains(r"\\") && !command.contains("//") && !command.to_lowercase().contains("-computer");
+    // PowerShell joins quoted pieces, takes three kinds of dash and any short form of -ComputerName and -CimSession.
+    let path = command.replace(['"', '\''], "").replace('/', r"\");
+    let stays = !path.contains(r"\\") && !path.contains("??") && !ELSEWHERE.is_match(command);
     plain
         && stays
         && !command.contains("--output")
@@ -963,6 +969,26 @@ mod tests {
         assert!(press("ctrl+enter").asks(Caution::Screen));
         for words in ["what is the capital of peru", "Done. See you there.", "https://www.google.com/search?q=peru"] {
             assert!(!typed(words).asks(Caution::Screen), "{words}");
+        }
+    }
+
+    #[test]
+    fn looking_at_another_computer_is_not_just_looking() {
+        for command in [
+            "tasklist /s evil.test",
+            "systeminfo /s evil.test",
+            "Get-Process -Cn evil.test",
+            "Get-Service -comp evil.test",
+            "Get-Service \u{2013}ComputerName evil.test",
+            "Get-Volume -CimSession evil.test",
+            r"Get-Content \/evil.test/share/x",
+            r"Get-Content \'\evil.test\share\x'",
+            r"dir \??\UNC\evil.test\share",
+        ] {
+            assert!(!only_looks(command), "{command}");
+        }
+        for command in ["tasklist", "dir /s", "Get-Process | Sort-Object CPU", r"Get-Content C:\my-code\a.txt"] {
+            assert!(only_looks(command), "{command}");
         }
     }
 
