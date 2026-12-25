@@ -1,5 +1,6 @@
 """The room's speaker, and everything the voice service does on behalf of the room."""
 
+import asyncio
 import json
 import time
 from collections.abc import Callable
@@ -12,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from thea_contracts import RoomSettings, TriggerSource, VoiceUtterance
+from thea_contracts import RoomActivity, RoomSettings, TriggerSource, VoiceUtterance
 from thea_voice.config import Settings, get_settings
 from thea_voice.main import create_app
 from thea_voice.output.speakers import Interrupted, RoomSpeaker
@@ -161,11 +162,16 @@ class FakeAgent:
         self.on: bool | None = True
         self.reachable = True
         self.commands: list[str] = []
+        self.states: list[str] = []
 
     async def settings(self) -> RoomSettings | None:
         return RoomSettings(listening=self.on) if self.reachable and self.on is not None else None
 
     async def publish(self, utterance: VoiceUtterance) -> bool:
+        return self.reachable
+
+    async def activity(self, now: RoomActivity) -> bool:
+        self.states.append(now.state)
         return self.reachable
 
     async def command(self, command: str) -> bool:
@@ -208,3 +214,28 @@ async def test_stop_listening_closes_the_microphone_even_if_the_agent_is_gone() 
     agent.on = True  # switched on again on purpose
     await room._check()
     assert room.status().listening
+
+
+async def test_every_screen_is_told_what_the_room_is_doing_in_order() -> None:
+    agent = FakeAgent()
+    room = quiet_room(agent)
+    telling = asyncio.create_task(room.run())
+    await asyncio.sleep(0.05)
+    for doing in ("listening", "hearing", "idle"):
+        room._doing(doing)
+    await asyncio.sleep(0.05)
+    telling.cancel()
+    await asyncio.gather(telling, return_exceptions=True)
+    assert agent.states == ["listening", "hearing", "idle"]
+
+
+async def test_the_app_can_only_wake_a_room_that_is_listening() -> None:
+    room = quiet_room(FakeAgent())
+    assert not room.wake()
+    await room._check()
+    assert room.wake()
+
+
+def test_a_room_that_is_not_there_cannot_be_woken() -> None:
+    app = client(None, lambda r: httpx.Response(200))
+    assert app.post("/api/v1/room/wake", headers=AUTH).status_code == 409

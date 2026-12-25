@@ -1,5 +1,6 @@
 """Spoken replies and push-to-talk through the agent, with a fake voice service."""
 
+import asyncio
 import base64
 import json
 import time
@@ -43,6 +44,8 @@ class FakeVoice:
             return httpx.Response(200, json={"text": "what's on today"})
         if request.url.path == "/api/v1/room":
             return httpx.Response(200, json={"room": "office", "listening": True})
+        if request.url.path == "/api/v1/room/wake":
+            return httpx.Response(202)
         if request.url.path == "/api/v1/speak":
             if self.interrupted_after is not None and len(self.in_room) >= self.interrupted_after:
                 return httpx.Response(409, json={"detail": "interrupted"})
@@ -154,7 +157,7 @@ def test_transcribe_passes_the_recording_on(
     response = make_client(fake_llm()).post(
         "/api/v1/voice/transcribe", content=b"recording", headers={**AUTH, "Content-Type": "audio/webm"}
     )
-    assert response.json() == {"text": "what's on today"}
+    assert response.json() == {"text": "what's on today", "addressed": 1.0}
     assert voice.heard == [b"recording"]
 
 
@@ -275,3 +278,62 @@ def test_stop_also_covers_a_question_still_waiting_its_turn(
     client.portal.call(services.room_turn.release)  # type: ignore[union-attr]
     until(lambda: not services.background)
     assert llm.calls == [] and voice.in_room == []
+
+
+def live(ws: Any, last: str) -> list[dict[str, Any]]:
+    """Live events up to and including the first of type `last`."""
+    seen: list[dict[str, Any]] = []
+    while not seen or seen[-1]["type"] != last:
+        frame = ws.receive_json()
+        assert frame["type"] == "live"
+        seen.append(frame["event"])
+    return seen
+
+
+def test_a_room_conversation_shows_on_every_open_screen(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    client = make_client(fake_llm(["You're clear today."]))
+    with client.websocket_connect("/api/v1/ws") as desk, client.websocket_connect("/api/v1/ws") as phone:
+        for ws in (desk, phone):
+            ws.send_json({"type": "auth", "token": "t"})
+            assert ws.receive_json()["type"] == "ready"
+        state = {"room": "office", "state": "hearing"}
+        assert client.post("/api/v1/voice/activity", json=state, headers=AUTH).status_code == 202
+        hear(client, "what's on today?")
+        for ws in (desk, phone):
+            events = live(ws, "done")
+            assert events[0] == {"type": "room", **state}
+            assert events[1]["type"] == "heard" and events[1]["text"] == "what's on today?"
+            assert "".join(e["text"] for e in events if e["type"] == "delta").strip() == "You're clear today."
+            assert "audio" not in {e["type"] for e in events}
+
+
+def test_adding_to_a_request_replaces_the_answer_being_thought_up(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    llm = fake_llm(["Opening it.", "Both, then."])
+    slow, original = {"on": True}, llm.stream_reply
+
+    async def stream_reply(*args: Any, **kwargs: Any) -> Any:
+        first = slow.pop("on", False)
+        async for event in original(*args, **kwargs):
+            if first:
+                await asyncio.sleep(30)
+            yield event
+
+    llm.stream_reply = stream_reply
+    client = make_client(llm)
+    hear(client, "open Spotify")
+    until(lambda: len(llm.calls) == 1)
+    hear(client, "and play something quiet", continues=True)
+    until(lambda: [s["text"] for s in voice.in_room] == ["Both, then."])
+    asked = llm.calls[-1][0].messages[-1]["content"]
+    assert asked == "open Spotify\n\nand play something quiet"
+
+
+def test_the_app_wakes_the_room(make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice) -> None:
+    client = make_client(fake_llm())
+    assert client.post("/api/v1/voice/wake", headers=AUTH).status_code == 202
+    voice.fail = httpx.Response(409, json={"detail": "The room isn't listening."})
+    assert client.post("/api/v1/voice/wake", headers=AUTH).status_code == 409

@@ -7,6 +7,7 @@ the agent says this turn has read outside text (ADR 0017).
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from thea_agent.channels.desktop import DesktopLink
@@ -15,6 +16,7 @@ from thea_contracts import DesktopAction
 
 GROUP = "desktop_control"
 ANSWER_S = 180.0  # the app gives Zach 90 seconds to answer and a command 60 to run
+OPEN_S = 20.0
 ACTIVITY = "Working on your computer"
 
 _TEXT = {"type": "string", "minLength": 1, "maxLength": 1000}
@@ -36,6 +38,23 @@ _STEP = {
 
 def _object(required: list[str], **properties: Any) -> dict[str, Any]:
     return {"type": "object", "properties": properties, "required": required}
+
+
+def app_opener(link: DesktopLink, name: str) -> Callable[[ToolContext], Awaitable[bool]]:
+    """Opens one app on the PC for another tool. False when the PC can't be asked or it didn't open."""
+
+    async def open_app(ctx: ToolContext) -> bool:
+        if not link.allows(DesktopAction.OPEN):
+            return False
+        try:
+            result = await link.ask(
+                DesktopAction.OPEN, {"kind": "app", "target": name}, since=ctx.now, limit_s=OPEN_S, careful=False
+            )
+        except ToolFailure:
+            return False
+        return not isinstance(result, str) and result.status == "done"
+
+    return open_app
 
 
 def desktop_tools(link: DesktopLink) -> list[ToolSpec]:

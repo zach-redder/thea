@@ -1,0 +1,42 @@
+"""What THEA is doing right now, for every screen that's open: rooms, spoken turns, and what she says unasked.
+
+Screens only watch. Each has its own short queue; one that can't keep up is dropped and connects again.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from pydantic import BaseModel
+
+MAX_BEHIND = 500
+
+
+class LiveFeed:
+    def __init__(self) -> None:
+        self._screens: set[asyncio.Queue[BaseModel | None]] = set()
+
+    @property
+    def watched(self) -> bool:
+        return bool(self._screens)
+
+    def publish(self, event: BaseModel) -> None:
+        for screen in list(self._screens):
+            try:
+                screen.put_nowait(event)
+            except asyncio.QueueFull:
+                self._screens.discard(screen)
+                screen.get_nowait()
+                screen.put_nowait(None)
+
+    @contextmanager
+    def watch(self) -> Iterator[asyncio.Queue[BaseModel | None]]:
+        """Events from now on. None: this screen fell behind, so it has to start over."""
+        screen: asyncio.Queue[BaseModel | None] = asyncio.Queue(MAX_BEHIND)
+        self._screens.add(screen)
+        try:
+            yield screen
+        finally:
+            self._screens.discard(screen)

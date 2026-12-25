@@ -28,6 +28,16 @@ class VoiceUtterance(Message):
     confidence: float = Field(ge=0.0, le=1.0)
     # How sure the relevance filter is that this was meant for THEA (1.0 for an explicit wake word).
     addressed: float = Field(default=1.0, ge=0.0, le=1.0)
+    # More of the request just before it, which she hasn't begun to answer: answer both as one.
+    continues: bool = False
+
+
+class RoomActivity(Message):
+    """What a room is doing right now, so every screen can show it. Voice service -> agent, on each change."""
+
+    kind: Literal["room_activity"] = "room_activity"
+    room: str = Field(max_length=80)
+    state: Literal["idle", "listening", "hearing", "speaking"]
 
 
 class VisionEvent(Message):

@@ -65,7 +65,8 @@ fn main(app: &AppHandle) -> Result<(), String> {
 fn pair(web: &str, token: &str) -> String {
     let (web, token) = (serde_json::json!(web), serde_json::json!(token));
     format!(
-        "if (window.top === window && location.origin === {web} && localStorage.getItem('thea.api_token') !== {token}) \
+        "window.__THEA_DESKTOP__ = true; \
+         if (window.top === window && location.origin === {web} && localStorage.getItem('thea.api_token') !== {token}) \
          localStorage.setItem('thea.api_token', {token});"
     )
 }

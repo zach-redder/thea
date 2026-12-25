@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 
 from thea_contracts import MAX_RECORDING_BYTES, RoomStatus, SpeakCommand, SynthesizeCommand, Transcript
 from thea_voice.config import get_settings
+from thea_voice.input.relevance_filter import addressed
 from thea_voice.input.stt import Ears, HearingUnavailable, UnreadableAudio, Whisper
 from thea_voice.output.speakers import Interrupted, RoomSpeaker
 from thea_voice.output.tts import ElevenLabs, SpeechUnavailable
@@ -107,7 +108,8 @@ def create_app(
             if len(audio) > MAX_RECORDING_BYTES:
                 raise HTTPException(413, "That recording is too long.")
         try:
-            return Transcript(text=await asyncio.to_thread(hearing.transcribe, bytes(audio)))
+            text = await asyncio.to_thread(hearing.transcribe, bytes(audio))
+            return Transcript(text=text, addressed=addressed(text))
         except HearingUnavailable as err:
             raise HTTPException(503, str(err)) from err
         except UnreadableAudio as err:
@@ -137,6 +139,12 @@ def create_app(
     @app.get("/api/v1/room", dependencies=[Depends(require_token)])
     async def room_status() -> RoomStatus:
         return room.status() if room else RoomStatus()
+
+    @app.post("/api/v1/room/wake", status_code=202, dependencies=[Depends(require_token)])
+    async def wake() -> None:
+        """Listen now, as after "Hey THEA"."""
+        if room is None or not room.wake():
+            raise HTTPException(409, "The room isn't listening.")
 
     return app
 

@@ -1,7 +1,6 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect } from 'react'
 
 import { Composer } from '@/components/composer'
 import { Orb } from '@/components/orb'
@@ -29,12 +28,6 @@ export function TalkPanel() {
   const talk = useConversation()
   const token = useApiToken()
   const unpaired = token === null || talk.rejected
-
-  useEffect(() => {
-    if (!token) return
-    conversation.load(token)
-    return conversation.follow()
-  }, [token])
 
   return (
     <section className="grid h-[calc(100dvh-env(safe-area-inset-top)-var(--dock)-1.5rem)] min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-x-10 lg:grid-cols-[minmax(0,1.25fr)_minmax(24rem,1fr)] lg:grid-rows-1 lg:pt-6">

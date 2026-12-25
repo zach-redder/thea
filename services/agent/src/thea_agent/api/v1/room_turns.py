@@ -15,17 +15,20 @@ from datetime import datetime
 from thea_agent.api.v1.schemas import (
     MAX_MESSAGE_CHARS,
     ChatRequest,
+    LiveHeard,
     StreamApproval,
+    StreamAudio,
     StreamDelta,
     StreamEvent,
     StreamSpeechFailed,
+    StreamTool,
 )
 from thea_agent.api.v1.spoken import speak_along
 from thea_agent.api.v1.timed import timed
 from thea_agent.api.v1.turns import stream_turn
 from thea_agent.channels.base import ChannelKind
 from thea_agent.channels.voice import RoomVoice
-from thea_agent.core.services import AppServices
+from thea_agent.core.services import Answering, AppServices
 from thea_agent.runtime.modes import wanted
 from thea_agent.stats.habits import utc_now
 from thea_contracts import VoiceUtterance
@@ -69,7 +72,12 @@ async def answer(
         events = _with_approvals_said(stream_turn(services.runner, request))
         speaker = RoomVoice(services.voice, room, uuid.uuid4().hex)
         spoken = speak_along(events, speaker, await asyncio.to_thread(voice_id))
+        services.live.publish(LiveHeard(room=room, text=request.message))
         async for event in timed(spoken, services.timings, request.channel):
+            if not isinstance(event, StreamAudio):
+                services.live.publish(event)
+            if isinstance(event, StreamTool) and services.answering is not None:
+                services.answering.acted = True
             if isinstance(event, StreamSpeechFailed) and not speaker.interrupted:
                 logger.warning("couldn't answer out loud: %s", event.detail)
 
@@ -79,6 +87,10 @@ def start(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], s
     if heard.addressed < ANSWER_FROM or not heard.transcript.strip():
         return
     since = utc_now()
+    before = services.answering
+    if heard.continues and before is not None and not before.acted:
+        # They weren't done. What was asked is saved, so the next turn answers both parts as one.
+        before.task.cancel()
 
     async def run() -> None:
         try:
@@ -87,5 +99,6 @@ def start(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], s
             logger.error("a spoken turn failed (%s)", type(err).__name__)
 
     task = asyncio.create_task(run())
+    services.answering = Answering(task)
     services.background.add(task)
     task.add_done_callback(services.background.discard)

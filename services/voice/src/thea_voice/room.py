@@ -18,13 +18,13 @@ from typing import Any
 import httpx
 import numpy as np
 
-from thea_contracts import RoomStatus, TranscriptLine, VoiceUtterance
+from thea_contracts import RoomActivity, RoomStatus, TranscriptLine, VoiceUtterance
 from thea_voice.buffer import Audio
 from thea_voice.input.stt import HearingUnavailable
 from thea_voice.input.vad import FRAME_SAMPLES, SAMPLE_RATE, VoiceDetector
 from thea_voice.input.wake_word import WakePhrase
 from thea_voice.output.speakers import RoomSpeaker
-from thea_voice.pipeline import Command, Listener
+from thea_voice.pipeline import Command, Doing, Listener
 from thea_voice.publisher import AgentLink
 
 logger = logging.getLogger(__name__)
@@ -61,6 +61,7 @@ class Room:
             command=self._command,
             submit=self._submit,
             note=self._note,
+            activity=self._doing,
         )
         self._frames: queue.Queue[bytes | None] = queue.Queue(MAX_WAITING)
         self._stream: Any = None
@@ -71,6 +72,7 @@ class Room:
         self._problem: str | None = None
         self._muted = False  # told to stop listening, and the agent's switch doesn't say so yet
         self._changed = asyncio.Event()
+        self._activity: asyncio.Queue[Doing] = asyncio.Queue()
         self._sending: set[Future[None]] = set()
 
     def status(self) -> RoomStatus:
@@ -78,6 +80,7 @@ class Room:
 
     async def run(self) -> None:
         self._loop = asyncio.get_running_loop()
+        telling = asyncio.create_task(self._tell())
         try:
             while True:
                 await self._check()
@@ -87,9 +90,23 @@ class Room:
                     pass
                 self._changed.clear()
         finally:
+            telling.cancel()
             self._close()
             self._speaker.close()
             self._reader.shutdown(wait=False, cancel_futures=True)
+
+    def wake(self) -> bool:
+        """Listen as if someone had said her name (a tap on the orb). False when the microphone is closed."""
+        if self._stream is None:
+            return False
+        self._listener.open_floor()
+        return True
+
+    async def _tell(self) -> None:
+        """One at a time, so screens see the states in the order they happened. Losing one costs nothing."""
+        while True:
+            doing = await self._activity.get()
+            await self._agent.activity(RoomActivity(room=self._name, state=doing))
 
     async def _check(self) -> None:
         if self._muted:
@@ -194,6 +211,10 @@ class Room:
 
     def _note(self, words: str) -> None:
         self._send(self._agent.note(TranscriptLine(text=words[:4000], at=datetime.now(UTC))))
+
+    def _doing(self, doing: Doing) -> None:
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(self._activity.put_nowait, doing)
 
     def _command(self, command: Command) -> None:
         if command == "mute":

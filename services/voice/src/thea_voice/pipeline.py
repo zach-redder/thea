@@ -6,7 +6,8 @@ Only words meant for her leave this class. Everything else is dropped on the spo
 logged. Meant for her is either her name, or a follow-up in the few seconds after she finishes talking.
 One of Zach's phrases needs no name either, but only on its own after a quiet moment. While a transcript runs,
 everything said is passed on as text, because Zach asked for that.
-What starts while she's talking may be her own voice in the speakers, so then only her name counts.
+What starts while she's talking may be her own voice in the speakers, or muttering: it stops her only when it
+isn't her words and clearly speaks to her (input/relevance_filter.py).
 """
 
 from __future__ import annotations
@@ -21,7 +22,9 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from thea_contracts import TriggerSource, VoiceUtterance, phrase_key
-from thea_voice.buffer import END_S, Audio, Utterance
+from thea_voice.buffer import Audio, Utterance
+from thea_voice.input.relevance_filter import addressed
+from thea_voice.input.sentence import patience
 from thea_voice.input.vad import FRAME_SAMPLES, SAMPLE_RATE
 from thea_voice.input.wake_word import WakePhrase, only_her_name
 
@@ -32,6 +35,9 @@ FOLLOW_UP_S = 8.0  # how long after her last word the next sentence is still for
 ECHO_S = 0.4  # the room is still ringing with her voice
 QUIET_S = 4.0  # a phrase without her name counts only after this much silence
 FOLLOW_UP_SURE = 0.9  # no name was said, but it's an answer to something she said
+CONTINUE_S = 6.0  # how long after a request more of it may follow, if she hasn't begun to answer
+PEEK_S = 0.7  # how often to look at what's being said over her
+FOR_HER, CLEARLY_FOR_HER = 0.5, 0.8  # how sure to be: when it's their turn, and when it's hers
 
 _STOP = re.compile(
     r"^(?:ok(?:ay)?|please|just)?\W*(?:stop(?: it| talking)?|that'?s (?:all|it)|never ?mind|cancel(?: that)?|be quiet"
@@ -40,20 +46,8 @@ _STOP = re.compile(
 )
 _MUTE = re.compile(r"^(?:please\W+)?(?:stop listening|mute(?: yourself)?)\W*$", re.IGNORECASE)
 
-# Said without her name, these are mostly for someone else, or for no one.
-_GREETING = {"hello", "hi", "hey", "there", "hiya", "yo"}
-_ACKNOWLEDGING = set(
-    "oh ah okay ok yeah yep yes yup no nope nah sure right alright all cool nice great good wow huh hm hmm mm mmm mhm"
-    " uh um thanks thank you got it fine perfect awesome".split()
-)
-
 Command = Literal["stop", "mute"]
-
-
-def _passing(words: str, *, answering: bool) -> bool:
-    """Words that ask nothing of her. After a question of hers, "yeah" is an answer; "hello" still isn't."""
-    said = set(re.findall(r"[a-z']+", words.lower()))
-    return said <= _GREETING or (not answering and said <= _GREETING | _ACKNOWLEDGING)
+Doing = Literal["idle", "listening", "hearing", "speaking"]
 
 
 class Speaker(Protocol):
@@ -62,6 +56,9 @@ class Speaker(Protocol):
 
     @property
     def asked_back(self) -> bool: ...  # the last thing she said was a question
+
+    @property
+    def her_words(self) -> str: ...  # what she has said lately
 
     def interrupt(self) -> None: ...
 
@@ -75,6 +72,8 @@ class _Heard:
     words: Future[str]
     expected: bool  # a follow-up was expected when it began
     over_her: bool  # it began while she was talking
+    broke_in: bool  # and she stopped for it
+    continues: bool  # it adds to a request she hasn't begun to answer
     after_quiet: bool  # nobody had said anything for a while
     ended_at: float  # when the talking stopped, on the monotonic clock
 
@@ -93,6 +92,7 @@ class Listener:
         command: Callable[[Command], None],
         submit: Callable[[Callable[[], str]], Future[str]],
         note: Callable[[str], None],
+        activity: Callable[[Doing], None] = lambda doing: None,
     ) -> None:
         self.wake = wake
         self.asleep = False
@@ -114,7 +114,17 @@ class Listener:
         self._open_until = 0.0
         self._her_last = -ECHO_S
         self._she_spoke = False
-        self._expected = self._over_her = False
+        self._expected = self._over_her = self._broke_in = self._continues = False
+        self._continue_until = 0.0
+        self._peek: Future[str] | None = None
+        self._next_peek = 0.0
+        self._activity = activity
+        self._doing: Doing = "idle"
+        self._floor_wanted = False
+
+    def open_floor(self) -> None:
+        """As if someone had just called her. Safe from any thread."""
+        self._floor_wanted = True
 
     def reset(self) -> None:
         """Forget everything half heard: the microphone was off, so nothing from before still counts."""
@@ -124,7 +134,10 @@ class Listener:
         self._open_until = 0.0
         self._last_talk = self._now
         self._her_last = self._now - ECHO_S
-        self._she_spoke = self._expected = self._over_her = False
+        self._she_spoke = self._expected = self._over_her = self._broke_in = self._continues = False
+        self._continue_until = 0.0
+        self._peek = None
+        self._tell()
 
     @property
     def hearing(self) -> bool:
@@ -132,8 +145,14 @@ class Listener:
 
     def feed(self, frame: Audio, speech: float) -> None:
         self._now += FRAME_S
+        if self._floor_wanted:
+            self._floor_wanted = False
+            self._speaker.interrupt()
+            self._she_spoke = False
+            self._open("wake")
         if self._speaker.speaking:
             self._she_spoke, self._her_last = True, self._now
+            self._continue_until = 0.0
         elif self._she_spoke:
             self._she_spoke = False
             self._open_until = self._now + FOLLOW_UP_S
@@ -141,9 +160,12 @@ class Listener:
         event = self._speech.push(frame, speech)
         if event == "start":
             self._over_her = self._now - self._her_last < ECHO_S
+            self._broke_in = False
             self._expected = self._now < self._open_until
+            self._continues = self._now < self._continue_until
             self._after_quiet = self._now - max(self._last_talk, self._her_last) >= QUIET_S
-            self._early = None
+            self._early = self._peek = None
+            self._next_peek = PEEK_S
         elif event == "pause":
             self._early = self._read()  # a head start: usually this was the end
         elif event == "resume":
@@ -152,12 +174,65 @@ class Listener:
             words = self._early or self._read()
             self._early = None
             self._waiting.append(
-                _Heard(words, self._expected, self._over_her, self._after_quiet, time.monotonic() - END_S)
+                _Heard(
+                    words,
+                    self._expected,
+                    self._over_her,
+                    self._broke_in,
+                    self._continues,
+                    self._after_quiet,
+                    time.monotonic() - self._speech.quiet_s,
+                )
             )
         if self._speech.talking:
             self._last_talk = self._now
+            self._speech.patience_s = patience(self._known(self._early))
+            if self._over_her and not self._broke_in:
+                self._listen_over_her()
         while self._waiting and self._waiting[0].words.done():
             self._decide(self._waiting.popleft())
+        self._tell()
+
+    @staticmethod
+    def _known(words: Future[str] | None) -> str | None:
+        return words.result() if words is not None and words.done() and words.exception() is None else None
+
+    def _listen_over_her(self) -> None:
+        """Someone talks while she does. If it's to her she stops now, not when their sentence is over."""
+        if self._peek is None:
+            if self._speech.length_s >= self._next_peek:
+                self._next_peek = self._speech.length_s + PEEK_S
+                self._peek = self._read()
+            return
+        if not self._peek.done():
+            return
+        words, self._peek = self._known(self._peek), None
+        if words and (self.wake.after(words) is not None or self._sure(words) >= CLEARLY_FOR_HER):
+            self._broke_in = True
+            self._speaker.interrupt()
+            self._she_spoke = False
+
+    def _sure(self, words: str) -> float:
+        return addressed(words, her_words=self._speaker.her_words, asked_back=self._speaker.asked_back)
+
+    def _tell(self) -> None:
+        theirs = self._expected or self._continues or self._broke_in
+        doing: Doing = "idle"
+        if self.asleep:
+            pass
+        elif self._speaker.speaking:
+            doing = "speaking"
+        elif (self._speech.talking and theirs) or any(h.expected or h.broke_in for h in self._waiting):
+            doing = "hearing"
+        elif self._now < self._open_until:
+            doing = "listening"
+        if doing != self._doing:
+            self._doing = doing
+            self._activity(doing)
+
+    def _open(self, chime: str) -> None:
+        self._speaker.chime(chime)
+        self._open_until = self._now + FOLLOW_UP_S
 
     def _read(self) -> Future[str]:
         audio = self._speech.audio()
@@ -181,7 +256,10 @@ class Listener:
         if self.asleep and not request:
             return
         if not called and not phrase:
-            if not heard.expected or heard.over_her or _passing(words, answering=self._speaker.asked_back):
+            theirs = heard.broke_in or heard.continues or (heard.expected and not heard.over_her)
+            if not theirs and not heard.over_her:
+                return
+            if self._sure(words) < (FOR_HER if theirs else CLEARLY_FOR_HER):
                 return
         said = request if request is not None else words
         self._speaker.interrupt()  # talking over her means she stops
@@ -191,13 +269,13 @@ class Listener:
         elif _STOP.match(said):
             self._close("stop")
         elif not said:
-            self._speaker.chime("wake")
-            self._open_until = self._now + FOLLOW_UP_S
+            self._open("wake")
         else:
             if not self.asleep:
                 self._speaker.chime("heard")
                 self._speaker.asked(heard.ended_at)
             self._open_until = 0.0  # it opens again when she has answered
+            self._continue_until = self._now + CONTINUE_S
             source: Literal[TriggerSource.WAKE_WORD, TriggerSource.AMBIENT, TriggerSource.PHRASE]
             source = TriggerSource.AMBIENT
             if called or phrase:
@@ -208,11 +286,12 @@ class Listener:
                     transcript=said,
                     room=self._room,
                     confidence=1.0,
+                    continues=heard.continues,
                     addressed=FOLLOW_UP_SURE if source == TriggerSource.AMBIENT else 1.0,
                 )
             )
 
     def _close(self, command: Command) -> None:
-        self._open_until = 0.0
+        self._open_until = self._continue_until = 0.0
         self._speaker.chime("off")
         self._command(command)

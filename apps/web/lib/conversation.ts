@@ -4,9 +4,10 @@ import { useSyncExternalStore } from 'react'
 
 import { ApiError, type PendingApproval, theaApi } from '@/lib/api-client'
 import { audioContext, SpeechPlayer } from '@/lib/audio-out'
+import { ELSEWHERE, watch, type LiveEvent } from '@/lib/live'
 import { Mic, micProblem } from '@/lib/mic'
 import { play } from '@/lib/sound'
-import { soundsFinished, VoiceGate } from '@/lib/voice-gate'
+import { echoes, patience, VoiceGate } from '@/lib/voice-gate'
 
 export type OrbState = 'idle' | 'listening' | 'thinking' | 'speaking'
 export type Line = { id: number; from: 'you' | 'thea'; text: string }
@@ -42,8 +43,11 @@ const INITIAL: Conversation = {
 
 const READ_ALOUD_KEY = 'thea.read_aloud'
 const POLL_MS = 50
-// How often to look for what was said elsewhere: in a room, or on the phone.
+// How often to look for what the live connection doesn't carry: words typed on another device.
 const CATCH_UP_MS = 4_000
+// How often to look at what someone says while she's talking, and how sure to be that it's to her.
+const PEEK_MS = 700
+const CLEARLY_FOR_HER = 0.8
 // Quiet for this long: start a fresh recording, so a sentence never arrives behind minutes of silence.
 const TRIM_MS = 8_000
 // Nobody has said anything for this long: stop listening rather than leave a microphone open.
@@ -65,8 +69,15 @@ class ConversationStore {
   private nextId = 0
   private loadedFor: string | null = null
   private poll: ReturnType<typeof setInterval> | null = null
+  private gate = new VoiceGate()
+  /** The microphone is open while she talks, waiting for someone to cut in. */
+  private over = false
+  /** The conversation in the house, and which of its lines are already here. */
+  private elsewhere = ELSEWHERE
+  private shown: { question: number; reply: number | null } | null = null
   /** What was said up to the current pause, found out early so she can answer the moment it's over. */
-  private guess: { words: Promise<string | null>; known: string | null } | null = null
+  private guess: { words: Promise<string | null>; known: string | null } | null =
+    null
   private holdStarted = 0
   /** Bumped whenever voice is ended or interrupted, so whatever was in flight knows it's stale. */
   private voiceRun = 0
@@ -86,7 +97,11 @@ class ConversationStore {
   /** How loud it is right now (0..1): the microphone while listening, her voice while she speaks. */
   level = (): number => {
     if (this.state.orb === 'listening') return this.mic.level()
-    return this.state.orb === 'speaking' ? this.player.level() : 0
+    if (this.state.orb !== 'speaking') return 0
+    if (this.turn) return this.player.level()
+    // She's talking in the room, so there's no sound here to measure: move like speech does.
+    const t = performance.now() / 1000
+    return 0.09 + 0.05 * Math.sin(t * 7.3) + 0.04 * Math.sin(t * 12.7 + 1)
   }
 
   /** Resumes the current conversation, once per token. */
@@ -123,11 +138,66 @@ class ConversationStore {
   /** Picks up what was said to her in a room or on another device, while nothing is going on here. */
   follow = (): (() => void) => {
     const timer = setInterval(() => void this.catchUp(), CATCH_UP_MS)
-    return () => clearInterval(timer)
+    const leave = theaApi.live(this.onLive, () => {
+      // Whatever was going on, its end won't be heard about here: catchUp() fetches the rest.
+      this.elsewhere = ELSEWHERE
+      this.shown = null
+      if (this.here()) return
+      this.set({ orb: 'idle', hearing: false, activity: null })
+    })
+    return () => {
+      clearInterval(timer)
+      leave()
+    }
+  }
+
+  /** Whether this screen is having a conversation of its own right now. */
+  private here = () => this.turn !== null || this.state.mode !== 'off'
+
+  private onLive = (event: LiveEvent): void => {
+    const before = this.elsewhere
+    const now = (this.elsewhere = watch(before, event))
+    if (this.here()) {
+      this.shown = null
+      return // catchUp() adds it once this one is over
+    }
+    if (event.type === 'remark') {
+      this.moveTo(event.sessionId, [])
+      this.addLine('thea', event.text)
+    }
+    if (event.type === 'heard') {
+      const unfinished = this.shown?.reply
+      if (before.turn && !before.turn.over && unfinished != null)
+        this.set({ lines: this.state.lines.filter((l) => l.id !== unfinished) })
+      this.shown = { question: this.addLine('you', event.text), reply: null }
+    }
+    if (event.type === 'session' && this.shown) this.moveTo(event.sessionId, [this.shown.question])
+    const reply = now.turn?.reply
+    if (this.shown && reply && reply !== before.turn?.reply) {
+      if (this.shown.reply === null) this.shown.reply = this.addLine('thea', reply)
+      else this.setLine(this.shown.reply, () => reply)
+    }
+    if (event.type === 'approval') play('attention')
+    this.set({
+      orb: now.orb,
+      hearing: now.hearing,
+      activity: now.activity,
+      ...(event.type === 'approval' || event.type === 'heard' || now.turn?.over !== before.turn?.over
+        ? { approvals: now.approvals }
+        : {}),
+    })
+  }
+
+  /** A new conversation starts with an empty page, apart from the lines that already belong to it. */
+  private moveTo(sessionId: number, keep: number[]): void {
+    if (this.sessionId !== undefined && this.sessionId !== sessionId)
+      this.set({ lines: this.state.lines.filter((l) => keep.includes(l.id)) })
+    this.sessionId = sessionId
   }
 
   private async catchUp(): Promise<void> {
-    const idle = () => !this.turn && this.state.mode === 'off' && this.state.orb === 'idle'
+    const quiet = () => !this.elsewhere.turn || this.elsewhere.turn.over
+    const idle = () => !this.here() && quiet()
     if (document.visibilityState !== 'visible' || !this.loadedFor || !idle()) return
     const session = await theaApi.currentSession().catch(() => null)
     if (!session || !idle()) return
@@ -200,6 +270,7 @@ class ConversationStore {
           case 'audio':
             if (turn.silenced) break
             this.player.enqueue(ev.data, ev.sampleRate)
+            if (this.state.orb !== 'speaking') this.listenOver()
             this.set({ orb: 'speaking' })
             break
           case 'speech_failed':
@@ -244,8 +315,9 @@ class ConversationStore {
     if (!turn.silenced) await this.player.finished()
     if (this.turn !== turn) return // interrupted, and something newer has taken over
     this.turn = null
-    if (this.state.mode === 'free') this.listen()
-    else this.set({ orb: 'idle' })
+    if (this.state.mode !== 'free') this.set({ orb: 'idle' })
+    else if (this.poll && this.gate.speaking) this.takeTurn() // already saying the next thing
+    else this.listen()
   }
 
   /** The written reply is complete, though she may still be saying it. */
@@ -303,6 +375,16 @@ class ConversationStore {
   /** Starts, interrupts or ends hands-free: what tapping the orb does. */
   tap(): void {
     audioContext()
+    if (this.state.mode === 'off' && !this.turn && inDesktopApp()) {
+      // One THEA per room: the microphone that hears "Hey THEA" does the listening.
+      theaApi.wakeRoom().catch(() => this.tapHere())
+      return
+    }
+    if (this.state.orb === 'speaking' && !this.turn) return void theaApi.wakeRoom().catch(() => {})
+    this.tapHere()
+  }
+
+  private tapHere(): void {
     if (this.state.orb === 'speaking') return this.interrupt()
     if (this.state.mode === 'free') return this.endVoice()
     if (this.state.mode === 'off' && !this.state.busy) void this.startFree()
@@ -337,7 +419,8 @@ class ConversationStore {
   private listen(): void {
     this.stopListening()
     this.guess = null
-    const gate = new VoiceGate()
+    this.over = false
+    const gate = (this.gate = new VoiceGate())
     let since = performance.now()
     let quietSince = since
     this.mic.record()
@@ -349,9 +432,8 @@ class ConversationStore {
       if (event === 'start') this.set({ hearing: true })
       if (event === 'pause') this.guessWords()
       if (event === 'resume') this.guess = null
-      const words = this.guess?.known
-      if (event === 'end' || (words && soundsFinished(words, gate.quietFor(now))))
-        return void this.heard()
+      if (this.guess?.known) gate.patience = patience(this.guess.known)
+      if (event === 'end') return void this.heard()
       if (gate.speaking) quietSince = since = now
       else if (now - quietSince > GIVE_UP_MS) {
         this.endVoice()
@@ -361,6 +443,60 @@ class ConversationStore {
         this.mic.record()
       }
     }, POLL_MS)
+  }
+
+  /** Hands-free, while she talks: someone who clearly speaks to her gets the floor at once. */
+  private listenOver(): void {
+    if (this.state.mode !== 'free') return
+    this.stopListening()
+    this.guess = null
+    this.over = true
+    const gate = (this.gate = new VoiceGate())
+    let next = Infinity
+    let peeking = false
+    this.mic.record()
+    this.poll = setInterval(() => {
+      const now = performance.now()
+      const event = gate.push(this.mic.level(), now)
+      if (event === 'start') next = now + PEEK_MS
+      if (event === 'pause') this.guessWords()
+      if (event === 'resume') this.guess = null
+      if (this.guess?.known) gate.patience = patience(this.guess.known)
+      if (event === 'end') {
+        if (!this.over) return void this.heard()
+        next = Infinity
+        // Too short to have been looked at yet, like "stop".
+        void this.isForHer().then((yes) => {
+          if (!this.over || !this.poll) return
+          if (!yes) return this.mic.record()
+          this.takeTurn()
+          return this.heard()
+        })
+        return
+      }
+      if (!this.over || peeking || now < next) return
+      peeking = true
+      next = now + PEEK_MS
+      void this.isForHer().then((yes) => {
+        peeking = false
+        if (yes && this.over && this.poll) this.takeTurn()
+      })
+    }, POLL_MS)
+  }
+
+  private async isForHer(): Promise<boolean> {
+    const recording = await this.mic.soFar()
+    if (!recording) return false
+    const heard = await theaApi.transcribe(recording).catch(() => null)
+    const hers = this.state.lines.findLast((l) => l.from === 'thea')?.text ?? ''
+    return !!heard?.text && heard.addressed >= CLEARLY_FOR_HER && !echoes(heard.text, hers)
+  }
+
+  /** She stops, and what's being said now is the next request. */
+  private takeTurn(): void {
+    this.over = false
+    this.hush()
+    this.set({ orb: 'listening', hearing: true })
   }
 
   private stopListening(): void {
@@ -393,6 +529,8 @@ class ConversationStore {
     const recording = await this.mic.finish()
     const text = (await guess?.words) || (await this.transcribe(recording))
     if (run !== this.voiceRun || this.state.mode !== 'free') return
+    for (let waited = 0; this.state.busy && waited < 5_000; waited += POLL_MS)
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS)) // the reply they cut off is ending
     if (text === null) return this.endVoice() // she can't hear: the notice says why
     if (!text) return this.listen()
     if (GOODBYE.test(text)) {
@@ -471,6 +609,8 @@ class ConversationStore {
     })
   }
 }
+
+const inDesktopApp = () => '__THEA_DESKTOP__' in window
 
 export const conversation = new ConversationStore()
 

@@ -20,7 +20,7 @@ from thea_agent.integrations.oauth import SignInError
 from thea_agent.integrations.outlook import outlook_tools
 from thea_agent.integrations.plaid import Bank, NoBank, finance_tool
 from thea_agent.integrations.platforms import Platform, Render, Supabase, Vercel, platform_tools
-from thea_agent.integrations.spotify import spotify_tools
+from thea_agent.integrations.spotify import OpenApp, spotify_tools
 from thea_agent.integrations.steam import Steam, steam_tool
 from thea_agent.integrations.twitch import twitch_tool
 from thea_agent.integrations.web import Links, PageReader, WebSearch, web_tools
@@ -56,6 +56,7 @@ def build_registry(
     links: Links | None = None,
     bank: Bank | None = None,
     home: HomeAssistant | None = None,
+    open_spotify: OpenApp | None = None,
     own: Iterable[ToolSpec] = (),  # tools over THEA's own data, which need the database
 ) -> ToolRegistry:
     http = http or httpx.AsyncClient()
@@ -77,7 +78,7 @@ def build_registry(
             contacts_tool(tokens, http),
             youtube_tool(tokens, http),
             *outlook_tools(tokens, http),
-            *spotify_tools(tokens, http),
+            *(spotify_tools(tokens, http, open_app=open_spotify) if open_spotify else spotify_tools(tokens, http)),
             twitch_tool(tokens, http),
             *home_tools(home or HomeAssistant(keys.home_assistant_url, keys.home_assistant, http)),
             finance_tool(bank or NoBank()),

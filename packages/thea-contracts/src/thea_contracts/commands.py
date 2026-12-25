@@ -73,6 +73,8 @@ class Transcript(Message):
 
     kind: Literal["transcript"] = "transcript"
     text: str
+    # How much it sounds like it was said to THEA. Matters when someone talks while she does.
+    addressed: float = Field(default=1.0, ge=0.0, le=1.0)
 
 
 class DeviceCommand(Message):

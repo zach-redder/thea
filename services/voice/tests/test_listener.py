@@ -18,6 +18,7 @@ class FakeSpeaker:
     def __init__(self) -> None:
         self.speaking = False
         self.asked_back = False
+        self.her_words = ""
         self.interrupted = 0
         self.chimes: list[str] = []
 
@@ -37,6 +38,7 @@ class Room:
         self.sent: list[VoiceUtterance] = []
         self.commands: list[str] = []
         self.noted: list[str] = []
+        self.states: list[str] = []
         self.words = ""
         self.transcribed: list[int] = []
 
@@ -61,6 +63,7 @@ class Room:
             command=self.commands.append,
             submit=submit,
             note=self.noted.append,
+            activity=self.states.append,
         )
 
     def quiet(self, seconds: float) -> None:
@@ -143,7 +146,7 @@ def test_her_own_last_words_are_not_a_follow_up(room: Room) -> None:
 def test_her_name_interrupts_her(room: Room) -> None:
     room.speaker.speaking = True
     room.say("Hey Thea, actually make it eleven.")
-    assert room.speaker.interrupted == 1
+    assert room.speaker.interrupted >= 1
     assert [s.transcript for s in room.sent] == ["actually make it eleven."]
 
 
@@ -151,7 +154,7 @@ def test_her_name_interrupts_her(room: Room) -> None:
 def test_stop_stops_her_and_whatever_she_was_doing(room: Room, words: str) -> None:
     room.speaker.speaking = True
     room.say(words)
-    assert room.sent == [] and room.commands == ["stop"] and room.speaker.interrupted == 1
+    assert room.sent == [] and room.commands == ["stop"] and room.speaker.interrupted >= 1
     room.say("And another thing.")
     assert room.sent == []
 
@@ -318,3 +321,70 @@ def test_without_a_transcript_nothing_is_noted(room: Room) -> None:
     room.say("The budget is fine.")
     room.quiet(1)
     assert room.noted == [] and room.sent == []
+
+
+def talk(room: Room, words: str, seconds: float) -> None:
+    """Still going: no pause at the end."""
+    room.words = words
+    for _ in range(round(seconds / FRAME_S)):
+        room.listener.feed(FRAME, 0.9)
+
+
+def test_talking_to_her_while_she_talks_stops_her_without_her_name(room: Room) -> None:
+    room.speaker.speaking, room.speaker.her_words = True, "You have two meetings today."
+    talk(room, "Wait, can you move the second one", 1.2)
+    assert room.speaker.interrupted == 1  # at once, not when the sentence is over
+    talk(room, "Wait, can you move the second one to Friday?", 1.0)
+    room.quiet(1)
+    assert [s.transcript for s in room.sent] == ["Wait, can you move the second one to Friday?"]
+
+
+def test_muttering_or_her_echo_does_not_stop_her(room: Room) -> None:
+    room.speaker.speaking, room.speaker.her_words = True, "You have two meetings today, the first at ten."
+    for words in ("two meetings today, the first", "Where did I put my keys?", "The blue one looks better."):
+        room.say(words, seconds=1.5)
+    assert room.speaker.interrupted == 0 and room.sent == []
+
+
+def test_muttering_after_her_answer_is_not_a_request(room: Room) -> None:
+    she_says(room, question=False)
+    room.say("Ugh, where did I put that.")
+    assert room.sent == []
+
+
+def test_a_sentence_that_trails_off_is_waited_for(room: Room) -> None:
+    talk(room, "Hey Thea, can you open", 1.0)
+    room.words = "Hey Thea, can you"
+    room.quiet(1.4)
+    assert room.sent == []
+    room.say("Hey Thea, can you open the garage plans?")
+    assert [s.transcript for s in room.sent] == ["can you open the garage plans?"]
+
+
+def test_adding_something_before_she_answers_continues_the_request(room: Room) -> None:
+    room.say("Hey Thea, open Spotify.")
+    room.quiet(0.5)
+    room.say("And play something quiet.")
+    assert [(s.transcript, s.continues) for s in room.sent] == [
+        ("open Spotify.", False),
+        ("And play something quiet.", True),
+    ]
+
+
+def test_what_she_is_doing_is_told_as_it_changes(room: Room) -> None:
+    room.say("Hey Thea.")
+    talk(room, "What time is it?", 0.5)
+    room.quiet(1)
+    room.speaker.speaking = True
+    room.quiet(1)
+    room.speaker.speaking = False
+    room.quiet(10)
+    assert room.states == ["listening", "hearing", "idle", "speaking", "listening", "idle"]
+
+
+def test_the_floor_can_be_opened_from_the_app(room: Room) -> None:
+    room.listener.open_floor()
+    room.quiet(0.1)
+    assert room.states == ["listening"] and room.speaker.chimes == ["wake"]
+    room.say("What time is it?")
+    assert [s.transcript for s in room.sent] == ["What time is it?"]

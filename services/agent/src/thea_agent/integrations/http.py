@@ -53,7 +53,7 @@ async def call(
 
 
 async def call_text(
-    http: httpx.AsyncClient, service: str, url: str, *, denied: str | None = None, **kwargs: Any
+    http: httpx.AsyncClient, service: str, url: str, *, method: str = "GET", denied: str | None = None, **kwargs: Any
 ) -> str:
     # Always UTF-8: the charset in the answer can come from whoever made the file.
-    return (await _send(http, service, "GET", url, denied, **kwargs)).content.decode("utf-8", errors="replace")
+    return (await _send(http, service, method, url, denied, **kwargs)).content.decode("utf-8", errors="replace")

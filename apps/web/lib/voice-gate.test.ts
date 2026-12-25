@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { soundsFinished, VoiceGate } from './voice-gate.ts'
+import { echoes, patience, VoiceGate } from './voice-gate.ts'
 
 /** Feeds a list of [level, milliseconds] and returns when speech started and ended. */
 function run(parts: [number, number][]) {
@@ -144,9 +144,22 @@ test('a gap between words is not a pause', () => {
 })
 
 test('a finished sentence is answered sooner than one that trails off', () => {
-  assert.equal(soundsFinished("What's on today?", 600), true)
-  assert.equal(soundsFinished("What's on today?", 350), false)
-  assert.equal(soundsFinished('I was thinking about', 700), false)
-  assert.equal(soundsFinished('I was thinking...', 700), false)
-  assert.equal(soundsFinished('', 700), false)
+  const end = (words: string | null) => {
+    const gate = new VoiceGate()
+    for (let now = 0; ; now += 50) {
+      const event = gate.push(now < 500 || now >= 1500 ? 0.002 : 0.1, now)
+      if (event === 'pause') gate.patience = patience(words)
+      if (event === 'end') return now - 1500
+    }
+  }
+  assert.ok(end("What's on today?") <= 700)
+  assert.ok(end('play some music') >= 850 && end('play some music') <= 1050)
+  for (const words of ['Can you', 'I was thinking and', 'Remind me to.', 'So, um...'])
+    assert.ok(end(words) >= 1900, words)
+})
+
+test('her own voice coming back is not someone speaking', () => {
+  const said = 'You have two meetings today, the first one is at ten.'
+  assert.equal(echoes('two meetings today the first', said), true)
+  assert.equal(echoes('wait, cancel the second one', said), false)
 })

@@ -20,6 +20,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.desktop import DesktopLink
+from thea_agent.channels.live import LiveFeed
 from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, send_web_push
 from thea_agent.channels.voice import VoiceClient
 from thea_agent.core.config import Settings
@@ -55,7 +56,7 @@ from thea_agent.stats.numbers import StatsBook, stats_tool
 from thea_agent.stats.records import record_tools
 from thea_agent.stats.today import TodayView
 from thea_agent.tools.catalog import build_registry, make_platforms
-from thea_agent.tools.desktop import desktop_tools
+from thea_agent.tools.desktop import app_opener, desktop_tools
 from thea_agent.tools.executor import ToolExecutor
 from thea_db.awareness_store import AwarenessStore
 from thea_db.control_store import ControlStore
@@ -68,6 +69,12 @@ from thea_db.repositories import home_repo
 from thea_db.session_store import SessionStore
 from thea_db.timing_store import TimingStore
 from thea_db.transcript_store import TranscriptStore
+
+
+@dataclass
+class Answering:
+    task: asyncio.Task[None]
+    acted: bool = False  # it has started a tool, so it can't be thrown away and begun again
 
 
 @dataclass
@@ -102,7 +109,9 @@ class AppServices:
     home: HomeAssistant
     whereabouts: Whereabouts
     syncs: list[Sync]  # background awareness jobs, one per connected integration
+    live: LiveFeed = field(default_factory=LiveFeed)
     room_turn: asyncio.Lock = field(default_factory=asyncio.Lock)
+    answering: Answering | None = None  # the newest spoken turn
     background: set[asyncio.Task[None]] = field(default_factory=set)  # answers being given in a room
 
 
@@ -204,7 +213,16 @@ def assemble_services(
     home = HomeAssistant(keys.home_assistant_url, keys.home_assistant, http, known_devices)
     presence = PresenceStore(redis)
     whereabouts = Whereabouts(presence, phone)
-    registry = build_registry(http, keys=keys, tokens=accounts, links=links, bank=bank, home=home, own=own)
+    registry = build_registry(
+        http,
+        keys=keys,
+        tokens=accounts,
+        links=links,
+        bank=bank,
+        home=home,
+        open_spotify=app_opener(desktop, "Spotify"),
+        own=own,
+    )
     github, calendar = GitHub(keys.github, http), GoogleCalendar(accounts, http)
     tools = ToolExecutor(
         registry, session_factory, control, clock=clock, on_waiting=lambda a: notifier.nudge(a, control)

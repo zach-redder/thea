@@ -1,6 +1,9 @@
 import { keysToCamel, keysToSnake } from '@/lib/case-convert'
+import type { LiveEvent } from '@/lib/live'
 
 // Contract: services/agent/src/thea_agent/api/v1/schemas.py (docs/api.md).
+
+const LIVE_RETRY_MS = 1_000
 
 export type Health = { status: 'ok'; service: string; version: string }
 
@@ -416,14 +419,46 @@ export const theaApi = {
   },
 
   /** What was said in a recording; empty when nobody spoke. */
-  async transcribe(recording: Blob): Promise<{ text: string }> {
+  async transcribe(recording: Blob): Promise<{ text: string; addressed: number }> {
     const response = await fetch(`${BASE_URL}/api/v1/voice/transcribe`, {
       method: 'POST',
       headers: { ...headers(), 'Content-Type': recording.type || 'application/octet-stream' },
       body: recording,
     })
     if (!response.ok) throw await errorFrom(response)
-    return keysToCamel<{ text: string }>(await response.json())
+    return keysToCamel<{ text: string; addressed: number }>(await response.json())
+  },
+
+  /** Has the room listen, as if someone had said her name. Fails when no room is listening. */
+  wakeRoom: () => request<void>('POST', '/api/v1/voice/wake'),
+
+  /** Everything that happens with her, as it happens. Connects again by itself until closed. */
+  live(onEvent: (event: LiveEvent) => void, onLost: () => void): () => void {
+    let socket: WebSocket | null = null
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let closed = false
+    let wait = LIVE_RETRY_MS
+    const connect = () => {
+      const ws = (socket = new WebSocket(`${BASE_URL.replace(/^http/, 'ws')}/api/v1/ws`))
+      ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token: apiToken.get() }))
+      ws.onmessage = (message) => {
+        const frame = keysToCamel<{ type: string; event: LiveEvent }>(JSON.parse(message.data))
+        if (frame.type === 'ready') wait = LIVE_RETRY_MS
+        if (frame.type === 'live') onEvent(frame.event)
+      }
+      ws.onclose = () => {
+        if (closed) return
+        onLost()
+        retry = setTimeout(connect, wait)
+        wait = Math.min(wait * 2, 30_000)
+      }
+    }
+    connect()
+    return () => {
+      closed = true
+      clearTimeout(retry)
+      socket?.close()
+    }
   },
 
   home: () => request<Home>('GET', '/api/v1/home'),

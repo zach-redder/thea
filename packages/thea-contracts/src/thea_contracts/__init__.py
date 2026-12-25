@@ -29,7 +29,7 @@ from thea_contracts.desktop import (
     FromDesktop,
     ToDesktop,
 )
-from thea_contracts.events import PhoneContext, Trigger, TriggerSource, VisionEvent, VoiceUtterance
+from thea_contracts.events import PhoneContext, RoomActivity, Trigger, TriggerSource, VisionEvent, VoiceUtterance
 
 __all__ = [
     "MAX_RECORDING_BYTES",
@@ -45,6 +45,7 @@ __all__ = [
     "DeviceCommand",
     "FromDesktop",
     "PhoneContext",
+    "RoomActivity",
     "RoomSettings",
     "RoomStatus",
     "SpeakCommand",

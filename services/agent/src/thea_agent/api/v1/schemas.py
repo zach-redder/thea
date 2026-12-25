@@ -114,6 +114,22 @@ class StreamSpeechFailed(BaseModel):
     detail: str
 
 
+class LiveRoom(BaseModel):
+    """What a room is doing now. The last state stands until the next one."""
+
+    type: Literal["room"] = "room"
+    room: str
+    state: Literal["idle", "listening", "hearing", "speaking"]
+
+
+class LiveHeard(BaseModel):
+    """Someone asked something in a room. The turn's own events follow, the same as in /chat/stream."""
+
+    type: Literal["heard"] = "heard"
+    room: str
+    text: str
+
+
 StreamEvent = (
     StreamSession
     | StreamDelta
@@ -128,6 +144,7 @@ StreamEvent = (
 
 class TranscribeResponse(BaseModel):
     text: str
+    addressed: float  # how much it sounds like it was said to her, 0 to 1
 
 
 class HomeDevice(BaseModel):

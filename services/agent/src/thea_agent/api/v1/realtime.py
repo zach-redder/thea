@@ -1,8 +1,9 @@
-"""WebSocket for live clients: streamed replies now; push-to-talk audio, approvals and proactive pushes later.
+"""WebSocket for live clients: what's going on in the house as it happens, and streamed replies.
 
 Protocol: client sends {"type": "auth", "token"} first, the server answers {"type": "ready"}; then
 {"type": "chat", "message", "session_id"?, "channel"?} frames get the same events as /chat/stream
-(session, delta..., done | error).
+(session, delta..., done | error). Between them come {"type": "live", "event": {...}} frames: what a room is
+doing, what was asked there and how she answers, and what she says unasked (channels/live.py).
 
 Browsers can't set an Authorization header on a WebSocket, so the token travels
 as the first message: {"type": "auth", "token": "..."}. Nothing else is read or
@@ -13,7 +14,7 @@ import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from thea_agent.api.v1.schemas import ChatRequest, StreamError
 from thea_agent.api.v1.timed import timed
@@ -49,20 +50,37 @@ async def realtime(websocket: WebSocket, settings: Annotated[Settings, Depends(g
         await websocket.close(code=status.WS_1011_INTERNAL_ERROR)
         return
 
-    await websocket.send_json({"type": "ready"})
+    with services.live.watch() as screen:
+        await websocket.send_json({"type": "ready"})
+        showing = asyncio.create_task(_show(websocket, screen))
+        try:
+            await _converse(websocket, services)
+        except WebSocketDisconnect:
+            return
+        finally:
+            showing.cancel()
+
+
+async def _show(websocket: WebSocket, screen: "asyncio.Queue[BaseModel | None]") -> None:
     try:
-        while True:
-            frame = await websocket.receive_json()
-            if not (isinstance(frame, dict) and frame.get("type") == "chat"):
-                await websocket.send_json(StreamError(detail="unsupported frame").model_dump(mode="json"))
-                continue
-            try:
-                request = ChatRequest.model_validate({k: v for k, v in frame.items() if k != "type"})
-            except ValidationError:
-                await websocket.send_json(StreamError(detail="invalid chat frame").model_dump(mode="json"))
-                continue
-            # Turns run one at a time per socket, which keeps roles strictly alternating.
-            async for event in timed(stream_turn(services.runner, request), services.timings, request.channel):
-                await websocket.send_json(event.model_dump(mode="json"))
-    except WebSocketDisconnect:
+        while (event := await screen.get()) is not None:
+            await websocket.send_json({"type": "live", "event": event.model_dump(mode="json")})
+        await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
+    except (WebSocketDisconnect, RuntimeError):  # it closed while this was being sent
         return
+
+
+async def _converse(websocket: WebSocket, services: AppServices) -> None:
+    while True:
+        frame = await websocket.receive_json()
+        if not (isinstance(frame, dict) and frame.get("type") == "chat"):
+            await websocket.send_json(StreamError(detail="unsupported frame").model_dump(mode="json"))
+            continue
+        try:
+            request = ChatRequest.model_validate({k: v for k, v in frame.items() if k != "type"})
+        except ValidationError:
+            await websocket.send_json(StreamError(detail="invalid chat frame").model_dump(mode="json"))
+            continue
+        # Turns run one at a time per socket, which keeps roles strictly alternating.
+        async for event in timed(stream_turn(services.runner, request), services.timings, request.channel):
+            await websocket.send_json(event.model_dump(mode="json"))

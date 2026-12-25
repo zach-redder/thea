@@ -1,0 +1,92 @@
+import type { PendingApproval, StreamEvent } from '@/lib/api-client'
+
+type RoomState = 'idle' | 'listening' | 'hearing' | 'speaking'
+
+/** What reaches every open screen, whoever is talking and wherever (the agent's channels/live.py). */
+export type LiveEvent =
+  | { type: 'room'; room: string; state: RoomState }
+  | { type: 'heard'; room: string; text: string }
+  /** She said something nobody asked for. */
+  | { type: 'remark'; sessionId: number; text: string }
+  | StreamEvent
+
+/** A conversation that isn't happening on this screen: the last question asked in a room, and her answer. */
+export type Elsewhere = {
+  room: RoomState
+  turn: {
+    question: string
+    reply: string | null
+    sessionId: number | null
+    over: boolean
+  } | null
+  activity: string | null
+  approvals: PendingApproval[]
+  orb: 'idle' | 'listening' | 'thinking' | 'speaking'
+  hearing: boolean
+}
+
+export const ELSEWHERE: Elsewhere = {
+  room: 'idle',
+  turn: null,
+  activity: null,
+  approvals: [],
+  orb: 'idle',
+  hearing: false,
+}
+
+function orb({ room, turn }: Elsewhere): Elsewhere['orb'] {
+  if (room === 'speaking') return 'speaking'
+  if (room === 'hearing') return 'listening'
+  if (turn && !turn.over) return 'thinking'
+  return room
+}
+
+/** The state after one more event. */
+export function watch(now: Elsewhere, event: LiveEvent): Elsewhere {
+  const next = step(now, event)
+  return { ...next, orb: orb(next), hearing: next.room === 'hearing' }
+}
+
+function step(now: Elsewhere, event: LiveEvent): Elsewhere {
+  const turn = now.turn
+  switch (event.type) {
+    case 'room':
+      return { ...now, room: event.state }
+    case 'heard':
+      return {
+        ...now,
+        turn: { question: event.text, reply: null, sessionId: null, over: false },
+        activity: null,
+        approvals: [],
+      }
+    case 'session':
+      return turn ? { ...now, turn: { ...turn, sessionId: event.sessionId } } : now
+    case 'delta':
+      return turn ? { ...now, turn: { ...turn, reply: (turn.reply ?? '') + event.text } } : now
+    case 'tool':
+      return {
+        ...now,
+        activity: event.status === 'running' ? (event.label ?? 'Working on it') : null,
+      }
+    case 'approval':
+      return {
+        ...now,
+        approvals: [...now.approvals.filter((a) => a.approvalId !== event.approvalId), event],
+      }
+    case 'done':
+    case 'error':
+      if (!turn) return now
+      return {
+        ...now,
+        turn: {
+          ...turn,
+          reply: event.type === 'done' ? event.reply : (event.reply ?? event.detail),
+          over: true,
+        },
+        activity: null,
+        approvals: [],
+      }
+    default:
+      return now
+  }
+}

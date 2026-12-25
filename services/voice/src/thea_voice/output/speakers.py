@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections import deque
 from typing import Any
 
 import numpy as np
@@ -53,13 +54,20 @@ class RoomSpeaker:
         self._stream: Any = None
         self._asked_at: float | None = None
         self._asked_back = False
+        self._lately: deque[str] = deque(maxlen=6)
 
     @property
     def asked_back(self) -> bool:
         """Whether the last thing she said was a question, so a bare "yeah" is an answer to it."""
         return self._asked_back
 
+    @property
+    def her_words(self) -> str:
+        """Her last few sentences: what the microphone may be hearing back."""
+        return " ".join(self._lately)
+
     def saying(self, text: str) -> None:
+        self._lately.append(text)
         self._asked_back = text.rstrip(" \"'”’").endswith("?")
 
     def asked(self, at: float) -> None:

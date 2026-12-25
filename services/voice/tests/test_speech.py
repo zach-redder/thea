@@ -100,6 +100,14 @@ def test_transcribe_returns_the_words() -> None:
     assert ears.heard == b"audio"
 
 
+def test_transcribe_says_whether_it_was_for_her() -> None:
+    def score(words: str) -> float:
+        response = client(ears=FakeEars(words)).post("/api/v1/transcribe", content=b"audio", headers=AUTH)
+        return float(response.json()["addressed"])
+
+    assert score("Wait, cancel that.") >= 0.8 > 0.5 > score("Where did I put my keys?")
+
+
 @pytest.mark.parametrize(("error", "status"), [(HearingUnavailable("not installed"), 503), (UnreadableAudio(), 422)])
 def test_transcribe_failures(error: Exception, status: int) -> None:
     response = client(ears=FakeEars(error=error)).post("/api/v1/transcribe", content=b"audio", headers=AUTH)

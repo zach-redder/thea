@@ -39,14 +39,14 @@ class VoiceClient:
         self._headers = {"Authorization": f"Bearer {token}"} if token else {}
         self._http = http or httpx.AsyncClient(timeout=TIMEOUT_S)
 
-    async def transcribe(self, audio: bytes) -> str:
+    async def transcribe(self, audio: bytes) -> Transcript:
         try:
             response = await self._http.post(f"{self._url}/api/v1/transcribe", content=audio, headers=self._headers)
         except httpx.HTTPError as err:
             raise VoiceUnavailable(OFFLINE) from err
         if not response.is_success:
             raise _failure(response)
-        return Transcript.model_validate(response.json()).text
+        return Transcript.model_validate(response.json())
 
     async def synthesize(self, text: str, voice: str, previous_text: str | None) -> AsyncIterator[bytes]:
         command = SynthesizeCommand(text=text, voice=voice, previous_text=previous_text)
@@ -84,6 +84,15 @@ class VoiceClient:
         if not response.is_success:
             raise _failure(response)
         return RoomStatus.model_validate(response.json())
+
+    async def wake(self) -> None:
+        """Have the room listen now. Status 409: its microphone is closed."""
+        try:
+            response = await self._http.post(f"{self._url}/api/v1/room/wake", headers=self._headers)
+        except httpx.HTTPError as err:
+            raise VoiceUnavailable(OFFLINE) from err
+        if not response.is_success:
+            raise _failure(response)
 
     async def aclose(self) -> None:
         await self._http.aclose()

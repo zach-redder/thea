@@ -7,10 +7,10 @@ import asyncio
 
 from fastapi import APIRouter, HTTPException, Request, status
 
-from thea_agent.api.v1.schemas import ListeningSwitch, RoomListening, TranscribeResponse
+from thea_agent.api.v1.schemas import ListeningSwitch, LiveRoom, RoomListening, TranscribeResponse
 from thea_agent.channels.voice import VoiceUnavailable
 from thea_agent.core.services import AppServices, Services
-from thea_contracts import MAX_RECORDING_BYTES, RoomSettings, RoomStatus, phrase_key
+from thea_contracts import MAX_RECORDING_BYTES, RoomActivity, RoomSettings, RoomStatus, phrase_key
 from thea_db.db import transaction
 from thea_db.repositories import config_repo, mode_repo, phrase_repo
 from thea_db.repositories.config_repo import ConfigSnapshot
@@ -58,6 +58,21 @@ async def set_listening(switch: ListeningSwitch, services: Services) -> Listenin
     return switch
 
 
+@router.post("/activity", status_code=status.HTTP_202_ACCEPTED)
+async def room_activity(now: RoomActivity, services: Services) -> None:
+    """From the voice service: passed on to every open screen."""
+    services.live.publish(LiveRoom(room=now.room, state=now.state))
+
+
+@router.post("/wake", status_code=status.HTTP_202_ACCEPTED)
+async def wake_room(services: Services) -> None:
+    """A tap instead of "Hey THEA". 409 when no room is listening."""
+    try:
+        await services.voice.wake()
+    except VoiceUnavailable as err:
+        raise HTTPException(409 if err.status == 409 else 503, str(err)) from err
+
+
 @router.get("/status")
 async def listening_status(services: Services) -> RoomListening:
     """The switch, and whether a microphone is really open behind it."""
@@ -82,6 +97,7 @@ async def transcribe(request: Request, services: Services) -> TranscribeResponse
     if not audio:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That recording is empty.")
     try:
-        return TranscribeResponse(text=await services.voice.transcribe(bytes(audio)))
+        heard = await services.voice.transcribe(bytes(audio))
+        return TranscribeResponse(text=heard.text, addressed=heard.addressed)
     except VoiceUnavailable as err:
         raise HTTPException(err.status if err.status in (413, 422) else 503, str(err)) from err
