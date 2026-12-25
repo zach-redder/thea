@@ -548,7 +548,10 @@ fn only_looks(command: &str) -> bool {
 }
 
 fn everyday(command: &str) -> bool {
-    stays_here(command) && command.split('|').all(|c| LOOKING.is_match(c) || EVERYDAY.is_match(c))
+    // A backslash before a quote doesn't end the piece for the program PowerShell hands it to.
+    stays_here(command)
+        && !command.contains("\\\"")
+        && command.split('|').all(|c| LOOKING.is_match(c) || EVERYDAY.is_match(c))
 }
 
 /// Whether it's plain steps on this PC, with nothing in it that could turn into more.
@@ -1207,6 +1210,8 @@ mod tests {
             run("git diff \"--out\"put=x"),
             run("git commit --no-verify -m x"),
             run("git stash clear"),
+            run(r#"git branch "a b\" "c -D main""#),
+            run(r#"git commit -m "a b\" "c --no-verify""#),
             run("Start-Process x.exe"),
             run("& $x"),
             run("npm run build; node x.js"),

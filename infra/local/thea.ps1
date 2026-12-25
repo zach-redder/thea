@@ -78,7 +78,9 @@ function Start-Part($Part) {
 }
 
 function Watch-Parts {
-    & (Join-Path $PSScriptRoot 'dev-services.ps1') start | Out-Null
+    # What goes wrong with the databases is written down, but doesn't keep her from starting.
+    try { & (Join-Path $PSScriptRoot 'dev-services.ps1') start *> (Join-Path $Logs 'databases.log') }
+    catch { Add-Content -Path (Join-Path $Logs 'databases.log') -Value "$_" -Encoding utf8 }
     $next = @{}; $wait = @{}
     while ($true) {
         foreach ($part in $Parts) {
