@@ -29,3 +29,4 @@ next number, and never rewrite an accepted ADR; supersede it with a new one.
 | [0021](0021-talking-with-others.md) | She talks with other people, and has nothing of Zach's while she does |
 | [0022](0022-garmin-not-strava.md) | Running and health data come from Garmin, not Strava |
 | [0023](0023-models-that-think.md) | Sonnet 5.6 and Haiku 5.5: effort instead of temperature, append-only turns |
+| [0024](0024-speaking-first-and-standing-wishes.md) | Nudges come from code, the hello from facts, and standing wishes live in the prompt |

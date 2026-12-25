@@ -6,14 +6,16 @@ Order is by id so the assembled system prompt is byte-stable (prompt caching).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import cast
 
-from sqlalchemy import Table, select
+from sqlalchemy import Table, delete, insert, select
 from sqlalchemy.orm import Session
 
 from thea_db.models.thea import Prompts
 
 _prompts = cast(Table, Prompts.__table__)
+PREFERENCE = "preference"  # rows in this context are Zach's own words, not hers
 
 
 @dataclass(frozen=True)
@@ -41,3 +43,27 @@ def active_prompt(session: Session, name: str) -> PromptRow | None:
     )
     r = session.execute(query).mappings().first()
     return None if r is None else PromptRow(id=r["id"], name=r["name"], context=r["context"], prompt=r["prompt"])
+
+
+def preferences(session: Session) -> list[PromptRow]:
+    """How Zach asked her to be, oldest first."""
+    return active_prompts(session, PREFERENCE)
+
+
+def add_preference(session: Session, text: str, *, at: datetime) -> PromptRow:
+    new_id = session.execute(
+        insert(_prompts)
+        .values(name=PREFERENCE, context=PREFERENCE, prompt=text, active=True, updated_at=at)
+        .returning(_prompts.c.id)
+    ).scalar_one()
+    return PromptRow(new_id, PREFERENCE, PREFERENCE, text)
+
+
+def remove_preference(session: Session, preference_id: int) -> bool:
+    """Only a preference: her own prompts have ids too."""
+    gone = session.execute(
+        delete(_prompts)
+        .where(_prompts.c.id == preference_id, _prompts.c.context == PREFERENCE)
+        .returning(_prompts.c.id)
+    ).first()
+    return gone is not None

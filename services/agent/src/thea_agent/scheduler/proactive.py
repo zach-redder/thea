@@ -4,10 +4,11 @@
 - 03:30 in the owner's timezone: daily synthesis (consolidate memories, then refresh the narrative)
 - every 5 seconds: reminders and timers that came due (scheduler/reminders.py)
 - every minute: is it time for the morning brief? (scheduler/brief.py)
+- every minute: anything worth a nudge? (scheduler/nudges.py)
 - every 20 seconds: ends a transcript nobody stopped (memory/transcripts.py)
 - every 15 minutes: integration syncs (GitHub, ...) refresh what she knows without being asked
 
-Nudges she thinks of herself (Phase 8) must respect do_not_disturb. Reminders and the brief don't:
+Nudges she thinks of herself respect do_not_disturb. Reminders and the brief don't:
 Zach asked for them at that time.
 Started only by the real app lifespan, never in tests.
 """
@@ -35,6 +36,8 @@ TRANSCRIPT_JOB = "transcript"
 TRANSCRIPT_EVERY_SECONDS = 20
 BRIEF_JOB = "morning-brief"
 BRIEF_EVERY_SECONDS = 60
+NUDGE_JOB = "nudges"
+NUDGE_EVERY_SECONDS = 60
 REMINDER_JOB = "reminders"
 REMINDER_EVERY_SECONDS = 5
 
@@ -88,6 +91,7 @@ def build_scheduler(
     syncs: Sequence[Sync] = (),
     reminders: Reminders | None = None,
     brief: Reminders | None = None,
+    nudges: Reminders | None = None,
     recording: Recording | None = None,
     on: Callable[[], Awaitable[bool]] = _always,
 ) -> AsyncIOScheduler:
@@ -126,6 +130,15 @@ def build_scheduler(
             IntervalTrigger(seconds=BRIEF_EVERY_SECONDS, timezone=UTC),
             id=BRIEF_JOB,
             name=BRIEF_JOB,
+            max_instances=1,
+            coalesce=True,
+        )
+    if nudges is not None:
+        scheduler.add_job(
+            _guarded(NUDGE_JOB, lambda: nudges.fire(datetime.now(UTC)), on),
+            IntervalTrigger(seconds=NUDGE_EVERY_SECONDS, timezone=UTC),
+            id=NUDGE_JOB,
+            name=NUDGE_JOB,
             max_instances=1,
             coalesce=True,
         )

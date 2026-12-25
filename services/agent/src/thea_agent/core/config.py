@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import AwareDatetime, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from thea_agent.channels.push import VapidKeys
@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     vapid_public_key: str | None = None
     vapid_private_key: SecretStr | None = None
     vapid_subject: str | None = None
+
+    # When Zach signed in to this PC. infra/local/thea.ps1 passes it on; it never goes in .env.
+    thea_signed_in_at: AwareDatetime | None = None
 
     # Where transcripts are saved on this machine; empty: Documents/THEA/Transcripts.
     transcripts_dir: Path | None = None

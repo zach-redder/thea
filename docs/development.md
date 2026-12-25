@@ -47,6 +47,9 @@ She doesn't need the app or a terminal open: the app is the control panel, she i
 rather than as a Windows service, because a service can't reach the microphone. Logs: `%LOCALAPPDATA%\thea\logs`.
 Build the web app first (`corepack pnpm --filter web build`).
 
+With autostart on she reports in out loud after you sign in. To hear it without signing in again:
+`just thea stop`, then `just thea signed-in`.
+
 ## Everyday commands
 
 | Command | Does |
@@ -109,6 +112,19 @@ Without `just`, run the commands shown in the `justfile`. They're plain
 
 The schema drift check can't run in CI, because the workbook never leaves your
 machine. Run `just check-schema` before committing schema work.
+
+## Releases
+
+All of THEA has one version number, and [CHANGELOG.md](../CHANGELOG.md) says what's in it. A test fails when a part
+disagrees. The running version is at the bottom of Settings and in `/health`.
+
+1. Add a section to the changelog: `## 0.3.0 (2027-01-15)`. Write what changed for Zach, not for the code.
+2. `just release 0.3.0` writes the number everywhere, lock files included.
+3. `uv sync --all-packages --extra schema --extra stt --extra room` with THEA stopped, then lint, tests and the web build.
+4. Commit, `git tag -a v0.3.0 -m "THEA 0.3.0"`, and push both.
+
+New abilities raise the middle number, fixes the last one. The workbook's `thea.config.version` is Zach's own note
+and isn't used.
 
 ## Deploying
 

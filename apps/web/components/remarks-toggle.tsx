@@ -8,7 +8,7 @@ import { useConversation } from '@/lib/conversation'
 import { play } from '@/lib/sound'
 import { errorText, useLoaded } from '@/lib/use-loaded'
 
-/** Whether she speaks up by herself about what's happening on the PC. */
+/** Whether she speaks up by herself: nudges, the hello at sign-in, remarks about the PC. */
 export function RemarksToggle() {
   const { data, setData, state, error } = useLoaded(theaApi.remarks)
   const [failed, setFailed] = useState('')
@@ -41,7 +41,7 @@ export function RemarksToggle() {
           {failed ||
             (state === 'error' && error) ||
             (data?.on && her && her !== 'active' && 'She keeps quiet until she’s awake again.') ||
-            'She sees which window you’re in on your PC and now and then says something about it.'}
+            'When to leave, what’s about to start, no run in days, a hello when the PC starts, and now and then a remark on what you’re doing.'}
         </span>
       </div>
       <Switch

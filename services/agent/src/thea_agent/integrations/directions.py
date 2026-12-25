@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -41,6 +42,34 @@ def _seconds(raw: object) -> float:
     return float(str(raw or "0s").removesuffix("s"))
 
 
+@dataclass(frozen=True)
+class Trip:
+    seconds: float
+    traffic_seconds: float  # how much of that is because of traffic
+
+
+async def _route(key: str | None, http: httpx.AsyncClient, body: dict[str, Any]) -> dict[str, Any]:
+    headers = {"X-Goog-Api-Key": key or "", "X-Goog-FieldMask": FIELDS}
+    data = await call(http, "Google Maps", "POST", ROUTES_URL, json=body, headers=headers)
+    if not data.get("routes"):
+        raise ToolFailure("Google Maps found no route between those places.")
+    route: dict[str, Any] = data["routes"][0]
+    return route
+
+
+async def drive(key: str | None, http: httpx.AsyncClient, origin: str, destination: str) -> Trip:
+    """Driving there now, with the traffic there is."""
+    body = {
+        "origin": {"address": origin},
+        "destination": {"address": destination},
+        "travelMode": MODES["drive"],
+        "routingPreference": "TRAFFIC_AWARE",
+    }
+    route = await _route(key, http, body)
+    took = _seconds(route.get("duration"))
+    return Trip(took, max(took - _seconds(route.get("staticDuration")), 0))
+
+
 def directions_tool(key: str | None, http: httpx.AsyncClient) -> ToolSpec:
     async def directions(args: dict[str, Any], ctx: ToolContext) -> str:
         origin = args.get("origin") or ctx.location
@@ -64,11 +93,7 @@ def directions_tool(key: str | None, http: httpx.AsyncClient) -> ToolSpec:
                 raise ToolFailure("That departure time is in the past.")
             if leave > ctx.now:  # Google refuses a departure even a moment ago; "now" is its default
                 body["departureTime"] = f"{leave:%Y-%m-%dT%H:%M:%SZ}"
-        headers = {"X-Goog-Api-Key": key or "", "X-Goog-FieldMask": FIELDS}
-        data = await call(http, "Google Maps", "POST", ROUTES_URL, json=body, headers=headers)
-        if not data.get("routes"):
-            raise ToolFailure("Google Maps found no route between those places.")
-        route = data["routes"][0]
+        route = await _route(key, http, body)
         took, usual = _seconds(route.get("duration")), _seconds(route.get("staticDuration"))
         meters = float(route.get("distanceMeters") or 0)
         text = f"{origin} to {args['destination']} ({mode}): {_length(took)}, "

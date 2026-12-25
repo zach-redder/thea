@@ -2,6 +2,8 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
+from importlib.metadata import version
 
 import uvicorn
 from fastapi import FastAPI
@@ -43,6 +45,13 @@ async def _switched_on(services: AppServices) -> bool:
     return await asyncio.to_thread(read)
 
 
+async def _report_in(services: AppServices, signed_in: datetime) -> None:
+    try:
+        await services.arrival.greet(signed_in)
+    except Exception as err:  # nobody waits for this
+        logger.warning("couldn't report in (%s)", type(err).__name__)
+
+
 def create_app(settings: Settings | None = None, services: AppServices | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -61,17 +70,22 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
             syncs=built.syncs,
             reminders=built.reminders,
             brief=built.brief,
+            nudges=built.nudges,
             recording=built.transcripts,
             on=lambda: _switched_on(built),
         )
         scheduler.start()
+        if settings.thea_signed_in_at is not None:
+            greeting = asyncio.create_task(_report_in(built, settings.thea_signed_in_at))
+            built.background.add(greeting)
+            greeting.add_done_callback(built.background.discard)
         try:
             yield
         finally:
             scheduler.shutdown(wait=False)
             await close_services(built)
 
-    app = FastAPI(title="THEA Agent", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="THEA Agent", version=version("thea-agent"), lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         # The same page on this PC, whichever way its address was typed.

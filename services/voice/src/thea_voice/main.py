@@ -84,7 +84,7 @@ def create_app(
         if http:
             await http.aclose()
 
-    app = FastAPI(title="THEA Voice", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="THEA Voice", version=version(SERVICE), lifespan=lifespan)
 
     @app.get("/health")
     async def health() -> dict[str, str]:

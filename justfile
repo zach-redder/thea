@@ -35,7 +35,7 @@ web:
 services-up:
     powershell -NoProfile -ExecutionPolicy Bypass -File infra/local/dev-services.ps1 start
 
-# THEA in the background: start | stop | restart | status | autostart-on | autostart-off
+# THEA in the background: start | stop | restart | status | autostart-on | autostart-off | signed-in
 thea action="status":
     powershell -NoProfile -ExecutionPolicy Bypass -File infra/local/thea.ps1 {{action}}
 
@@ -73,6 +73,10 @@ fmt:
     uv run ruff check --fix .
     uv run ruff format .
     corepack pnpm --filter web format
+
+# Which version this is; with a number, write it everywhere (docs/development.md#releases)
+release *version:
+    uv run python infra/release.py {{version}}
 
 # Check the desktop app: formatting, clippy, tests (needs Rust)
 desktop-test:

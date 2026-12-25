@@ -156,7 +156,7 @@ Two integration paths exist, and the plan starts with the simpler one:
 
 ## Hardware shopping list (starter)
 
-Setup steps for each: [hardware.md](hardware.md).
+What to buy for a studio, with prices, and the setup steps: [hardware.md](hardware.md). This is the whole-house list.
 
 | Item | Why |
 |---|---|

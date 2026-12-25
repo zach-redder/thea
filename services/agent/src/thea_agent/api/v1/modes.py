@@ -1,4 +1,4 @@
-"""Her mode, the phrases that stand for a request, the morning brief, and how long turns take."""
+"""Her mode, how he wants her to be, the phrases that stand for a request, the morning brief, turn timings."""
 
 import asyncio
 import logging
@@ -12,16 +12,20 @@ from thea_agent.api.v1.schemas import (
     ModeState,
     ModeSwitch,
     NewPhrase,
+    NewPreference,
     PhraseItem,
     PhraseList,
+    PreferenceItem,
+    PreferenceList,
     RemarkSwitch,
     TimingList,
 )
 from thea_agent.channels.voice import VoiceUnavailable
 from thea_agent.core.services import Services
+from thea_agent.runtime import preferences
 from thea_agent.stats.habits import utc_now
 from thea_db.db import transaction
-from thea_db.repositories import config_repo, mode_repo, phrase_repo
+from thea_db.repositories import config_repo, mode_repo, phrase_repo, prompts_repo
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["modes"])
@@ -127,6 +131,42 @@ async def delete_phrase(id: int, services: Services) -> DeleteResponse:
 
     if not await asyncio.to_thread(run):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such phrase")
+    return DeleteResponse(deleted=True)
+
+
+@router.get("/preferences")
+async def list_preferences(services: Services) -> PreferenceList:
+    """How he wants her to be, in the order he asked."""
+
+    def read() -> PreferenceList:
+        with transaction(services.session_factory) as session:
+            kept = prompts_repo.preferences(session)
+        return PreferenceList(items=[PreferenceItem(id=p.id, text=p.prompt) for p in kept])
+
+    return await asyncio.to_thread(read)
+
+
+@router.post("/preferences")
+async def add_preference(request: NewPreference, services: Services) -> PreferenceItem:
+    def save() -> PreferenceItem:
+        with transaction(services.session_factory) as session:
+            new = preferences.keep(session, request.text, at=utc_now())
+            return PreferenceItem(id=new.id, text=new.prompt)
+
+    try:
+        return await asyncio.to_thread(save)
+    except ValueError as err:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(err)) from err
+
+
+@router.post("/preferences/delete")
+async def delete_preference(id: int, services: Services) -> DeleteResponse:
+    def run() -> bool:
+        with transaction(services.session_factory) as session:
+            return prompts_repo.remove_preference(session, id)
+
+    if not await asyncio.to_thread(run):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such preference")
     return DeleteResponse(deleted=True)
 
 

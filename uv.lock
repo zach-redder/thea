@@ -3641,7 +3641,7 @@ wheels = [
 
 [[package]]
 name = "thea-agent"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/agent" }
 dependencies = [
     { name = "anthropic" },
@@ -3651,6 +3651,7 @@ dependencies = [
     { name = "httpx" },
     { name = "jsonschema" },
     { name = "mcp" },
+    { name = "psutil" },
     { name = "pydantic-settings" },
     { name = "pywebpush" },
     { name = "thea-contracts" },
@@ -3662,6 +3663,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "types-jsonschema" },
+    { name = "types-psutil" },
 ]
 
 [package.metadata]
@@ -3673,6 +3675,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "jsonschema", specifier = ">=4.26" },
     { name = "mcp", specifier = ">=1.2" },
+    { name = "psutil", specifier = ">=7.0" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "pywebpush", specifier = ">=2.5.0" },
     { name = "thea-contracts", editable = "packages/thea-contracts" },
@@ -3682,11 +3685,14 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "types-jsonschema", specifier = ">=4.26.0.20261223" }]
+dev = [
+    { name = "types-jsonschema", specifier = ">=4.26.0.20261223" },
+    { name = "types-psutil", specifier = ">=7.2.2.20261223" },
+]
 
 [[package]]
 name = "thea-contracts"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/thea-contracts" }
 dependencies = [
     { name = "pydantic" },
@@ -3697,7 +3703,7 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.9" }]
 
 [[package]]
 name = "thea-db"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/thea-db" }
 dependencies = [
     { name = "pgvector" },
@@ -3725,7 +3731,7 @@ provides-extras = ["schema"]
 
 [[package]]
 name = "thea-home"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/home" }
 dependencies = [
     { name = "fastapi" },
@@ -3748,7 +3754,7 @@ requires-dist = [
 
 [[package]]
 name = "thea-vision"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/vision" }
 dependencies = [
     { name = "fastapi" },
@@ -3778,7 +3784,7 @@ provides-extras = ["models"]
 
 [[package]]
 name = "thea-voice"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/voice" }
 dependencies = [
     { name = "fastapi" },
@@ -3954,6 +3960,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/3c/7a/cb53cfec12495372054826ecda070e5a5056d3928b05fc402d6385fbb570/types_jsonschema-4.26.0.20261223.tar.gz", hash = "sha256:5bce92265d78c84d883e10af814007c84646e5b22f309a2acf851007c2373aeb", size = 17032, upload-time = "2026-12-23T07:59:19.811Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e2/44/07aba2b0a2dac43a62fd037fc9bdf1f841e73793e1552b1ca5d8220be26a/types_jsonschema-4.26.0.20261223-py3-none-any.whl", hash = "sha256:4e38dfcf2b43f85566371f9be0f7a4c20e34b72bc0d9f07e1d1d255ad7e637ba", size = 16195, upload-time = "2026-12-23T07:59:19.014Z" },
+]
+
+[[package]]
+name = "types-psutil"
+version = "7.2.2.20261223"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/e8/47/8f1b25d79e52fdc9d0113bef7017f1ad4cfba2bb17d1e07ef660ba08ebdd/types_psutil-7.2.2.20261223.tar.gz", hash = "sha256:c6b3dedeaf7ec401db8cf2a2965f5dd2e295dd205fd931f3448263af453cac8b", size = 27973, upload-time = "2026-12-23T07:59:06.648Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/20/38/848a2e6bbaf6fc7be7c8569cee015ad974eb8de4cf2f4e8fce798631df25/types_psutil-7.2.2.20261223-py3-none-any.whl", hash = "sha256:99eff2e9c019e7ccf82d2b16bbc23f756ce5401f1c9f7dec8bed0041fe498cef", size = 33486, upload-time = "2026-12-23T07:59:05.926Z" },
 ]
 
 [[package]]

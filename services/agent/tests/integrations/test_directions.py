@@ -5,7 +5,7 @@ import json
 import pytest
 from connector_fakes import CTX, FakeService
 
-from thea_agent.integrations.directions import directions_tool
+from thea_agent.integrations.directions import Trip, directions_tool, drive
 from thea_agent.tools.registry import ToolFailure
 
 ROUTE = {"routes": [{"duration": "1500s", "staticDuration": "1200s", "distanceMeters": 16093, "description": "I-90 E"}]}
@@ -41,3 +41,8 @@ async def test_no_route_and_past_times_are_said_plainly() -> None:
     with pytest.raises(ToolFailure, match="past"):
         await tool.handler({"destination": "B", "leave_at": "2026-12-01T09:00"}, CTX)
     assert not directions_tool(None, FakeService({}).http).is_available()
+
+
+async def test_a_trip_is_how_long_it_takes_and_how_much_of_that_is_traffic() -> None:
+    fake = FakeService({PATH: ROUTE})
+    assert await drive("k", fake.http, "1 Elm St", "5 Oak St") == Trip(seconds=1500, traffic_seconds=300)

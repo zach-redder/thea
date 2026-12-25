@@ -10,13 +10,19 @@
     autostart-on   start by itself when you sign in to Windows
     autostart-off  don't
 
+    'signed-in' is what the Startup folder runs: start, and THEA reports in out loud.
+
   It runs as you, not as a Windows service: a service can't reach your microphone and speakers.
   Everything listens on 127.0.0.1 only. Logs: %LOCALAPPDATA%\thea\logs.
 #>
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('start', 'stop', 'restart', 'status', 'autostart-on', 'autostart-off', 'watch')]
-    [string]$Action = 'status'
+    [ValidateSet('start', 'stop', 'restart', 'status', 'autostart-on', 'autostart-off', 'signed-in', 'watch')]
+    [string]$Action = 'status',
+
+    # When you signed in, passed from 'signed-in' to 'watch', so THEA knows to say hello.
+    [ValidatePattern('^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)?$')]
+    [string]$SignedInAt = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -78,6 +84,7 @@ function Start-Part($Part) {
 }
 
 function Watch-Parts {
+    if ($SignedInAt) { $env:THEA_SIGNED_IN_AT = $SignedInAt }  # the agent greets once per sign-in, however often it starts
     # What goes wrong with the databases is written down, but doesn't keep her from starting.
     try { & (Join-Path $PSScriptRoot 'dev-services.ps1') start *> (Join-Path $Logs 'databases.log') }
     catch { Add-Content -Path (Join-Path $Logs 'databases.log') -Value "$_" -Encoding utf8 }
@@ -102,7 +109,7 @@ function Start-All {
     else {
         # Created by Windows itself, so it outlives the window or tool this was typed in.
         $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
-            CommandLine = "`"$Shell`" $Watch watch"; CurrentDirectory = $RepoRoot
+            CommandLine = "`"$Shell`" $Watch watch$(if ($SignedInAt) { " -SignedInAt $SignedInAt" })"; CurrentDirectory = $RepoRoot
             ProcessStartupInformation = (New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 })
         }
         if ($r.ReturnValue -ne 0) { throw "Couldn't start it (Win32_Process.Create returned $($r.ReturnValue))" }
@@ -133,9 +140,10 @@ switch ($Action) {
     'restart' { Stop-All; Start-All }
     'status'  { Show-Status }
     'watch'   { Watch-Parts }
+    'signed-in' { $SignedInAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'); Start-All }
     'autostart-on' {
         $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
-        $link.TargetPath = $Shell; $link.Arguments = "$Watch start"; $link.WorkingDirectory = $RepoRoot; $link.WindowStyle = 7
+        $link.TargetPath = $Shell; $link.Arguments = "$Watch signed-in"; $link.WorkingDirectory = $RepoRoot; $link.WindowStyle = 7
         $link.Save()
         Show-Status
     }

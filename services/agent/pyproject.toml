@@ -1,6 +1,6 @@
 [project]
 name = "thea-agent"
-version = "0.1.0"
+version = "0.2.0"
 description = "THEA's agent runtime and API gateway: context assembly, Claude, tools, memory, scheduler, and the HTTP/WebSocket API every client uses."
 requires-python = ">=3.12"
 dependencies = [
@@ -17,6 +17,7 @@ dependencies = [
   "jsonschema>=4.26",
   "cryptography>=44",
   "pywebpush>=2.5.0",
+  "psutil>=7.0",
 ]
 
 [project.scripts]
@@ -33,6 +34,7 @@ build-backend = "hatchling.build"
 [dependency-groups]
 dev = [
     "types-jsonschema>=4.26.0.20261223",
+    "types-psutil>=7.2.2.20261223",
 ]
 
 [tool.hatch.build.targets.wheel]

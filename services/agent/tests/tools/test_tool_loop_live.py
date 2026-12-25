@@ -22,11 +22,13 @@ from thea_agent.core.config import get_settings
 from thea_agent.llm.claude_client import ClaudeClient, make_anthropic
 from thea_agent.runtime.loop import TurnDone, TurnRunner
 from thea_agent.runtime.persona_guard import find_banned
+from thea_agent.runtime.preferences import preference_tools
 from thea_agent.scheduler.reminders import ReminderBook, reminder_tools
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor
 from thea_agent.tools.registry import ToolContext, ToolRegistry, ToolSpec
 from thea_db.control_store import ControlStore
 from thea_db.models.thea import Config, Tools
+from thea_db.repositories import prompts_repo
 from thea_db.session_store import SessionStore
 
 pytestmark = [pytest.mark.live, pytest.mark.integration]
@@ -149,3 +151,34 @@ async def test_she_sets_a_reminder_for_the_right_time(
     assert reminder.due_at == datetime(2026, 12, 25, 14, 0, tzinfo=UTC)
     assert "bank" in reminder.text.lower() and find_banned(done.reply) == []
     print("\nSET:", reminder.text, "\nREPLY:", done.reply)
+
+
+async def test_a_correction_said_once_is_kept(
+    db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    key = get_settings().anthropic_api_key
+    if key is None:
+        pytest.skip("ANTHROPIC_API_KEY not set")
+    db_session.execute(insert(Config).values(name="THEA", default_model=MODEL, fast_model=MODEL, timezone="UTC"))
+    db_session.execute(insert(Tools).values(name="herself", enabled=True, requires_confirm=False))
+    runner = TurnRunner(
+        session_factory=db_session_factory,
+        store=SessionStore(redis_async),
+        llm=ClaudeClient(make_anthropic(key.get_secret_value())),
+        clock=lambda: datetime.now(UTC),
+        tools=ToolExecutor(
+            ToolRegistry(preference_tools(db_session_factory)),
+            db_session_factory,
+            ControlStore(redis_async),
+            clock=lambda: datetime.now(UTC),
+        ),
+    )
+    said = "ok your answers are way too long, keep it shorter"
+    done = [e async for e in runner.run(said, channel=ChannelKind.WEB)][-1]
+    assert isinstance(done, TurnDone), done
+    [kept] = prompts_repo.preferences(db_session)
+    assert find_banned(done.reply) == []
+    print("\nKEPT:", kept.prompt, "\nREPLY:", done.reply)
+    passing = [e async for e in runner.run("what's 12 times 12", channel=ChannelKind.WEB, session_id=done.session_id)]
+    assert isinstance(passing[-1], TurnDone)
+    assert prompts_repo.preferences(db_session) == [kept]

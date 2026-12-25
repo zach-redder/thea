@@ -185,7 +185,15 @@ class Companion:
         # Things move on while she thinks.
         if not text or self._now is not seen or await self._busy():
             return False
-        session_id = await asyncio.to_thread(self._save, text, situation.config, now)
+        if not await self.keep(text, situation.config, now):
+            return False
+        if not await self._speak(text, situation.config, now):
+            await self._note("THEA", text)
+        return True
+
+    async def keep(self, text: str, config: ConfigSnapshot, now: datetime) -> bool:
+        """Something she said by herself: into the conversation and onto every screen. False: not any more."""
+        session_id = await asyncio.to_thread(self._save, text, config, now)
         if session_id is None:
             return False
         await self._redis.set("companion:said", "1", px=int(BETWEEN_REMARKS.total_seconds() * 1000))
@@ -196,15 +204,13 @@ class Companion:
         await self._store.set_current(session_id, channel=ChannelKind.DESKTOP.value)
         await self._store.add_remark(session_id, text)
         self._live.publish(LiveRemark(session_id=session_id, text=text))
-        if not await self._speak(text, situation.config, now):
-            await self._note("THEA", text)
         return True
 
     def _situation(self, now: datetime) -> _Situation | None:
         """None: not now."""
         with transaction(self._factory) as session:
             config = config_repo.get_config(session)
-            if config is None or not _wanted(config):
+            if config is None or not wants_remarks(config):
                 return None
             convo = conversation_repo.latest_active_conversation(session, now=now, idle=CONTINUITY_WINDOW)
             rows = conversation_repo.list_messages(session, convo.id, limit=TURNS_SHOWN) if convo else []
@@ -287,7 +293,7 @@ class Companion:
     def _save(self, text: str, config: ConfigSnapshot, now: datetime) -> int | None:
         with transaction(self._factory) as session:
             latest = config_repo.get_config(session)
-            if latest is None or not _wanted(latest):  # switched while she was thinking
+            if latest is None or not wants_remarks(latest):  # switched while she was thinking
                 return None
             convo = conversation_repo.latest_active_conversation(session, now=now, idle=CONTINUITY_WINDOW)
             if convo is None:
@@ -311,7 +317,7 @@ class Companion:
         return await self._say(text)
 
 
-def _wanted(config: ConfigSnapshot) -> bool:
+def wants_remarks(config: ConfigSnapshot) -> bool:
     return (
         config.comments_unasked
         and not config.do_not_disturb

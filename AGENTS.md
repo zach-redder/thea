@@ -37,6 +37,9 @@ just check-schema          # migrations match THEA DB.xlsx (local only)
 Run `just lint` and `just test` before calling a change done. For
 `apps/web/**` changes, also run the web build.
 
+Something Zach would notice changed? Add it to [CHANGELOG.md](CHANGELOG.md) in the same change. Releases:
+[docs/development.md](docs/development.md#releases).
+
 ## Invariants (don't break these)
 
 1. **Only `services/agent` calls an LLM or embeddings API.** That's

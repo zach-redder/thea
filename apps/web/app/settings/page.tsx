@@ -4,9 +4,11 @@ import { ConnectedAccounts } from '@/components/connected-accounts'
 import { ListeningToggle } from '@/components/listening-toggle'
 import { PairingCard } from '@/components/pairing-card'
 import { PhraseList } from '@/components/phrase-list'
+import { PreferenceList } from '@/components/preference-list'
 import { PushToggle } from '@/components/push-toggle'
 import { RemarksToggle } from '@/components/remarks-toggle'
 import { SoundToggle } from '@/components/sound-toggle'
+import { VersionLine } from '@/components/version-line'
 import { VoiceCard } from '@/components/voice-card'
 
 export default function SettingsPage() {
@@ -26,6 +28,7 @@ export default function SettingsPage() {
           <ListeningToggle />
           <VoiceCard />
           <RemarksToggle />
+          <PreferenceList />
           <PushToggle />
           <ActionButtonCard />
           <BriefCard />
@@ -33,6 +36,7 @@ export default function SettingsPage() {
           <PhraseList />
         </div>
       </div>
+      <VersionLine />
     </section>
   )
 }

@@ -11,8 +11,10 @@ import uuid
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Protocol
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import Depends, HTTPException, Request, status
@@ -25,10 +27,13 @@ from thea_agent.channels.live import LiveChanged, LiveFeed, LiveMode, LiveRemark
 from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, send_web_push
 from thea_agent.channels.voice import RoomVoice, VoiceClient, VoiceUnavailable
 from thea_agent.core.config import Settings
+from thea_agent.core.machine import machine_lines, read_machine
 from thea_agent.integrations.credentials import CredentialVault
+from thea_agent.integrations.directions import drive
 from thea_agent.integrations.garmin import Garmin
 from thea_agent.integrations.github import GitHub, GitHubSync, MergedPullRequests
-from thea_agent.integrations.google_calendar import CalendarSync, GoogleCalendar, OwnEvents
+from thea_agent.integrations.google_calendar import GROUP as CALENDAR_GROUP
+from thea_agent.integrations.google_calendar import CalendarSync, Event, GoogleCalendar, OwnEvents
 from thea_agent.integrations.home_assistant import HomeAssistant
 from thea_agent.integrations.keys import ConnectorKeys
 from thea_agent.integrations.oauth import AppKeys, OAuthAccounts
@@ -45,16 +50,19 @@ from thea_agent.memory.session_end import SessionCloser
 from thea_agent.memory.tools import memory_tools
 from thea_agent.memory.transcripts import Transcripts, transcript_tools
 from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
+from thea_agent.runtime.arrival import Arrival
 from thea_agent.runtime.companion import Companion, quiet_hours
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.guests import Guests
 from thea_agent.runtime.helpers import Helpers, Report, helper_tools
 from thea_agent.runtime.loop import LLM, TurnEvent, TurnRunner
 from thea_agent.runtime.modes import mode_tool
+from thea_agent.runtime.preferences import preference_tools
 from thea_agent.runtime.reflexes import Reflexes
 from thea_agent.runtime.whereabouts import Whereabouts
 from thea_agent.scheduler.brief import MorningBrief
 from thea_agent.scheduler.jobs.daily_synthesis import DailySynthesis
+from thea_agent.scheduler.nudges import Nudges
 from thea_agent.scheduler.reminders import ReminderBook, reminder_tools
 from thea_agent.stats.collectors import CalendarLoad, GarminNumbers, GitHubActivity
 from thea_agent.stats.habits import HabitBook, habit_tools
@@ -64,6 +72,7 @@ from thea_agent.stats.today import TodayView
 from thea_agent.tools.catalog import build_registry, make_platforms
 from thea_agent.tools.desktop import app_opener, desktop_tools
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor
+from thea_agent.tools.registry import ToolContext, ToolFailure
 from thea_db.awareness_store import AwarenessStore
 from thea_db.control_store import ControlStore
 from thea_db.db import make_engine, make_session_factory, transaction
@@ -71,7 +80,7 @@ from thea_db.link_store import LinkStore
 from thea_db.oauth_state_store import OAuthStateStore
 from thea_db.phone_store import PhoneStore
 from thea_db.presence_store import PresenceStore
-from thea_db.repositories import config_repo, conversation_repo, home_repo, mode_repo
+from thea_db.repositories import config_repo, conversation_repo, home_repo, integration_repo, mode_repo, tool_repo
 from thea_db.repositories.config_repo import ConfigSnapshot
 from thea_db.session_store import SessionStore, Turn
 from thea_db.timing_store import TimingStore
@@ -123,6 +132,8 @@ class AppServices:
     companion: Companion
     helpers: Helpers
     guests: Guests
+    nudges: Nudges
+    arrival: Arrival
     answering: Answering | None = None  # the newest spoken turn
     answering_guest: Answering | None = None  # and the newest answer to someone who isn't surely Zach
     background: set[asyncio.Task[None]] = field(default_factory=set)  # answers being given in a room
@@ -215,6 +226,7 @@ def assemble_services(
         *reminder_tools(reminders),
         *desktop_tools(desktop),
         *memory_tools(session_factory, writer, retriever),
+        *preference_tools(session_factory),
         *record_tools(session_factory),
         *transcript_tools(transcripts),
     ]
@@ -240,13 +252,19 @@ def assemble_services(
         own=own,
     )
     github, calendar = GitHub(keys.github, http), GoogleCalendar(accounts, http)
+
+    def changed(area: str) -> None:
+        live.publish(LiveChanged(area=area))
+        if area == CALENDAR_GROUP:
+            nudges.look_again()
+
     tools = ToolExecutor(
         registry,
         session_factory,
         control,
         clock=clock,
         on_waiting=lambda a: notifier.nudge(a, control),
-        on_changed=lambda area: live.publish(LiveChanged(area=area)),
+        on_changed=changed,
     )
     today = TodayView(session_factory, calendar, habits, awareness, reminders)
     voice = voice or VoiceClient(DEFAULT_VOICE_URL, None)
@@ -344,6 +362,71 @@ def assemble_services(
         busy=in_the_middle_of_something,
         clock=clock,
     )
+
+    async def can_speak() -> bool:
+        try:
+            return (await voice.room()).listening
+        except VoiceUnavailable:
+            return False
+
+    async def coming_events(begin: datetime, end: datetime) -> list[Event]:
+        def connected() -> bool:
+            with transaction(session_factory) as session:
+                group = tool_repo.tool_groups(session).get(CALENDAR_GROUP)
+            return group is not None and group.enabled and group.connected
+
+        return await calendar.events(begin, end) if await asyncio.to_thread(connected) else []
+
+    async def facts() -> list[str]:
+        """What she reports when the PC starts. Event titles stay out: it's said out loud."""
+        now = clock()
+        lines = [f"THEA version {version('thea-agent')}.", *machine_lines(await asyncio.to_thread(read_machine))]
+        day = await today.read(now)
+        tz = ZoneInfo(day.timezone)
+        starts = [i.start.astimezone(tz) for i in day.agenda.items if isinstance(i.start, datetime) and i.start > now]
+        if day.agenda.state == "unavailable":
+            lines.append("The calendar isn't answering.")
+        elif starts:
+            lines.append(f"Still on the calendar today: {len(starts)}, the first at {min(starts):%H:%M}.")
+        elif day.agenda.state == "ok":
+            lines.append("Nothing more on the calendar today.")
+        if day.reminders:
+            lines.append(f"Reminders due today or overdue: {len(day.reminders)}.")
+        if due := sum(1 for h in day.habits if h.stats.due and not h.stats.today):
+            lines.append(f"Habits still to do today: {due}.")
+
+        def broken() -> list[str]:
+            with transaction(session_factory) as session:
+                found = integration_repo.list_integrations(session)
+            return [i.name for i in found if i.enabled and i.status == "expired"]
+
+        lines += [f"{name} signed itself out and needs signing in again." for name in await asyncio.to_thread(broken)]
+        if (weather := registry.get("get_weather")) is not None:
+            config = await asyncio.to_thread(read_config)
+            if config is not None and config.location:
+                lines.append(f"They use {config.units or 'metric'} units.")
+                ctx = ToolContext(0, now, config.timezone, config.location)
+                try:
+                    lines.append(await weather.handler({"days": 1}, ctx))
+                except ToolFailure:
+                    lines.append("No weather: the service isn't answering.")
+        return lines
+
+    def read_config() -> ConfigSnapshot | None:
+        with transaction(session_factory) as session:
+            return config_repo.get_config(session)
+
+    maps = keys.google_maps
+    nudges = Nudges(
+        session_factory,
+        redis,
+        notifier,
+        phone,
+        calendar=coming_events,
+        travel=(lambda origin, destination: drive(maps, http, origin, destination)) if maps else None,
+        say=say,
+        busy=in_the_middle_of_something,
+    )
     return AppServices(
         engine=engine,
         session_factory=session_factory,
@@ -383,6 +466,20 @@ def assemble_services(
         companion=companion,
         helpers=helpers,
         guests=Guests(session_factory, llm, clock),
+        nudges=nudges,
+        arrival=Arrival(
+            session_factory,
+            redis,
+            extraction_llm,
+            facts=facts,
+            can_speak=can_speak,
+            busy=in_the_middle_of_something,
+            keep=companion.keep,
+            say=say,
+            note=desktop.note,
+            switched=switched,
+            clock=clock,
+        ),
         presence=presence,
         desktop=desktop,
         home=home,

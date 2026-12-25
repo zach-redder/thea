@@ -390,6 +390,8 @@ export type DetailedHealth = Health & {
   dependencies: { name: string; ok: boolean; detail: string | null }[]
 }
 
+export type Preference = { id: number; text: string }
+
 /** Words that stand for a request. One of them can be the phone's Action button. */
 export type Phrase = { id: number; phrase: string; request: string; onButton: boolean }
 
@@ -427,6 +429,15 @@ export const theaApi = {
     request<{ id: number }>('POST', '/api/v1/records/save', body),
   deleteRecord: (body: { kind: string; id: number }) =>
     request<void>('POST', '/api/v1/records/delete', body),
+
+  /** How she should be, in the order it was asked for. */
+  preferences: () => request<{ items: Preference[] }>('GET', '/api/v1/preferences'),
+  addPreference: (text: string) => request<Preference>('POST', '/api/v1/preferences', { text }),
+  deletePreference: (id: number) =>
+    request<{ deleted: boolean }>(
+      'POST',
+      `/api/v1/preferences/delete?id=${encodeURIComponent(id)}`,
+    ),
 
   phrases: () => request<{ items: Phrase[] }>('GET', '/api/v1/phrases'),
   /** The same words again replace what they stood for. */

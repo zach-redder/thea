@@ -13,7 +13,7 @@ PORT = 8030
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="THEA Home", version="0.1.0")
+    app = FastAPI(title="THEA Home", version=version(SERVICE))
 
     @app.get("/health")
     async def health() -> dict[str, str]:

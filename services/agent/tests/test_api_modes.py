@@ -91,11 +91,13 @@ def make(
 def test_every_new_endpoint_needs_the_token(make: Callable[..., TestClient], fake_llm: Any) -> None:
     client = make(fake_llm([]))
     client.headers.pop("Authorization")
-    for path in ("/mode", "/phrases", "/transcripts", "/timings"):
+    for path in ("/mode", "/phrases", "/preferences", "/transcripts", "/timings"):
         assert client.get(f"/api/v1{path}").status_code == 401, path
     for path in (
         "/mode",
         "/phrases",
+        "/preferences",
+        "/preferences/delete",
         "/phone/action",
         "/phone/talk",
         "/transcripts/start",
@@ -153,6 +155,22 @@ def test_phrases_are_kept_and_reach_the_room(make: Callable[..., TestClient], fa
     assert client.post("/api/v1/phrases", json={"phrase": "!!", "request": "x"}).status_code == 422
     assert client.post("/api/v1/phrases/delete", params={"id": added["id"]}).json() == {"deleted": True}
     assert client.post("/api/v1/phrases/delete", params={"id": added["id"]}).status_code == 404
+
+
+def test_how_he_wants_her_to_be_is_in_every_reply_until_he_drops_it(
+    make: Callable[..., TestClient], fake_llm: Any
+) -> None:
+    llm = fake_llm(["Sure.", "Sure."])
+    client = make(llm)
+    added = client.post("/api/v1/preferences", json={"text": "Keep it to one sentence."}).json()
+    assert client.get("/api/v1/preferences").json() == {"items": [added]}
+    client.post("/api/v1/chat", json={"message": "hey there you"})
+    assert "Keep it to one sentence." in llm.calls[0][0].system[0]["text"]
+    assert client.post("/api/v1/preferences", json={"text": "  "}).status_code == 422
+    assert client.post("/api/v1/preferences/delete", params={"id": added["id"]}).json() == {"deleted": True}
+    assert client.post("/api/v1/preferences/delete", params={"id": added["id"]}).status_code == 404
+    client.post("/api/v1/chat", json={"message": "hey there you"})
+    assert "Keep it to one sentence." not in llm.calls[1][0].system[0]["text"]
 
 
 def test_the_action_button_does_the_phrase_chosen_for_it(make: Callable[..., TestClient], fake_llm: Any) -> None:

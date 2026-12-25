@@ -658,6 +658,19 @@ class PhraseItem(BaseModel):
     on_button: bool  # the phone's Action button does this one
 
 
+class NewPreference(BaseModel):
+    text: str = Field(min_length=1, max_length=200)
+
+
+class PreferenceItem(BaseModel):
+    id: int
+    text: str
+
+
+class PreferenceList(BaseModel):
+    items: list[PreferenceItem]
+
+
 class PhraseList(BaseModel):
     items: list[PhraseItem]
 

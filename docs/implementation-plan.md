@@ -527,8 +527,10 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
   fact); no capture during calls/guests.
 - [x] She comments by herself on what he's doing on the PC, with a limit a day, quiet
   hours and a switch ([desktop.md](desktop.md#she-speaks-up-by-herself)).
-- [ ] The same worth-interrupting gate for other events (PRs, calendar, doors);
-  meeting suppression.
+- [x] Nudges: time to leave with live traffic, something about to start, no run in days; and a spoken hello with
+  the PC's state at sign-in ([ADR 0024](decisions/0024-speaking-first-and-standing-wishes.md)).
+- [x] Standing wishes ("shorter answers") kept for good, listed in Settings.
+- [ ] The same gate for other events (PRs, doors); meeting suppression.
 - [x] Morning brief as a notification (`scheduler/brief.py`).
 - [ ] Speak the brief in the room he's in; `stale_data_check`, evening wrap-up,
   weekly review.
@@ -590,5 +592,5 @@ These run through every phase. Don't leave them to the end.
 | 3 | Server hardware and GPU | Phase 4 deploy / Phase 5 STT | CPU `small.en` |
 | 4 | Camera type | Phase 8 | RTSP IP cameras |
 | 5 | Which accounts allow write access | Phase 3/9 | None; read-only |
-| 6 | Home Assistant hardware | Phase 6 | Container on the server |
+| 6 | Home Assistant hardware: suggestion for the studio in [hardware.md](hardware.md) | Phase 6 | Used mini PC |
 | 7 | ~~Direct HA tool vs `services/home` mediator~~ Decided: direct tool | Phase 6 | n/a |

@@ -142,12 +142,30 @@ interruption**:
   calendar item approaches) go through a *worth-interrupting?* check: urgency
   × relevance × his current state (in a meeting, asleep, DND, focused).
 - **What he's doing on the PC** is the first of these that's built: [desktop.md](desktop.md#she-speaks-up-by-herself).
+- **Nudges** and **the hello at sign-in**: [below](#nudges).
 - **Scheduled jobs:** morning brief, evening wrap-up, stale-data nudges,
   nightly synthesis, weekly review.
 - **Respect state.** `do_not_disturb`, meetings (calendar), sleep, and
   `privacy_mode` suppress speech; she queues non-urgent items for the next
   natural moment or for the dashboard.
 - **Rate limit** unprompted speech; repeated dismissals reduce frequency.
+
+### Nudges
+
+`scheduler/nudges.py` looks every minute ([ADR 0024](decisions/0024-speaking-first-and-standing-wishes.md)):
+
+| Nudge | When | Where |
+|---|---|---|
+| Time to leave | 10 minutes before leaving, from live traffic plus 5 spare. Needs an address on the event and one for home | Phone and out loud |
+| About to start | 10 minutes before, when there's nowhere to drive | Phone and out loud |
+| No run | 5 pm, after twice the usual gap and at least 4 days; not again for 3 days | Phone |
+
+Each once. Out loud never includes the event's title, never happens in quiet hours or over a conversation, and at
+most five times a day. Off with "Speaks up by herself", do-not-disturb, or in the modes asleep and off.
+
+`runtime/arrival.py` says hello when Zach signs in to the PC: how long the start took, the PC's state, accounts that
+dropped off, and what's left of the day. It waits for the room's voice, and writes a note on the desktop if that
+doesn't come. Asleep for four hours or more, signing in wakes her; a nap, private and off stay as they are.
 
 ## Failure behavior
 

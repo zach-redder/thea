@@ -109,6 +109,8 @@ Layered, most stable first (this order is for prompt-cache hits, see
    `aesthetics`, `context` (tone, vocabulary, avoid-phrases, humor style).
 3. **Situational prompt** (`thea.prompts` by context): morning brief, guest
    present, working session, late night. *(Cache breakpoint.)*
+   Then **standing wishes** (`thea.prompts`, context `preference`): what Zach asked for once and wants from
+   then on. She saves them herself; Settings lists them.
 4. **Channel style** block, after the breakpoint so changing device keeps the cache.
 5. **Retrieved memories** relevant to this turn.
 6. **Live context**: time, room, who's present, calendar next-up.

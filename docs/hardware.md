@@ -15,10 +15,37 @@ needs code. Tick it here and in the [implementation plan](implementation-plan.md
 Suggested order: hub, then a microphone for the main room, then the server. Buy
 one of each before buying for every room.
 
+## What to buy for a studio
+
+One room, so one of everything. Prices are US, before tax, looked up on 2026-12-25; they move a lot.
+
+**First, about $300 to $400:**
+
+| Buy | About | Why this one |
+|---|---|---|
+| USB speakerphone: EMEET M0 Plus | $55-80 | Microphone and speaker in one, and it cancels its own echo, so talking over her works better. Rated to about 10 ft: put it between the desk and the bed |
+| Used business mini PC: ThinkCentre M720q/M920q Tiny or OptiPlex Micro, i5-8500T, 16 GB | $90-180 | Runs Home Assistant now, and has room for THEA herself later |
+| Home Assistant Connect ZBT-2 | $49 | The radio that talks to the devices. Use its cable to keep it away from the PC |
+| ThirdReality ZL1 color bulbs, 4-pack | $30 | Lights are what you'll use daily. Check the sockets are E26 |
+| ThirdReality Smart Plug Gen3, 4-pack | $45 | Lamps, fan, coffee maker; they also extend the Zigbee network |
+| ThirdReality motion sensor | $12-20 | Lights that follow you |
+
+**Later, if you miss it:** a contact sensor for the door (about $20), more bulbs.
+
+**The easy way out:** a Home Assistant Green ($199) instead of the mini PC. Less to set up, but it will only
+ever run Home Assistant.
+
+**Skip for now:** a Raspberry Pi per room and Snapcast (there is one room), cameras (nothing reads them yet), a
+GPU, a smart lock or thermostat (ask the landlord first), and Wi-Fi bulbs that need their maker's cloud. An
+infrared blaster for a TV or window AC (about $25) works with Home Assistant, but THEA can't use its remotes yet.
+Never put a space heater on a smart plug, and an AC only if the plug's rating covers it.
+
+She controls lights, switches and plugs, fans, media players, thermostats and scenes.
+
 ## 1. Smart home hub
 
-A Home Assistant Green, or Home Assistant in a container on the server with a
-Zigbee USB stick, plus bulbs or plugs that work with it (Zigbee or Matter).
+A small computer running Home Assistant (the mini PC above, or a Home Assistant
+Green) with a Zigbee USB stick, plus bulbs or plugs that work with it.
 
 - [ ] Set up Home Assistant and add the devices.
 - [ ] Give each device a clear name and put it in an **area**. She takes names and
@@ -39,8 +66,8 @@ Tested so far only against a pretend house (`just fake-home`).
 
 ## 2. First room
 
-A far-field USB microphone array (ReSpeaker class) and a speaker, on a computer
-that stays on.
+A USB speakerphone with echo cancellation, or a far-field microphone array and a
+speaker, on a computer that stays on.
 
 - [ ] Plug both in. In `.env` on that computer set `VOICE_ROOM` to the **same name
   as the Home Assistant area**, and `VOICE_MICROPHONE` / `VOICE_SPEAKER` to part
@@ -100,9 +127,5 @@ One or two cameras with RTSP on the home network. None in bedrooms or bathrooms.
 ## Not hardware, still waiting
 
 - [ ] Plaid approval: put the Production secret in `.env`, restart the agent.
-- [ ] An iPhone or Android phone test of push notifications.
 - [ ] The first spoken word within 1.5 s: not measured on a full turn since the
   latest speed work.
-- [ ] Which smart-home brands you own or want. The hub choice depends on it.
-- [ ] Phase 8 without cameras: whose voice it is, speech meant for her without her
-  name, preferences. This can start before any of the hardware above.
