@@ -16,13 +16,15 @@ something to compare with, and until now nothing perceptual was written to disk 
   on the computer with the microphone. It isn't in git, in an image or in the database, and never reaches the agent
   or a cloud service. The recording is thrown away. "Forget my voice" deletes the file.
 - **Three answers:** Zach, someone else, or can't tell. Somebody else gets one polite no a minute and nothing else:
-  no answer, no tools, nothing remembered. Can't tell (a short word, noise, talking over her) counts as before,
+  no answer, no tools, nothing remembered. Can't tell (a short word, noise) counts as before,
   because turning Zach away is worse than telling a guest the time.
 - **"Stop" works for everyone.** Transcripts write down everyone.
 - **It isn't a lock.** A recording of Zach would pass, so approvals still never happen by voice.
 
 Measured with 20 people from a public speech set, 2 seconds each: the right person is recognized 99.2% of the time,
 and 0.8% of other voices pass as them. A real room with a far microphone will do worse.
+Talking over her is judged the same way: with another voice mixed in at half the loudness the right person was never
+taken for someone else, at equal loudness 17% of the time (12 people, 3 seconds).
 
 ## Consequences
 

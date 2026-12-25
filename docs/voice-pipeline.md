@@ -47,7 +47,7 @@ works: [ADR 0019](decisions/0019-knowing-his-voice.md).
 
 | She hears | What happens |
 |---|---|
-| Zach, or can't tell | As before. Under 1.2 s of sound, noise and talking over her are always "can't tell" |
+| Zach, or can't tell | As before. Under 1.2 s of sound and noise are "can't tell" |
 | Someone else, with her name | "I don't know your voice, so I'll sit this one out.", at most once a minute. No turn, no tools, nothing kept |
 | Someone else, without her name | Nothing, even right after she spoke. Only "stop" still stops her |
 | Anyone, during a transcript | Written down |

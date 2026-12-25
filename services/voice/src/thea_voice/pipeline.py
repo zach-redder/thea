@@ -318,8 +318,6 @@ class Listener:
 
     @staticmethod
     def _whose(heard: _Heard) -> Who | None:
-        if heard.over_her:  # two voices at once: hers is in it
-            return None
         try:
             return heard.voice.result()
         except Exception as err:  # then it's as if no voice was learned

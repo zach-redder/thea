@@ -447,11 +447,11 @@ def test_anyone_may_tell_her_to_stop(room: Room) -> None:
     assert room.commands == ["stop"]
 
 
-def test_over_her_own_voice_nobody_is_told_apart(room: Room) -> None:
+def test_talking_over_her_gets_nobody_past_her(room: Room) -> None:
     room.voice = "other"
     room.speaker.speaking = True
     room.say("Hey Thea, actually make it eleven.")
-    assert [(s.transcript, s.speaker) for s in room.sent] == [("actually make it eleven.", None)]
+    assert [(s.transcript, s.speaker) for s in room.sent] == [("actually make it eleven.", "other")]
 
 
 def test_what_is_read_out_to_learn_the_voice_goes_nowhere_else(room: Room) -> None:
