@@ -6,14 +6,15 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::prelude::{Engine, BASE64_STANDARD};
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 
-use crate::policy::{writes, Step};
+use crate::policy::{edits, in_the_field, letter, writes, Plan, Step, MOST_FIELDS};
+use crate::protocol::Caution;
 use crate::windows;
 
 pub const COMMAND_TIME: Duration = Duration::from_secs(60);
@@ -42,45 +43,61 @@ static HANDS: Mutex<()> = Mutex::new(());
 
 /// What she typed in each window and hasn't sent with Enter, so words can't be split over requests to pass.
 #[derive(Default)]
-struct Before(HashMap<isize, Vec<Step>>);
+struct Before(HashMap<isize, (Instant, Vec<Step>)>);
 
 static BEFORE: LazyLock<Mutex<Before>> = LazyLock::new(Mutex::default);
-const KEPT: usize = 200; // steps in one window
+const KEPT_FOR: Duration = Duration::from_secs(15 * 60); // since the last step there
 
 impl Before {
     /// One step, with the window that was in front when it began and the one after it.
-    fn did(&mut self, step: &Step, from: isize, to: isize) {
+    fn did(&mut self, step: &Step, from: isize, to: isize, now: Instant) {
         if matches!(step, Step::Move { .. } | Step::Scroll { .. }) {
             return;
         }
-        let typed = self.0.entry(from).or_default();
-        if matches!(step, Step::Press { keys } if keys == "enter") {
-            // Only this field was sent; another one may still hold half a word.
-            let field = typed.iter().rposition(|s| !in_the_field(s)).map_or(0, |at| at + 1);
-            typed.truncate(field);
-            return;
-        }
-        match (typed.last_mut(), step) {
-            (Some(Step::Type { text }), Step::Type { text: more }) => text.push_str(more),
-            (Some(last), step) if last == step && !in_the_field(step) => {}
+        let mut typed = self.steps(from, now);
+        let text = match step {
+            Step::Type { text } => Some(text.as_str()),
+            Step::Press { keys } => letter(keys),
+            _ => None,
+        };
+        let full = typed.iter().filter(|s| writes(s)).count() > MOST_FIELDS; // it asks from here on anyway
+        match (typed.last_mut(), text) {
+            _ if matches!(step, Step::Press { keys } if keys == "enter") => {
+                // Only this field was sent; another one may still hold half a word.
+                let field = typed.iter().rposition(|s| !in_the_field(s)).map_or(0, |at| at + 1);
+                typed.truncate(field);
+            }
+            (Some(Step::Type { text }), Some(more)) => text.push_str(more),
+            (_, Some(text)) => typed.push(Step::Type { text: text.into() }),
+            (Some(Step::Type { text }), None) if in_the_field(step) && !text.is_empty() => {
+                text.pop();
+            }
+            // One step is enough to tell two fields apart, and the one that moves the caret says the most.
+            (Some(last), None) if !writes(last) => {
+                if edits(step) {
+                    *last = step.clone();
+                } else if in_the_field(step) && !in_the_field(last) {
+                    typed.push(step.clone()); // it deletes something she didn't type
+                }
+            }
+            _ if full => {}
             _ => typed.push(step.clone()),
         }
-        if typed.len() > KEPT {
-            typed.drain(..typed.len() - KEPT);
-        }
+        self.0.insert(from, (now, typed));
         if from != to && !in_the_field(step) {
-            self.did(step, to, to);
+            self.did(step, to, to, now);
         }
+    }
+
+    fn steps(&self, window: isize, now: Instant) -> Vec<Step> {
+        let recent = self.0.get(&window).filter(|(at, _)| now.duration_since(*at) < KEPT_FOR);
+        recent.map(|(_, typed)| typed.clone()).unwrap_or_default()
     }
 }
 
-fn in_the_field(step: &Step) -> bool {
-    writes(step) || matches!(step, Step::Press { keys } if keys == "backspace")
-}
-
-/// What she typed earlier, for each window. All of them: another one may come to the front at any moment.
-pub fn typed_before() -> Vec<Vec<Step>> {
-    BEFORE.lock().unwrap_or_else(|e| e.into_inner()).0.values().cloned().collect()
+/// What she typed earlier in the window that's in front now, and hasn't sent.
+pub fn unsent() -> Vec<Step> {
+    BEFORE.lock().unwrap_or_else(|e| e.into_inner()).steps(windows::front_id(), Instant::now())
 }
 
 impl View {
@@ -179,19 +196,33 @@ pub fn hands_busy() -> bool {
 const RUNS_WORDS: &str =
     "What's in front now may run what's typed there. Ask for just those keys again: Zach is asked first.";
 
-/// `stop` is looked at before every step and every few letters. `terminals`: whether she may type into one.
-pub fn input(steps: &[Step], stop: &AtomicBool, terminals: bool) -> Result<(), String> {
+const ADDS_UP: &str =
+    "That goes with what's already typed in this window. Ask for just those keys again: Zach is asked first.";
+
+/// `stop` is looked at before every step and every few letters. `asked`: Zach said yes to exactly this.
+pub fn input(steps: &[Step], stop: &AtomicBool, asked: bool, caution: Caution) -> Result<(), String> {
     let _hands = HANDS.lock().unwrap_or_else(|e| e.into_inner());
     let view = VIEW.lock().unwrap_or_else(|e| e.into_inner()).ok_or("Take a screenshot first.")?;
     let failed = "The mouse or keyboard didn't respond";
     let mut hands = Enigo::new(&Settings::default()).map_err(said(failed))?;
-    each_step(steps, view, stop, |step| {
-        if !terminals && matches!(step, Step::Type { .. } | Step::Press { .. }) && windows::runs_words_in_front() {
+    let mut judged = None; // the window its words were judged for: a click can bring up another
+    each_step(steps, view, stop, |at, step| {
+        if !asked && writes(step) && judged != Some(windows::front_id()) {
+            if Plan::Input(steps[at..].to_vec()).asks_after(&unsent(), caution) {
+                return Err(ADDS_UP.into());
+            }
+            judged = Some(windows::front_id());
+        }
+        if !asked
+            && caution != Caution::None
+            && matches!(step, Step::Type { .. } | Step::Press { .. })
+            && windows::runs_words_in_front()
+        {
             return Err(RUNS_WORDS.into());
         }
         let from = windows::front_id();
         let result = perform(&mut hands, step, view);
-        BEFORE.lock().unwrap_or_else(|e| e.into_inner()).did(step, from, windows::front_id());
+        BEFORE.lock().unwrap_or_else(|e| e.into_inner()).did(step, from, windows::front_id(), Instant::now());
         result.map_err(|err| format!("{failed} ({err})."))
     })
 }
@@ -200,7 +231,7 @@ fn each_step(
     steps: &[Step],
     view: View,
     stop: &AtomicBool,
-    mut act: impl FnMut(&Step) -> Result<(), String>,
+    mut act: impl FnMut(usize, &Step) -> Result<(), String>,
 ) -> Result<(), String> {
     // Every place is checked before anything moves: half a list of steps is worse than none.
     for step in steps {
@@ -210,19 +241,19 @@ fn each_step(
             view.place(*x, *y)?;
         }
     }
-    let mut unless_stopped = |step: &Step| {
+    let mut unless_stopped = |at: usize, step: &Step| {
         if stop.load(Ordering::SeqCst) {
             return Err("Stopped.".to_string());
         }
-        act(step)
+        act(at, step)
     };
-    for step in steps {
+    for (at, step) in steps.iter().enumerate() {
         if let Step::Type { text } = step {
             for piece in text.chars().collect::<Vec<_>>().chunks(TYPED_AT_ONCE) {
-                unless_stopped(&Step::Type { text: piece.iter().collect() })?;
+                unless_stopped(at, &Step::Type { text: piece.iter().collect() })?;
             }
         } else {
-            unless_stopped(step)?;
+            unless_stopped(at, step)?;
         }
         std::thread::sleep(BETWEEN_STEPS);
     }
@@ -492,7 +523,7 @@ mod tests {
         let steps = [Step::Type { text: "x".into() }];
         let view = View { left: 0, top: 0, width: 10, height: 10, scale: 1.0, screen: 1 };
         let mut done = 0;
-        let result = each_step(&steps, view, &stop, |_| {
+        let result = each_step(&steps, view, &stop, |_, _| {
             done += 1;
             Ok(())
         });
@@ -505,7 +536,7 @@ mod tests {
         let stop = AtomicBool::new(false);
         let view = View { left: 0, top: 0, width: 10, height: 10, scale: 1.0, screen: 1 };
         let mut typed = Vec::new();
-        let result = each_step(&[Step::Type { text: "x".repeat(100) }], view, &stop, |step| {
+        let result = each_step(&[Step::Type { text: "x".repeat(100) }], view, &stop, |_, step| {
             if let Step::Type { text } = step {
                 typed.push(text.len());
             }
@@ -545,38 +576,60 @@ mod tests {
         assert!(short.starts_with("start") && short.ends_with("end") && short.chars().count() < 8100);
     }
 
+    fn typed(text: &str) -> Step {
+        Step::Type { text: text.into() }
+    }
+
+    fn press(keys: &str) -> Step {
+        Step::Press { keys: keys.into() }
+    }
+
     #[test]
     fn what_was_typed_is_kept_where_it_was_typed() {
-        let typed = |t: &str| Step::Type { text: t.into() };
-        let press = |k: &str| Step::Press { keys: k.into() };
         let click = Step::Click { x: 1, y: 1 };
-        let mut before = Before::default();
-        before.did(&typed("a"), 1, 1);
-        before.did(&typed("b"), 1, 1);
-        assert_eq!(before.0[&1], [typed("ab")]);
-        before.did(&click, 1, 2);
-        before.did(&typed("c"), 2, 2);
-        assert_eq!(before.0[&1], [typed("ab"), click.clone()]);
-        assert_eq!(before.0[&2], [click.clone(), typed("c")]);
-        before.did(&press("enter"), 2, 2);
-        assert_eq!(before.0[&2], [click.clone()], "sent, so it's gone");
-        assert_eq!(before.0[&1], [typed("ab"), click.clone()], "nothing was sent here");
+        let (mut before, now) = (Before::default(), Instant::now());
+        for step in [typed("a"), press("b"), typed("cx"), press("backspace")] {
+            before.did(&step, 1, 1, now);
+        }
+        assert_eq!(before.steps(1, now), [typed("abc")]);
+        before.did(&click, 1, 2, now);
+        before.did(&typed("c"), 2, 2, now);
+        assert_eq!(before.steps(1, now), [typed("abc"), click.clone()]);
+        assert_eq!(before.steps(2, now), [click.clone(), typed("c")]);
+        before.did(&press("enter"), 2, 2, now);
+        assert_eq!(before.steps(2, now), std::slice::from_ref(&click), "sent, so it's gone");
+        assert_eq!(before.steps(1, now), [typed("abc"), click], "nothing was sent here");
+        assert!(before.steps(1, now + KEPT_FOR * 2).is_empty(), "long ago");
+        before.did(&press("backspace"), 2, 2, now);
+        before.did(&press("tab"), 2, 2, now);
+        assert_eq!(before.steps(2, now), [Step::Click { x: 1, y: 1 }, press("backspace")]);
     }
 
     #[test]
     fn enter_in_one_field_leaves_what_is_in_another() {
-        let typed = |t: &str| Step::Type { text: t.into() };
-        let click = Step::Click { x: 1, y: 1 };
-        let mut before = Before::default();
-        for step in [typed("half"), click.clone(), typed("hi"), Step::Press { keys: "enter".into() }] {
-            before.did(&step, 1, 1);
+        let (mut before, now) = (Before::default(), Instant::now());
+        for step in [typed("half"), press("tab"), typed("hi"), press("enter")] {
+            before.did(&step, 1, 1, now);
         }
-        assert_eq!(before.0[&1], [typed("half"), click]);
+        assert_eq!(before.steps(1, now), [typed("half"), press("tab")]);
+    }
+
+    #[test]
+    fn nothing_pushes_unsent_words_out() {
+        let (mut before, now) = (Before::default(), Instant::now());
+        before.did(&typed("half"), 1, 1, now);
+        before.did(&press("left"), 1, 1, now);
         for _ in 0..500 {
-            before.did(&typed("x"), 1, 1);
-            before.did(&Step::Press { keys: "tab".into() }, 1, 1);
+            before.did(&press("tab"), 1, 1, now);
         }
-        assert!(before.0[&1].len() <= KEPT);
+        assert_eq!(before.steps(1, now), [typed("half"), press("left")], "moving the caret is what matters");
+        for _ in 0..500 {
+            before.did(&typed("x"), 1, 1, now);
+            before.did(&press("tab"), 1, 1, now);
+        }
+        let steps = before.steps(1, now);
+        assert!(steps[0] == typed("half") && steps.len() < 50);
+        assert!(Plan::Input(vec![typed("hello")]).asks_after(&steps, Caution::Screen));
     }
 
     #[test]

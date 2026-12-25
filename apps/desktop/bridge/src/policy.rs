@@ -112,24 +112,36 @@ impl Plan {
         }
     }
 
-    /// The same, knowing what she typed in a window earlier (`act::typed_before`): words split over several
-    /// requests are judged as what they add up to. What was already there was judged then.
+    /// The same, knowing what she typed in that window earlier and hasn't sent (`act::unsent`). Nobody can tell
+    /// which field the new words go to, so they are judged with everything the earlier ones could add up to.
     pub fn asks_after(&self, before: &[Step], caution: Caution) -> bool {
         let wary = caution != Caution::None;
         let Plan::Input(steps) = self else { return self.asks(caution) };
-        let Some(last) = before.iter().rposition(writes) else { return self.asks(caution) };
-        if self.asks(caution) || !steps.iter().any(writes) {
-            return self.asks(caution);
+        let last = before.iter().rposition(writes);
+        let (true, Some(last)) = (steps.iter().any(writes), last) else { return self.asks(caution) };
+        if self.asks(caution) {
+            return true;
+        }
+        let all: Vec<Step> = before.iter().chain(steps).cloned().collect();
+        let ([_, old], [joined, new], [_, whole]) = (words(before), words(steps), words(&all));
+        let mut old: Vec<&str> = old.lines().filter(|l| !l.is_empty()).collect();
+        if wary && old.len() > MOST_FIELDS {
+            return true;
+        }
+        let field = before[..last].iter().rposition(|s| !in_the_field(s)).map_or(0, |at| at + 1);
+        if wary && edits_in_between(&all[field..]) {
+            return true;
         }
         let bad = |w: &str| SECRETS.is_match(w) || DESTRUCTIVE.is_match(w) || risky(w, wary);
-        let all: Vec<Step> = before.iter().chain(steps).cloned().collect();
-        let ([_, old], [_, new], [_, whole]) = (words(before), words(steps), words(&all));
-        let old: Vec<&str> = old.lines().filter(|l| !l.is_empty()).collect();
-        // The field may be the one from any time before. What was risky by itself has been asked about.
-        let adds_up = |new: &str| old.iter().any(|o| !bad(o) && bad(&format!("{o}{new}")));
-        whole.lines().any(|l| !old.contains(&l) && bad(l))
-            || new.lines().filter(|l| !l.is_empty()).any(adds_up)
-            || (wary && edits_in_between(&all[last..]))
+        if whole.lines().any(|l| !old.contains(&l) && bad(l)) {
+            return true;
+        }
+        old.drain(..old.len().saturating_sub(MOST_FIELDS));
+        let new: Vec<&str> = new.lines().chain([joined.as_str()]).filter(|l| !l.is_empty()).collect();
+        (1_u32..1 << old.len()).any(|picked| {
+            let some: String = old.iter().enumerate().filter(|(i, _)| picked >> i & 1 == 1).map(|(_, o)| *o).collect();
+            new.iter().any(|n| bad(&format!("{some}{n}")))
+        })
     }
 
     /// Whether it uses the keyboard, so that where the keys land matters.
@@ -248,8 +260,11 @@ fn words(steps: &[Step]) -> [String; 2] {
             Step::Type { text } => text.as_str(),
             Step::Press { keys } if letter(keys).is_some() => letter(keys).unwrap_or_default(),
             Step::Press { keys } if keys == "backspace" => {
-                joined.pop();
-                apart.pop();
+                // In a field with nothing typed in it, what it deletes can't be known (`edits_in_between`).
+                if !apart.is_empty() && !apart.ends_with('\n') {
+                    joined.pop();
+                    apart.pop();
+                }
                 continue;
             }
             _ => {
@@ -264,7 +279,7 @@ fn words(steps: &[Step]) -> [String; 2] {
 }
 
 /// What a key writes, if it writes something. Capitals don't matter to the patterns.
-fn letter(keys: &str) -> Option<&str> {
+pub(crate) fn letter(keys: &str) -> Option<&str> {
     let key = keys.strip_prefix("shift+").unwrap_or(keys);
     match key {
         "space" => Some(" "),
@@ -282,20 +297,41 @@ pub(crate) fn writes(step: &Step) -> bool {
     }
 }
 
-/// Whether keys that move or change text come between words: what it ends up as can't be told then. A click
-/// can do the same, but filling in a form is clicking and typing; where it lands is checked instead.
-fn edits_in_between(steps: &[Step]) -> bool {
-    let edits = |s: &Step| {
-        let Step::Press { keys } = s else { return false };
-        let held: Vec<&str> = keys.split('+').collect();
-        let moves = ["left", "right", "up", "down", "home", "end", "pageup", "pagedown", "delete"];
-        held.iter().any(|k| moves.contains(k))
-            || (held.len() > 1 && held.contains(&"backspace"))
-            || (held.contains(&"ctrl") && ["z", "y", "v", "x"].iter().any(|k| held.contains(k)))
-    };
-    let (first, last) = (steps.iter().position(writes), steps.iter().rposition(writes));
-    matches!((first, last), (Some(first), Some(last)) if steps[first..last].iter().any(edits))
+pub(crate) fn in_the_field(step: &Step) -> bool {
+    writes(step) || matches!(step, Step::Press { keys } if keys == "backspace")
 }
+
+/// Whether it moves the caret or changes text in a way that can't be followed.
+pub(crate) fn edits(step: &Step) -> bool {
+    let Step::Press { keys } = step else { return false };
+    let held: Vec<&str> = keys.split('+').collect();
+    let moves = ["left", "right", "up", "down", "home", "end", "pageup", "pagedown", "delete"];
+    held.iter().any(|k| moves.contains(k))
+        || (held.len() > 1 && held.contains(&"backspace"))
+        || (held.contains(&"ctrl") && ["z", "y", "v", "x"].iter().any(|k| held.contains(k)))
+}
+
+/// Whether such keys come between words: what it ends up as can't be told then. A click can do the same, but
+/// filling in a form is clicking and typing; where it lands is checked instead.
+fn edits_in_between(steps: &[Step]) -> bool {
+    let (Some(first), Some(last)) = (steps.iter().position(writes), steps.iter().rposition(writes)) else {
+        return false;
+    };
+    let mut here = 0_usize; // letters typed in this field
+    steps[first..last].iter().any(|step| {
+        let blind = here == 0 && matches!(step, Step::Press { keys } if keys == "backspace");
+        here = match step {
+            Step::Type { text } => here + text.chars().count(),
+            s if writes(s) => here + 1,
+            s if in_the_field(s) => here.saturating_sub(1),
+            _ => 0,
+        };
+        blind || edits(step)
+    })
+}
+
+/// With more unsent fields than this in one window, what they could add up to isn't worked out: it asks.
+pub const MOST_FIELDS: usize = 8;
 
 fn types_something_risky(steps: &[Step], wary: bool) -> bool {
     all_typed(steps).any(|w| risky(&w, wary))
@@ -914,12 +950,18 @@ mod tests {
             (vec!["hello there ", "+tab", "evil.exa"], vec!["mple/x"]), // the field it's in, not the whole window
             (vec!["power", "+tab", "hi"], vec!["+shift+tab", "shell"]), // back in the field before
             (vec!["shell"], vec!["+home", "power"]),
+            (vec!["pow", "+tab", "er", "+tab", "hi"], vec!["shell"]), // three pieces, with others in between
+            (vec!["evil.exa", "+tab", "hi"], vec!["+shift+tab", "mple", "+tab", "/x"]),
+            (vec!["powerx", "+tab", "hi"], vec!["+shift+tab", "+backspace", "shell"]), // deletes who knows what
+            (vec!["me@evil.example", "+tab", "Ann"], vec!["+shift+tab", "/x"]),        // agreed to, but not with this
         ] {
             assert!(ask(&before, &now, Caution::Screen), "{before:?} {now:?}");
         }
-        // What was agreed to once isn't asked about again with everything typed after it.
-        assert!(!ask(&["me@evil.example", "+tab", "Ann"], &["+tab", "hello"], Caution::Screen));
-        assert!(ask(&["https://evil.example"], &["/?q=notes"], Caution::Screen), "but adding to it is");
+        let form = ["Ann", "+tab", "Lee", "+tab", "Boston", "+tab"];
+        assert!(!ask(&form, &["teacher"], Caution::Screen), "an ordinary form");
+        let many: Vec<&str> = std::iter::repeat_n(["hi", "+tab"], MOST_FIELDS + 1).flatten().collect();
+        assert!(ask(&many, &["hello"], Caution::Screen), "too many to tell");
+        assert!(!ask(&many, &["hello"], Caution::None));
     }
 
     #[test]

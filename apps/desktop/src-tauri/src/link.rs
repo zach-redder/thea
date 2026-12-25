@@ -211,8 +211,8 @@ async fn handle(
     }
     // Read now, not when it connected: the tray switch counts from the next request on.
     let risky_place = caution != Caution::None && plan.types() && windows::runs_words_in_front();
-    let asks = act::typed_before().iter().any(|before| plan.asks_after(before, caution));
-    let free = !asks && !plan.asks(caution) && !risky_place && settings::load(app).is_some_and(|s| s.free);
+    let asks = plan.asks_after(&act::unsent(), caution);
+    let free = !asks && !risky_place && settings::load(app).is_some_and(|s| s.free);
     if !free {
         match ask::ask(app, id, &plan).await {
             Some(true) => {}
@@ -220,7 +220,7 @@ async fn handle(
             None => return end(Status::Timeout, String::new(), None),
         }
     }
-    match perform(app, id, plan, entry, !free || caution == Caution::None, send).await {
+    match perform(app, id, (plan, entry), !free, caution, send).await {
         Ok((output, image)) => {
             ToAgent::DesktopResult { request_id: id.into(), status: Status::Done, asked: !free, output, image }
         }
@@ -243,9 +243,9 @@ type Done = Result<(String, Option<String>), String>;
 async fn perform(
     app: &AppHandle,
     id: &str,
-    plan: Plan,
-    entry: Option<String>,
-    terminals: bool,
+    (plan, entry): (Plan, Option<String>),
+    asked: bool,
+    caution: Caution,
     send: &mpsc::UnboundedSender<ToAgent>,
 ) -> Done {
     let opened = |result: Result<(), tauri_plugin_opener::Error>| match result {
@@ -267,7 +267,7 @@ async fn perform(
             tokio::time::sleep(Duration::from_millis(250)).await; // the question has to be gone first
             let stop = StopOnDrop::default();
             let flag = stop.0.clone();
-            blocking(move || act::input(&steps, &flag, terminals)).await?;
+            blocking(move || act::input(&steps, &flag, asked, caution)).await?;
             tokio::time::sleep(Duration::from_millis(700)).await; // and the screen has to catch up
             look(act::last_screen()).await
         }
