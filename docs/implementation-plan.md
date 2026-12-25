@@ -497,6 +497,12 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
   what can't be taken back, and more after reading something (ADR 0018).
 - [x] Claude Code dispatch: start a session (always confirmed), report back when it
   finishes.
+- [x] Far fewer questions: deleting, sending and what can't be judged ask, the rest just
+  happens (ADR 0020). She checks her own claims and hands long jobs to helpers.
+- [x] One THEA: a mode switched anywhere shows everywhere; awake, Zach's voice needs no
+  name; she runs in the background without the app (`just thea start`).
+- [x] About you: what she knows of Zach's life, to fill in and correct; the short version
+  goes with every reply.
 - *Accept:* ✅ THEA opened a file after a confirmation (live, 2026-12-24); quitting
   the app removes the desktop tools; nothing listens, not even on loopback.
 
