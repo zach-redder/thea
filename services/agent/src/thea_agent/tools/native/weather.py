@@ -155,6 +155,7 @@ class Weather:
 def weather_tool(client: httpx.AsyncClient | None = None) -> ToolSpec:
     return ToolSpec(
         name="get_weather",
+        outside=False,
         group="get_weather",
         description=(
             "Current weather and the daily forecast (up to 7 days) for a place. Use it for any question "

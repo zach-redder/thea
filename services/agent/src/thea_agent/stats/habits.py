@@ -153,6 +153,7 @@ def habit_tools(book: HabitBook) -> list[ToolSpec]:
     return [
         ToolSpec(
             name="habits_list",
+            outside=False,
             group=GROUP,
             description="Zach's habits: which are due or done today, streaks, and the last 30 days.",
             input_schema={"type": "object", "properties": {}},

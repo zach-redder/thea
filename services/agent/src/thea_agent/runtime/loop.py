@@ -220,6 +220,8 @@ class TurnRunner:
             tools=self._tools.registry.definitions(offered) if self._tools else (),
         )
         ctx = ToolContext(session_id=sid, now=now, timezone=config.timezone, location=config.location)
+        if any(note.outside for note in notes):
+            ctx.read_outside.add("shared page")
 
         messages = list(request.messages)
         texts: list[str] = []

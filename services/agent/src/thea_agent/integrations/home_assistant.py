@@ -221,6 +221,7 @@ def home_tools(home: HomeAssistant) -> list[ToolSpec]:
     return [
         ToolSpec(
             name="home_devices",
+            outside=False,
             group=GROUP,
             description="Zach's smart-home devices and sensors: their ids and current state.",
             input_schema={

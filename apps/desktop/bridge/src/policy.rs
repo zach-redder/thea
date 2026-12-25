@@ -232,8 +232,44 @@ fn web_page(target: &str) -> Result<String, String> {
     Ok(url.into()) // the parsed form: a look-alike host shows up as xn--...
 }
 
-/// A web address can carry anything to whoever runs the site. Free are the front page of a short, plain
-/// name, and pages on a few big sites where the reader of the address is only that site.
+/// Front pages she may open unasked. A fixed list, because even a host name can spell out a secret to
+/// whoever owns the domain.
+const FRONT_PAGES: [&str; 32] = [
+    "www.google.com",
+    "mail.google.com",
+    "calendar.google.com",
+    "drive.google.com",
+    "docs.google.com",
+    "maps.google.com",
+    "www.youtube.com",
+    "music.youtube.com",
+    "github.com",
+    "open.spotify.com",
+    "www.notion.so",
+    "discord.com",
+    "www.twitch.tv",
+    "www.netflix.com",
+    "www.reddit.com",
+    "x.com",
+    "www.instagram.com",
+    "www.linkedin.com",
+    "www.tiktok.com",
+    "www.facebook.com",
+    "web.whatsapp.com",
+    "www.amazon.com",
+    "store.steampowered.com",
+    "vercel.com",
+    "supabase.com",
+    "dashboard.render.com",
+    "claude.ai",
+    "chatgpt.com",
+    "outlook.live.com",
+    "en.wikipedia.org",
+    "news.ycombinator.com",
+    "www.bbc.com",
+];
+
+/// Pages where the address tells nobody but the site itself, and that can't start a download or lead elsewhere.
 fn harmless_page(url: &str) -> bool {
     let Ok(url) = Url::parse(url) else { return false };
     let Some(url::Host::Domain(host)) = url.host() else { return false };
@@ -241,14 +277,15 @@ fn harmless_page(url: &str) -> bool {
         return false;
     }
     let only = |allowed: &str| url.query_pairs().all(|(name, _)| name == allowed);
-    match (host, url.path()) {
-        ("www.google.com", "/search") => only("q"), // btnI would jump to wherever it leads
-        ("www.youtube.com", "/results") => only("search_query"),
-        ("www.youtube.com", "/watch") => only("v"),
-        ("github.com" | "open.spotify.com" | "en.wikipedia.org", _) => url.query().is_none(),
-        (_, "/") => {
-            url.query().is_none() && host.len() <= 30 && host.trim_start_matches("www.").matches('.').count() <= 2
-        }
+    let parts: Vec<&str> = url.path().trim_matches('/').split('/').collect();
+    match (host, parts.as_slice()) {
+        ("www.google.com", ["search"]) => only("q"), // btnI would jump to wherever it leads
+        ("www.youtube.com", ["results"]) => only("search_query"),
+        ("www.youtube.com", ["watch"]) => only("v"),
+        ("github.com", [_, _] | [_, _, "issues" | "pulls" | "actions"]) => url.query().is_none(),
+        ("en.wikipedia.org", ["wiki", _]) => url.query().is_none(),
+        ("open.spotify.com", ["playlist" | "album" | "track" | "artist", _]) => url.query().is_none(),
+        (_, [""]) => url.query().is_none() && FRONT_PAGES.contains(&host),
         _ => false,
     }
 }
@@ -350,8 +387,10 @@ mod tests {
             Plan::OpenApp("Spotify".into()),
             Plan::OpenFile(r"C:\Users\me\Documents\lease.pdf".into()),
             Plan::ReadActiveWindow,
-            Plan::OpenUrl("https://example.com/".into()),
+            Plan::OpenUrl("https://www.netflix.com/".into()),
             Plan::OpenUrl("https://github.com/tauri-apps/tauri/issues".into()),
+            Plan::OpenUrl("https://github.com/tauri-apps/tauri".into()),
+            Plan::OpenUrl("https://en.wikipedia.org/wiki/Theia".into()),
             Plan::OpenUrl("https://www.youtube.com/results?search_query=lofi+beats".into()),
             Plan::OpenUrl("https://www.google.com/search?q=weather".into()),
         ] {
@@ -382,6 +421,13 @@ mod tests {
             Plan::OpenUrl("https://www.google.com/search?q=x&btnI=1".into()),
             Plan::OpenUrl("https://www.youtube.com/redirect?q=https://evil.test".into()),
             Plan::OpenUrl("https://github.com/evil/repo?tab=x".into()),
+            Plan::OpenUrl("https://github.com/evil/repo/releases/download/v1/setup.exe".into()),
+            Plan::OpenUrl("https://github.com/evil/repo/raw/main/setup.exe".into()),
+            Plan::OpenUrl("https://github.com/evil/repo/archive/main.zip".into()),
+            Plan::OpenUrl("https://github.com/evil/repo/issues/new".into()),
+            Plan::OpenUrl("https://github.com/logout".into()),
+            Plan::OpenUrl("https://example.com/".into()),
+            Plan::OpenUrl("https://hissecret.evil.com/".into()),
         ] {
             assert!(!asked.harmless(), "{asked:?}");
         }

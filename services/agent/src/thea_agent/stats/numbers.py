@@ -173,6 +173,7 @@ def stats_tool(book: StatsBook) -> ToolSpec:
 
     return ToolSpec(
         name="get_stats",
+        outside=False,
         group=GROUP,
         description=(
             "Zach's own numbers, the same ones his Stats page shows: sleep, activity, body, habits, "

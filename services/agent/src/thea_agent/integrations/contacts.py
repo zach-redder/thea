@@ -54,6 +54,7 @@ def contacts_tool(
 
     return ToolSpec(
         name="contacts_lookup",
+        outside=False,
         group="contacts_lookup",
         description="Find someone's phone number or email in Zach's Google Contacts.",
         input_schema={

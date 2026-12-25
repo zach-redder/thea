@@ -186,7 +186,7 @@ class ToolExecutor:
                 yield ToolOutcome(call.id, DECLINED["stopped"], is_error=True)
                 return
 
-        if spec.outside:
+        if spec.brings_outside_text:
             ctx.read_outside.add(spec.name)
         try:
             status, text = await self._execute(spec, call.input, ctx)

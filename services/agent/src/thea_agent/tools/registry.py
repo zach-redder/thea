@@ -76,7 +76,8 @@ class ToolSpec:
     handler: ToolHandler
     writes: bool = False
     act_then_tell: bool = False
-    outside: bool = False  # what it returns may be written by other people, so it may try to steer her
+    # What it returns may be written by other people, so it may try to steer her. Not said: a read counts as such.
+    outside: bool | None = None
     wary: bool = False  # an act_then_tell write that asks anyway once such text was read this turn
     activity: str = "Working on it"  # shown while it runs ("Checking the weather")
     summarize: Callable[[dict[str, Any]], str] = _default_summary  # the approval card's one line
@@ -94,6 +95,10 @@ class ToolSpec:
         if self.act_then_tell and group is not None and not group.requires_confirm:
             return False
         return True
+
+    @property
+    def brings_outside_text(self) -> bool:
+        return not self.writes if self.outside is None else self.outside
 
     def definition(self) -> dict[str, Any]:
         return {"name": self.name, "description": self.description, "input_schema": self.input_schema}

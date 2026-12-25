@@ -179,6 +179,7 @@ def reminder_tools(book: ReminderBook) -> list[ToolSpec]:
         ),
         ToolSpec(
             name="reminders_list",
+            outside=False,
             group=GROUP,
             description="Zach's open reminders and timers, soonest first.",
             input_schema={"type": "object", "properties": {}},

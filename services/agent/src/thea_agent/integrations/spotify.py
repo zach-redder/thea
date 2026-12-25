@@ -74,6 +74,7 @@ def spotify_tools(tokens: Tokens, http: httpx.AsyncClient) -> list[ToolSpec]:
     return [
         ToolSpec(
             name="spotify_now",
+            outside=False,
             group=GROUP,
             description="What's playing on Zach's Spotify, and on which device.",
             input_schema={"type": "object", "properties": {}},

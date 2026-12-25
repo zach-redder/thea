@@ -310,7 +310,7 @@ def test_what_she_may_do_on_her_own_is_a_short_known_list() -> None:
 
 def test_every_read_says_whether_other_people_wrote_what_it_returns() -> None:
     """A new read tool fails here until someone decides which list it belongs on."""
-    reads = {s.name: s.outside for s in build_registry().all() if not s.writes}
+    reads = {s.name: s.brings_outside_text for s in build_registry().all() if not s.writes}
     assert {name for name, outside in reads.items() if not outside} == {
         "contacts_lookup",
         "get_directions",
@@ -321,18 +321,17 @@ def test_every_read_says_whether_other_people_wrote_what_it_returns() -> None:
         "spotify_now",
         "steam_activity",
         "supabase_status",
-        "twitch_live",
         "vercel_status",
     }
 
 
-@pytest.mark.parametrize(("outside", "wary", "asks"), [(True, True, True), (True, False, False), (False, True, False)])
+@pytest.mark.parametrize(("outside", "wary", "asks"), [(True, True, True), (None, True, True), (True, False, False), (False, True, False)])
 async def test_after_reading_what_others_wrote_a_wary_write_asks_again(
     config_row: None,
     db_session: Session,
     db_session_factory: sessionmaker[Session],
     redis_async: AsyncRedis,
-    outside: bool,
+    outside: bool | None,
     wary: bool,
     asks: bool,
 ) -> None:

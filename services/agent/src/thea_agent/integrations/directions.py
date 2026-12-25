@@ -81,6 +81,7 @@ def directions_tool(key: str | None, http: httpx.AsyncClient) -> ToolSpec:
 
     return ToolSpec(
         name="get_directions",
+        outside=False,
         group="get_directions",
         description="Travel time and distance between two places, with current or predicted traffic when driving.",
         input_schema=SCHEMA,
