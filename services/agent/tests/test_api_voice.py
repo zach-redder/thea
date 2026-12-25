@@ -17,11 +17,13 @@ from redis.asyncio import Redis as AsyncRedis
 from sqlalchemy import Engine, insert
 from sqlalchemy.orm import Session, sessionmaker
 
-from thea_agent.api.v1.room_turns import NOT_KNOWN
 from thea_agent.channels.voice import VoiceClient
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import _NoKeyLLM, assemble_services
 from thea_agent.main import create_app
+from thea_agent.runtime.context_builder import ClaudeRequest
+from thea_agent.runtime.guests import UNCLEAR
+from thea_db.models.identity import Profile
 from thea_db.models.thea import Config
 
 pytestmark = pytest.mark.integration
@@ -401,31 +403,170 @@ def test_remarks_have_a_switch(make_client: Callable[..., TestClient], fake_llm:
     assert client.get("/api/v1/remarks", headers=AUTH).json() == {"on": False}
 
 
-def test_a_voice_she_doesnt_know_gets_nothing_but_a_polite_no(
-    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice, redis_client: Any
+def settled(client: TestClient) -> None:
+    until(lambda: not client.app.state.services.background)  # type: ignore[attr-defined]
+
+
+def add_secrets(db_session: Session) -> None:
+    db_session.execute(insert(Profile).values(name="Sam Secretname", occupation="Beekeeper"))
+
+
+def everything(request: ClaudeRequest) -> str:
+    return json.dumps([request.system, request.messages])
+
+
+def test_a_voice_she_doesnt_know_gets_an_answer_with_nothing_of_his_in_it(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice, redis_client: Any, db_session: Session
+) -> None:
+    llm = fake_llm(["Noon it is.", "That's between you and them.", "Hello again."])
+    client = make_client(llm)
+    add_secrets(db_session)
+    hear(client, "remember the codeword heron", speaker="owner")
+    settled(client)
+    assert "Secretname" in everything(llm.calls[0][0]), "so the check below means something"
+    before = client.get("/api/v1/session", headers=AUTH).json()["messages"]
+    redis_client.delete("presence")
+
+    hear(client, "what's on his calendar?", speaker="other")
+    settled(client)
+    request, options = llm.calls[1]
+    assert "Secretname" not in everything(request) and "Beekeeper" not in everything(request)
+    assert "heron" not in everything(request), "not what he said either"
+    assert request.tools == [] and options["model"] == "small"
+    assert [m["content"] for m in request.messages] == ["what's on his calendar?"]
+    assert voice.in_room[-1]["text"] == "That's between you and them."
+    assert client.get("/api/v1/session", headers=AUTH).json()["messages"] == before, "nothing was kept"
+    assert redis_client.get("presence") is None
+
+    hear(client, "what did they ask you?", speaker="owner")
+    settled(client)
+    assert "calendar" not in json.dumps(llm.calls[2][0].messages), "and none of it gets into his conversation"
+
+
+def test_she_remembers_what_someone_else_said_for_as_long_as_they_talk(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    llm = fake_llm(["Dust and light.", "Same reason."])
+    client = make_client(llm)
+    hear(client, "why is the sky blue?", speaker="other")
+    settled(client)
+    hear(client, "and at sunset?", speaker="unclear")
+    settled(client)
+    assert [m["content"] for m in llm.calls[1][0].messages] == [
+        "why is the sky blue?",
+        "Dust and light.",
+        "and at sunset?",
+    ]
+    guests = client.app.state.services.guests  # type: ignore[attr-defined]
+    guests.forget_after_s = 0
+    hear(client, "hello, who are you?", speaker="other")
+    settled(client)
+    assert len(llm.calls[2][0].messages) == 1
+
+
+def test_a_voice_she_cant_place_is_told_so_and_gets_nothing_of_his(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice, db_session: Session
+) -> None:
+    llm = fake_llm(["Say that again, a bit longer?", "Hi."])
+    client = make_client(llm)
+    add_secrets(db_session)
+    hear(client, "open Spotify", speaker="unclear")
+    settled(client)
+    hear(client, "open Spotify", speaker="other")
+    settled(client)
+    unclear, other = llm.calls[0][0], llm.calls[1][0]
+    assert UNCLEAR in unclear.system[0]["text"] and UNCLEAR not in other.system[0]["text"]
+    assert "Secretname" not in everything(unclear) and unclear.tools == []
+    assert client.get("/api/v1/session", headers=AUTH).status_code == 404
+
+
+def test_someone_elses_words_cant_switch_her_mode(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    client = make_client(fake_llm(["No."]))
+    hear(client, "shut down", speaker="other")
+    settled(client)
+    assert client.get("/api/v1/mode", headers=AUTH).json()["mode"] == "active"
+
+
+def test_adding_to_a_question_she_hasnt_answered_makes_it_one(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    llm = fake_llm(["Both, then."])
+    slow, original = {"on": True}, llm.stream_reply
+
+    async def stream_reply(*args: Any, **kwargs: Any) -> Any:
+        if slow.pop("on", False):
+            llm.calls.append((args[0], kwargs))
+            await asyncio.sleep(30)
+        async for event in original(*args, **kwargs):
+            yield event
+
+    llm.stream_reply = stream_reply
+    client = make_client(llm)
+    hear(client, "how old is the moon", speaker="other")
+    until(lambda: len(llm.calls) == 1)
+    hear(client, "and the sun", speaker="other", continues=True)
+    settled(client)
+    assert [m["content"] for m in llm.calls[1][0].messages] == ["how old is the moon\n\nand the sun"]
+    assert [s["text"] for s in voice.in_room] == ["Both, then."]
+
+
+def test_the_dashboard_silences_her_for_someone_else_too(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    llm = fake_llm()
+
+    async def slowly(*args: Any, **kwargs: Any) -> Any:
+        llm.calls.append((args[0], kwargs))
+        await asyncio.sleep(30)
+        yield
+
+    llm.stream_reply = slowly
+    client = make_client(llm)
+    hear(client, "tell me a story", speaker="other")
+    until(lambda: llm.calls)
+    client.post("/api/v1/mode", json={"mode": "asleep"}, headers=AUTH)
+    settled(client)
+    assert voice.in_room == []
+
+
+def test_trouble_thinking_is_said_to_someone_else_too(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    client = make_client(fake_llm(fail=True))
+    hear(client, "why is the sky blue?", speaker="other")
+    settled(client)
+    assert "trouble thinking" in voice.in_room[0]["text"]
+
+
+@pytest.mark.parametrize("mode", ["asleep", "off"])
+def test_a_voice_she_doesnt_know_cant_wake_her(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice, mode: str
 ) -> None:
     llm = fake_llm()
     client = make_client(llm)
-    services = client.app.state.services  # type: ignore[attr-defined]
-    for _ in range(2):
-        hear(client, "what's on his calendar?", speaker="other")
-        until(lambda: not services.background)
-    assert [s["text"] for s in voice.in_room] == [NOT_KNOWN], "said once, not over and over"
-    assert llm.calls == [] and redis_client.get("presence") is None
-    assert client.get("/api/v1/session", headers=AUTH).status_code == 404, "nothing was kept"
-    hear(client, "what's on today?", speaker="owner")
-    until(lambda: llm.calls)
+    client.post("/api/v1/mode", json={"mode": mode}, headers=AUTH)
+    for words in ("wake up", "why is the sky blue?"):
+        hear(client, words, speaker="other")
+        settled(client)
+    assert client.get("/api/v1/mode", headers=AUTH).json()["mode"] == mode
+    assert voice.in_room == [] and llm.calls == []
 
 
-def test_a_voice_she_doesnt_know_cant_wake_her(
+def test_wake_up_is_too_short_to_need_a_known_voice(
     make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
 ) -> None:
-    client = make_client(fake_llm())
-    services = client.app.state.services  # type: ignore[attr-defined]
+    llm = fake_llm()
+    client = make_client(llm)
     client.post("/api/v1/mode", json={"mode": "asleep"}, headers=AUTH)
-    hear(client, "wake up", speaker="other")
-    until(lambda: not services.background)
-    assert client.get("/api/v1/mode", headers=AUTH).json()["mode"] == "asleep" and voice.in_room == []
+    hear(client, "what's on today?", speaker="unclear")
+    settled(client)
+    assert voice.in_room == []
+    hear(client, "wake up", speaker="unclear")
+    settled(client)
+    assert client.get("/api/v1/mode", headers=AUTH).json()["mode"] == "active"
+    assert [s["text"] for s in voice.in_room] == ["I'm here."] and llm.calls == []
 
 
 def test_teaching_her_a_voice_goes_through_to_the_room(

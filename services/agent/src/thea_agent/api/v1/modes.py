@@ -51,8 +51,9 @@ async def set_mode(request: ModeSwitch, services: Services) -> ModeState:
     if changed or request.mode == mode_repo.OFF:  # off again: maybe the first time didn't stop everything
         await services.runner.switched(request.mode, BY)
         if request.mode in (mode_repo.ASLEEP, mode_repo.OFF):
-            if services.answering is not None:
-                services.answering.task.cancel()
+            for answering in (services.answering, services.answering_guest):
+                if answering is not None:
+                    answering.task.cancel()
             try:
                 await services.voice.hush()
             except VoiceUnavailable as err:  # then nobody is talking there either

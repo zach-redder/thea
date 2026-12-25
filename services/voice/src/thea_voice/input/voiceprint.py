@@ -4,8 +4,8 @@ A small model on this machine turns a few seconds of speech into numbers that ar
 Those of Zach, averaged over a short reading, are the only thing kept, in one file here. Speech can't be made
 from them. The recording itself is never written down, and neither leaves this machine.
 
-"Can't tell" is a real answer: short words and noise give nothing to go on, and turning Zach away is worse than
-letting a guest ask the time. It tells voices apart; it isn't a lock. Nothing risky is approved by voice.
+"Can't tell" is a real answer: short words and noise give nothing to go on. It counts as Zach only just after his
+voice was recognized (pipeline.py). It tells voices apart; it isn't a lock. Nothing risky is approved by voice.
 """
 
 from __future__ import annotations

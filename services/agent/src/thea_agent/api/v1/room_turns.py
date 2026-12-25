@@ -1,8 +1,8 @@
 """Answers someone who spoke in a room: the turn runs here, her voice comes out of that room's speaker.
 
-The voice service only passes on words meant for her (docs/voice-pipeline.md). Someone whose voice she surely
-doesn't know gets a polite no: no answer, no tools, nothing kept (ADR 0019). A voice can be imitated or played
-back, so nothing risky is ever approved by voice: approvals stay on the phone and the app.
+The voice service only passes on words meant for her (docs/voice-pipeline.md). A voice that isn't surely Zach's is
+answered in a conversation of its own, without tools or anything of his (runtime/guests.py, ADR 0021). A voice can be
+imitated or played back, so nothing risky is ever approved by voice: approvals stay on the phone and the app.
 """
 
 from __future__ import annotations
@@ -30,9 +30,9 @@ from thea_agent.api.v1.spoken import speak_along
 from thea_agent.api.v1.timed import timed
 from thea_agent.api.v1.turns import stream_turn
 from thea_agent.channels.base import ChannelKind
-from thea_agent.channels.voice import RoomVoice, VoiceUnavailable
+from thea_agent.channels.voice import RoomVoice
 from thea_agent.core.services import Answering, AppServices
-from thea_agent.runtime.modes import wanted
+from thea_agent.runtime.modes import REPLIES, wanted
 from thea_agent.stats.habits import utc_now
 from thea_contracts import VoiceUtterance
 from thea_db.db import transaction
@@ -42,8 +42,6 @@ logger = logging.getLogger(__name__)
 
 # How sure the voice service must be that words without her name were for her (docs/ambient-and-home.md).
 ANSWER_FROM = 0.85
-NOT_KNOWN = "I don't know your voice, so I'll sit this one out."
-NOT_KNOWN_AGAIN_S = 60  # said once; a television may keep talking
 NEEDS_APPROVAL = "I need your okay for that. It's on your phone. "
 
 
@@ -54,12 +52,6 @@ async def _with_approvals_said(events: AsyncIterator[StreamEvent]) -> AsyncItera
             yield StreamDelta(text=NEEDS_APPROVAL)
 
 
-def _asleep(services: AppServices) -> bool:
-    with transaction(services.session_factory) as session:
-        config = config_repo.get_config(session)
-        return config is not None and config.mode == mode_repo.ASLEEP
-
-
 async def answer(
     services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None], *, since: datetime, unsure: bool
 ) -> None:
@@ -68,7 +60,7 @@ async def answer(
         if await services.control.stopped_since(since):  # "stop" also covers what was still waiting
             return
         if (
-            await asyncio.to_thread(_asleep, services)
+            await asyncio.to_thread(_mode, services) == mode_repo.ASLEEP
             and wanted(heard.transcript, mode_repo.ASLEEP) != mode_repo.ACTIVE
         ):
             return
@@ -99,30 +91,65 @@ async def answer(
                 logger.warning("couldn't answer out loud: %s", event.detail)
 
 
-async def turn_away(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None]) -> None:
-    if await asyncio.to_thread(_asleep, services):
-        return
-    if not await services.redis.set("voice:turned_away", "1", ex=NOT_KNOWN_AGAIN_S, nx=True):
-        return
-    voice = await asyncio.to_thread(voice_id)
-    if voice is None:
-        return
+def _mode(services: AppServices) -> str:
+    with transaction(services.session_factory) as session:
+        config = config_repo.get_config(session)
+        return config.mode if config else mode_repo.ACTIVE
+
+
+def _wake(services: AppServices) -> bool:
+    with transaction(services.session_factory) as session:
+        return mode_repo.switch(session, mode_repo.ACTIVE, at=utc_now(), by=ChannelKind.VOICE.value)
+
+
+async def answer_guest(
+    services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None], *, since: datetime
+) -> None:
+    """Someone who isn't surely Zach. This never touches the turn runner, where his tools and his life are."""
+    room, unclear = heard.room or "room", heard.speaker == "unclear"
+
+    async def deltas(words: AsyncIterator[str]) -> AsyncIterator[StreamEvent]:
+        async for text in words:
+            yield StreamDelta(text=text)
+
+    async def awake_again() -> AsyncIterator[str]:
+        yield REPLIES[mode_repo.ACTIVE]
+
     async with services.room_turn:
-        try:
-            async for _ in RoomVoice(services.voice, heard.room or "room", uuid.uuid4().hex).synthesize(
-                NOT_KNOWN, voice, None
-            ):
-                pass
-        except VoiceUnavailable as err:
-            logger.warning("couldn't say no out loud: %s", err)
+        if await services.control.stopped_since(since):
+            return
+        mode = await asyncio.to_thread(_mode, services)
+        if mode == mode_repo.ASLEEP and unclear and wanted(heard.transcript) == mode_repo.ACTIVE:
+            # Two words say too little to know a voice by, and being awake gives nothing away.
+            if await asyncio.to_thread(_wake, services):
+                await services.runner.switched(mode_repo.ACTIVE, ChannelKind.VOICE.value)
+            words = awake_again()
+        elif mode in (mode_repo.ASLEEP, mode_repo.OFF):
+            return
+        else:
+            words = services.guests.reply(heard.transcript[:MAX_MESSAGE_CHARS], room, unclear=unclear)
+        speaker = RoomVoice(services.voice, room, uuid.uuid4().hex)
+        # Not shown in the app: it isn't part of his conversation, and guests aren't written down.
+        async for event in speak_along(deltas(words), speaker, await asyncio.to_thread(voice_id)):
+            if isinstance(event, StreamSpeechFailed) and not speaker.interrupted:
+                logger.warning("couldn't answer a guest out loud: %s", event.detail)
+
+
+def _start_guest(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None]) -> None:
+    before = services.answering_guest
+    if heard.continues and before is not None and not before.task.done():
+        before.task.cancel()
+        heard = heard.model_copy(update={"transcript": f"{before.maybe}\n\n{heard.transcript}"})
+    task = _in_background(services, answer_guest(services, heard, voice_id, since=utc_now()))
+    services.answering_guest = Answering(task, maybe=heard.transcript)
 
 
 def start(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None]) -> None:
     """Answers in the background: the voice service only needs to know the words arrived."""
     if heard.addressed < ANSWER_FROM or not heard.transcript.strip():
         return
-    if heard.speaker == "other":
-        _in_background(services, turn_away(services, heard, voice_id))
+    if heard.speaker in ("other", "unclear"):
+        _start_guest(services, heard, voice_id)
         return
     since = utc_now()
     before = services.answering

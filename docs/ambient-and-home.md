@@ -27,7 +27,8 @@ A cascade, cheapest signals first. Each stage can decide, defer or discard.
 
 1. **Is it speech, and is it Zach?** VAD, then speaker ID against the
    voice he taught her ([ADR 0019](decisions/0019-knowing-his-voice.md), built). Other
-   voices are *guests*: she doesn't act on them. Going private by herself isn't built.
+   voices are *guests*: she talks with them but does nothing for them and says nothing of his
+   ([ADR 0021](decisions/0021-talking-with-others.md)). Going private by herself isn't built.
 2. **Is there a wake word?** If yes → explicit.
 3. **Zach's own voice, awake.** When speaker ID is sure it's him, no wake word is
    needed (built). The model can still decide it wasn't for her (`PASS`), and then nothing is kept.

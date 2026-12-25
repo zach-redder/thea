@@ -9,7 +9,8 @@ One of Zach's phrases needs no name either, but only on its own after a quiet mo
 everything said is passed on as text, because Zach asked for that.
 What starts while she's talking may be her own voice in the speakers, or muttering: it stops her only when it
 isn't her words and clearly speaks to her (input/relevance_filter.py).
-Once Zach's voice is learned, someone else has to say her name, except to make her stop (input/voiceprint.py).
+Once Zach's voice is learned, someone else has to say her name, except to make her stop or while she's talking
+with them. Whose voice it was goes along, and the agent answers anyone but Zach without anything of his (ADR 0021).
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ QUIET_S = 4.0  # a phrase without her name counts only after this much silence
 FOLLOW_UP_SURE = 0.9  # no name was said, but it's an answer to something she said
 UNCALLED_SURE = 0.87  # it's Zach, it sounds meant for her, but nobody said so
 WARM_S = 60.0  # this long after talking with her, what he says is probably still for her
+HIS_S = 60.0  # this long after his voice was recognized, a few words too short to tell are his too
 COMPANY_S = 30.0  # someone else spoke this recently: he's probably talking with them
 CONTINUE_S = 6.0  # how long after a request more of it may follow, if she hasn't begun to answer
 PEEK_S = 0.5  # how often to look at what's being said over her
@@ -58,6 +60,7 @@ _HALT = re.compile(
 _MUTE = re.compile(r"^(?:please\W+)?(?:stop listening|mute(?: yourself)?)\W*$", re.IGNORECASE)
 
 Command = Literal["stop", "mute"]
+Speaking = Literal["owner", "other", "unclear"]
 Doing = Literal["idle", "listening", "hearing", "speaking"]
 
 
@@ -113,8 +116,11 @@ class Listener:
         activity: Callable[[Doing], None] = lambda doing: None,
         identify: Callable[[Audio], Future[Who | None]] | None = None,
         learn: Callable[[Audio], bool] = lambda audio: False,
+        knows: Callable[[], bool] = lambda: False,
     ) -> None:
-        """`learn` takes what's read out while she learns a voice, and then it's for nothing else."""
+        """`learn` takes what's read out while she learns a voice, and then it's for nothing else.
+        `knows`: whether there's a voice to compare with."""
+        self._knows = knows
         self.wake = wake
         self.asleep = False
         self.phrases: frozenset[str] = frozenset()  # as phrase_key() writes them
@@ -143,7 +149,8 @@ class Listener:
         self._peek: Future[str] | None = None
         self._peek_voice: Future[Who | None] | None = None
         self._next_peek = 0.0
-        self._warm_until = self._company_until = 0.0
+        self._warm_until = self._company_until = self._his_until = 0.0
+        self._guest = False  # she's talking with someone who isn't surely Zach
         self._activity = activity
         self._doing: Doing = "idle"
         self._floor_wanted = False
@@ -161,7 +168,8 @@ class Listener:
         self._last_talk = self._now
         self._her_last = self._now - ECHO_S
         self._she_spoke = self._expected = self._over_her = self._broke_in = self._continues = False
-        self._continue_until = self._warm_until = self._company_until = 0.0
+        self._continue_until = self._warm_until = self._company_until = self._his_until = 0.0
+        self._guest = False
         self._peek = None
         self._tell()
 
@@ -175,11 +183,15 @@ class Listener:
             self._floor_wanted = False
             self._speaker.interrupt()
             self._she_spoke = False
+            self._guest = False
+            self._his_until = self._now + HIS_S  # the app is his
             self._open("wake")
         if self._speaker.speaking:
             self._she_spoke, self._her_last = True, self._now
             self._continue_until = 0.0
             self._warm_until = self._now + WARM_S
+            if self._now < self._his_until:  # her answer to him doesn't count against it
+                self._his_until = self._now + HIS_S
         elif self._she_spoke:
             self._she_spoke = False
             self._open_until = self._now + FOLLOW_UP_S
@@ -291,20 +303,24 @@ class Listener:
         if self.asleep and not request:
             return
         who = self._whose(heard)
-        if who == "other" and not called:
-            self._company_until = self._now + COMPANY_S
-            if not _STOP.match(words):
-                return
+        guest = who in ("other", "unclear")
+        continues = heard.continues and guest == self._guest  # nobody adds to what another voice asked
+        theirs = heard.broke_in or continues or (heard.expected and not heard.over_her)
+        if who == "other" and not called and not (self._guest and theirs) and not _STOP.match(words):
+            return
         uncalled = False
         if not called and not phrase and not (_HALT.match(words) and who != "other"):
-            theirs = heard.broke_in or heard.continues or (heard.expected and not heard.over_her)
             uncalled = not theirs and not heard.over_her
             sure = self._sure(words, over_her=heard.over_her)
             if uncalled:
                 if not self._his_to_her(who, sure):
                     return
+            elif guest and not self._speaker.asked_back:  # guests also talk with each other
+                if sure < CLEARLY_FOR_HER:
+                    return
             elif sure < (FOR_HER if theirs or who == "owner" else CLEARLY_FOR_HER):
                 return
+        self._guest = guest
         said = request if request is not None else words
         self._speaker.interrupt()  # talking over her means she stops
         self._she_spoke = False
@@ -333,14 +349,14 @@ class Listener:
                     room=self._room,
                     speaker=who,
                     confidence=1.0,
-                    continues=heard.continues,
+                    continues=continues,
                     over_her=heard.over_her and not called,
                     addressed=UNCALLED_SURE if uncalled else FOLLOW_UP_SURE if source == TriggerSource.AMBIENT else 1.0,
                     uncalled=uncalled,
                 )
             )
 
-    def _his_to_her(self, who: Who | None, sure: float) -> bool:
+    def _his_to_her(self, who: Speaking | None, sure: float) -> bool:
         """Said out of the blue, without her name. While she's awake, his voice is enough if it sounds like it's
         for her, unless he's in company. Too short to know the voice: only while they were just talking."""
         if self._now < self._company_until:
@@ -350,13 +366,20 @@ class Listener:
             return sure >= (FOR_HER if warm else CLEARLY_FOR_HER)
         return who is None and warm and sure >= CLEARLY_FOR_HER
 
-    @staticmethod
-    def _whose(heard: _Heard) -> Who | None:
+    def _whose(self, heard: _Heard) -> Speaking | None:
+        who: Who | None = None
         try:
-            return heard.voice.result()
-        except Exception as err:  # then it's as if no voice was learned
+            who = heard.voice.result()
+        except Exception as err:
             logger.warning("couldn't tell whose voice it was (%s)", type(err).__name__)
-            return None
+        if who == "owner":
+            self._his_until = self._now + HIS_S
+        elif who == "other":
+            self._his_until = 0.0
+            self._company_until = self._now + COMPANY_S
+        elif self._knows() and self._now >= self._his_until:
+            return "unclear"
+        return who
 
     def _close(self, command: Command) -> None:
         self._open_until = self._continue_until = 0.0

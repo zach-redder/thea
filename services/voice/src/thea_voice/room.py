@@ -78,6 +78,7 @@ class Room:
             activity=self._doing,
             identify=self._identify,
             learn=self._learn,
+            knows=lambda: self._voices.known,
         )
         self._frames: queue.Queue[bytes | None] = queue.Queue(MAX_WAITING)
         self._stream: Any = None

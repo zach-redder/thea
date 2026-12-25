@@ -46,6 +46,7 @@ from thea_agent.memory.transcripts import Transcripts, transcript_tools
 from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
 from thea_agent.runtime.companion import Companion, quiet_hours
 from thea_agent.runtime.context_builder import ClaudeRequest
+from thea_agent.runtime.guests import Guests
 from thea_agent.runtime.helpers import Helpers, Report, helper_tools
 from thea_agent.runtime.loop import LLM, TurnEvent, TurnRunner
 from thea_agent.runtime.modes import mode_tool
@@ -120,7 +121,9 @@ class AppServices:
     room_turn: asyncio.Lock  # held while someone in a room is being answered
     companion: Companion
     helpers: Helpers
+    guests: Guests
     answering: Answering | None = None  # the newest spoken turn
+    answering_guest: Answering | None = None  # and the newest answer to someone who isn't surely Zach
     background: set[asyncio.Task[None]] = field(default_factory=set)  # answers being given in a room
 
 
@@ -378,6 +381,7 @@ def assemble_services(
         room_turn=room_turn,
         companion=companion,
         helpers=helpers,
+        guests=Guests(session_factory, llm, clock),
         presence=presence,
         desktop=desktop,
         home=home,

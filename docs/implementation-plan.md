@@ -514,7 +514,7 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
 [ambient-and-home.md](ambient-and-home.md), [agent-runtime.md](agent-runtime.md#proactivity).
 
 ### Tasks
-- [x] Speaker enrollment (`input/voiceprint.py`, a card in Settings) and a polite no for guests
+- [x] Speaker enrollment (`input/voiceprint.py`, a card in Settings) and talking with guests without anything of Zach's (ADR 0021)
   ([ADR 0019](decisions/0019-knowing-his-voice.md)). Waits on Zach reading the text once.
 - [ ] Go private by herself when guests are around (`privacy_mode`).
 - [x] Modes, phrases, transcripts, memory and records by voice, a status light and

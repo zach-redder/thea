@@ -43,6 +43,7 @@ class Room:
         self.words = ""
         self.transcribed: list[int] = []
         self.voice: Who | None = None
+        self.knows = False  # whether it has learned his voice
         self.learning = False
         self.learned = 0
 
@@ -70,6 +71,7 @@ class Room:
             activity=self.states.append,
             identify=lambda audio: submit(lambda: self.voice),
             learn=self.learn,
+            knows=lambda: self.knows,
         )
 
     def learn(self, audio: np.ndarray) -> bool:
@@ -445,6 +447,71 @@ def test_anyone_may_tell_her_to_stop(room: Room) -> None:
     room.voice = "other"
     room.say("Stop.")
     assert room.commands == ["stop"]
+
+
+def answers(room: Room, seconds: float = 2) -> None:
+    room.speaker.speaking = True
+    room.quiet(seconds)
+    room.speaker.speaking = False
+    room.quiet(1)
+
+
+def heard(room: Room) -> list[tuple[str, str | None]]:
+    return [(s.transcript, s.speaker) for s in room.sent]
+
+
+def test_someone_else_can_keep_talking_with_her_once_she_answers_them(room: Room) -> None:
+    room.voice = "other"
+    room.say("Hey Thea, why is the sky blue?")
+    answers(room)
+    room.say("And what about at sunset?")
+    assert heard(room)[1:] == [("And what about at sunset?", "other")]
+    answers(room)
+    room.say("I went to the store yesterday.")  # guests talking with each other
+    assert len(room.sent) == 2
+
+
+def test_someone_else_can_say_her_name_first_and_then_ask(room: Room) -> None:
+    room.voice = "other"
+    room.say("Hey Thea.")
+    room.say("What is the tallest mountain?")
+    assert heard(room) == [("What is the tallest mountain?", "other")]
+
+
+def test_words_too_short_to_tell_are_not_taken_for_his(room: Room) -> None:
+    room.knows = True
+    room.say("Hey Thea, open Spotify.")
+    assert heard(room) == [("open Spotify.", "unclear")]
+
+
+def test_short_words_just_after_his_are_his(room: Room) -> None:
+    room.knows, room.voice = True, "owner"
+    room.say("Hey Thea, what's on today?")
+    answers(room, 90)  # however long she takes to answer
+    room.voice = None
+    room.say("What about tomorrow?")
+    assert [s.speaker for s in room.sent] == ["owner", None]
+
+
+def test_after_someone_else_short_words_are_theirs(room: Room) -> None:
+    room.knows, room.voice = True, "owner"
+    room.say("Hey Thea, what's on today?")
+    answers(room)
+    room.voice = "other"
+    room.say("Hey Thea, how old is the moon?")
+    answers(room)
+    room.voice = None
+    room.say("What about tomorrow?")
+    assert [s.speaker for s in room.sent] == ["owner", "other", "unclear"]
+
+
+def test_nobody_adds_to_what_another_voice_asked(room: Room) -> None:
+    room.knows, room.voice = True, "other"
+    room.say("Hey Thea, how old is the moon?")
+    room.voice = "owner"
+    room.say("Hey Thea, play some jazz.")
+    room.say("And turn it up.")
+    assert [(s.speaker, s.continues) for s in room.sent] == [("other", False), ("owner", False), ("owner", True)]
 
 
 def test_talking_over_her_gets_nobody_past_her(room: Room) -> None:

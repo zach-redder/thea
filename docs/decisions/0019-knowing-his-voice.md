@@ -1,6 +1,7 @@
 # 0019: She knows Zach's voice from numbers kept on the PC
 
-**Status:** accepted (2026-12-25). Replaces pyannote in [0005](0005-voice-stack.md).
+**Status:** accepted (2026-12-25). Replaces pyannote in [0005](0005-voice-stack.md). What others get, and what
+"can't tell" means, changed in [0021](0021-talking-with-others.md).
 
 ## Context
 

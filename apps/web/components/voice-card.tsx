@@ -27,8 +27,8 @@ function hint({ available, known, learning, problem }: VoicePrint): string {
   if (!available) return 'This needs a computer that’s set up as a room.'
   if (learning) return 'Read this out loud near the room microphone, the way you normally talk.'
   return known
-    ? 'She can tell you from other people. They only get a polite no.'
-    : 'She answers anyone who says her name. Teach her your voice and she answers only you.'
+    ? 'She can tell you from other people. She’ll chat with them, but only you can have her do things or hear anything about you.'
+    : 'She answers anyone who says her name. Teach her your voice, and only you can have her do things or hear anything about you.'
 }
 
 /** Teaches her Zach's voice through the room microphone, or makes her forget it. */

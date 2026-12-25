@@ -47,9 +47,10 @@ works: [ADR 0019](decisions/0019-knowing-his-voice.md).
 
 | She hears | What happens |
 |---|---|
-| Zach, or can't tell | As before. Under 1.2 s of sound and noise are "can't tell" |
-| Someone else, with her name | "I don't know your voice, so I'll sit this one out.", at most once a minute. No turn, no tools, nothing kept |
-| Someone else, without her name | Nothing, even right after she spoke. Only "stop" still stops her |
+| Zach | Everything |
+| Can't tell (under 1.2 s of sound, noise) | Zach, if Zach's voice was recognized in the last minute and nobody else spoke since. Otherwise like someone else, and she says she didn't catch who it was |
+| Someone else, with her name | She talks with them, without tools or anything of Zach's, and nothing is kept ([ADR 0021](decisions/0021-talking-with-others.md)) |
+| Someone else, without her name | An answer only while she's talking with them. "Stop" always stops her |
 | Anyone, during a transcript | Written down |
 
 While she learns, what's read out goes nowhere else. Two voices in one reading are noticed and refused, and the
