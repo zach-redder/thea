@@ -5,14 +5,15 @@ acts. She lives on a home server and reaches you through room speakers, a web
 dashboard, an app on your phone, and your desktop. Closer to JARVIS than to a
 chatbot.
 
-**Status:** foundation. The schema, service skeletons, auth, CI and the web
-shell are real. The agent loop, voice, home control and desktop bridge are
-designed but not built. See [docs/roadmap.md](docs/roadmap.md).
+**Status:** Phases 0 to 7 are built: she talks, remembers, uses tools and
+accounts, speaks and listens, and works on the phone and the PC. Home control waits
+for a hub, more rooms for microphones: see [docs/hardware.md](docs/hardware.md).
+Next is Phase 8 in [docs/roadmap.md](docs/roadmap.md).
 
 ## Quickstart
 
 ```bash
-cp .env.example .env     # set THEA_API_TOKEN (and ANTHROPIC_API_KEY when Phase 1 lands)
+cp .env.example .env     # set THEA_API_TOKEN and ANTHROPIC_API_KEY
 just setup               # uv sync + pnpm install
 just db                  # Postgres (pgvector) + Redis + migrations, in Docker
 just agent               # API   -> http://localhost:8000/docs
@@ -28,7 +29,7 @@ Full guide: [docs/development.md](docs/development.md).
 ```
 apps/
   web/              Next.js PWA: talk screen, memory, logs, health (also the phone app)
-  desktop/          Tauri 2 desktop app + desktop bridge (scaffold)
+  desktop/          Tauri 2 desktop app + desktop bridge
 services/
   agent/            the brain: agent loop, Claude, tools, memory, scheduler, and the API every client uses
   voice/            wake word, speech-to-text, speaker ID, text-to-speech, multi-room output

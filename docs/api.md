@@ -77,6 +77,15 @@ See [security.md](security.md).
 For example, phone replies are shorter. `voice` is for messages that were
 spoken: replies are one or two sentences, written for the ear.
 
+### The desktop app
+
+`WebSocket /api/v1/desktop`: `{"type":"auth","token"}` → `{"type":"ready"}`, then
+messages from `thea_contracts.desktop`. The app sends `desktop_hello` (what it can
+do; send it again to change that) and gets `{"type":"attached"}`. The agent sends
+`desktop_request`, `desktop_cancel` and `desktop_note`; the app answers with
+`desktop_result`, and `desktop_report` when a coding session ends. The newest app
+connected is the one that's used.
+
 ### Sessions and memory (dashboard)
 
 | Method | Path | Body / query | Purpose |

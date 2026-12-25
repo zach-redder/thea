@@ -6,8 +6,10 @@ lights and other electronics, and picking up on things "randomly" (she
 notices and connects). The pipeline mechanics are in
 [voice-pipeline.md](voice-pipeline.md); this doc covers the behavior.
 
-> **Status:** designed, not built. Phases 5, 6 and 8 of the
-> [implementation plan](implementation-plan.md).
+> **Status:** "Hey THEA" works in one room, and home control works against a
+> pretend house. Understanding speech meant for her without her name, cameras and
+> noticing are designed, not built (Phase 8). What to do when hardware arrives:
+> [hardware.md](hardware.md).
 
 ## Three ways she gets activated
 
@@ -27,8 +29,8 @@ A cascade, cheapest signals first. Each stage can decide, defer or discard.
    embedding match against his enrolled voice). Other voices default to
    *guest*: don't act on them, enable `privacy_mode`.
 2. **Is there a wake word?** If yes → explicit.
-3. **Conversation window.** If she spoke in the last ~20 s in this room, a
-   follow-up is almost certainly for her. No wake word needed.
+3. **Conversation window.** For 8 s after she speaks in a room, a
+   follow-up needs no wake word. Passing words ("okay", "hello") don't count.
 4. **Acoustic cues.** Short utterance after a pause, directed energy, speaking
    toward a mic. No phone-call cadence. Not overlapping with other voices.
 5. **Contextual cues.** Is he alone? Is he on a call (calendar, mic
@@ -77,8 +79,9 @@ not hard-coded.
 
 - **One far-field USB mic array per room** (ReSpeaker-class; beamforming, echo
   cancellation, an LED ring). Start with one room.
-- **Always-on cheap, expensive on demand:** VAD runs continuously; wake word and
-  relevance only on speech; STT only on a trigger.
+- **Always-on cheap, expensive on demand:** VAD runs continuously; only speech is
+  transcribed, on this machine, and her name is looked for in the words
+  ([ADR 0015](decisions/0015-hey-thea-from-transcripts.md)). The rest is dropped.
 - **No audio storage.** A few seconds in RAM so the words before the wake word
   aren't lost. Nothing is recorded to disk.
 - **Self-trigger suppression:** while THEA is speaking in a room, that room's
@@ -138,8 +141,8 @@ entity ids (`home_assistant/entities.py`). Rooms are `environment.rooms`.
 Natural-language targets ("the lamp by the couch") resolve against these
 tables, so she never needs command syntax.
 
-Scenes and routines ("movie mode", "goodnight", "leaving") are defined as HA
-scenes/scripts and referenced by name from her tools. Adding one in HA makes it
+Scenes ("movie mode", "goodnight", "leaving") are defined in HA and called by
+name. Scripts and automations aren't offered: a name doesn't say what one does. Adding one in HA makes it
 voice-controllable with no code change.
 
 Two integration paths exist, and the plan starts with the simpler one:
@@ -149,6 +152,8 @@ Two integration paths exist, and the plan starts with the simpler one:
    non-HA devices (MQTT, Kasa). Introduced when path 1 isn't enough.
 
 ## Hardware shopping list (starter)
+
+Setup steps for each: [hardware.md](hardware.md).
 
 | Item | Why |
 |---|---|

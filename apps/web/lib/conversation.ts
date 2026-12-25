@@ -258,6 +258,10 @@ class ConversationStore {
 
   // --- voice
 
+  handsFree(): boolean {
+    return this.state.mode === 'free'
+  }
+
   /** Button down. */
   async holdStart(): Promise<void> {
     if (this.state.busy) return this.state.orb === 'speaking' ? this.interrupt() : undefined

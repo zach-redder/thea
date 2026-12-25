@@ -10,7 +10,7 @@
 | [micromamba](https://mamba.readthedocs.io) | Native Postgres 16 + pgvector (no Docker) | `winget install Mamba.Micromamba` |
 | .NET SDK 8+ | Garnet, the native Redis-compatible server | `winget install Microsoft.DotNet.SDK.8` |
 | Docker (optional) | Full stack in containers; the home-server deploy path | `winget install Docker.DockerDesktop` |
-| Rust + Tauri prerequisites | Only for `apps/desktop` | [tauri.app/start/prerequisites](https://tauri.app/start/prerequisites/) |
+| Rust, MSVC build tools with a Windows SDK | Only for `apps/desktop` | [tauri.app/start/prerequisites](https://tauri.app/start/prerequisites/) |
 
 uv downloads Python 3.12 automatically (pinned in `.python-version`), and
 corepack fetches the pnpm version pinned in `package.json`.

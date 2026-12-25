@@ -114,6 +114,6 @@ Decide these when you reach them. Don't guess in code.
    service's design.
 3. **Server hardware.** Beelink SER7 vs. NUC 13 Pro, and whether a GPU is
    worth it for local speech-to-text.
-4. **Wake word.** The phrase ("Hey THEA"?), and whether to train a custom
-   Porcupine keyword.
+4. ~~**Wake word.**~~ Decided: "Hey THEA", without Porcupine
+   ([ADR 0015](decisions/0015-hey-thea-from-transcripts.md)).
 5. **Voice.** Which ElevenLabs voice, and whether to clone one.

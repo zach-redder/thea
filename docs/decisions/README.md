@@ -21,3 +21,4 @@ next number, and never rewrite an accepted ADR; supersede it with a new one.
 | [0013](0013-tool-loop-and-approvals.md) | Tools are code-defined groups; writes wait for a yes in Redis |
 | [0014](0014-voice-in-the-app.md) | Voice in the app rides on plain HTTP and the chat stream |
 | [0015](0015-hey-thea-from-transcripts.md) | "Hey THEA" is found in a local transcript, not by a wake-word engine |
+| [0016](0016-desktop-bridge-inside-the-app.md) | The desktop bridge lives inside the app, not in an MCP sidecar |

@@ -1,0 +1,402 @@
+//! Doing what was agreed to. Every function here is called after a yes, never before.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use base64::prelude::{Engine, BASE64_STANDARD};
+use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::process::{Child, Command};
+
+use crate::policy::Step;
+
+pub const COMMAND_TIME: Duration = Duration::from_secs(60);
+pub const CODE_TIME: Duration = Duration::from_secs(60 * 60);
+const MAX_OUTPUT: usize = 8000;
+const LONGEST_EDGE: u32 = 1280;
+const JPEG_QUALITY: u8 = 80;
+const BETWEEN_STEPS: Duration = Duration::from_millis(120);
+const NO_WINDOW: u32 = 0x0800_0000;
+
+/// How the last screenshot maps onto the real screen: her clicks are in its pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct View {
+    left: i32,
+    top: i32,
+    width: u32,
+    height: u32,
+    scale: f64,
+}
+
+static VIEW: Mutex<Option<View>> = Mutex::new(None);
+
+impl View {
+    fn place(&self, x: i32, y: i32) -> Result<(i32, i32), String> {
+        if x < 0 || y < 0 || x as u32 >= self.width || y as u32 >= self.height {
+            return Err("That's outside the screenshot.".into());
+        }
+        let real = |v: i32| (f64::from(v) * self.scale).round() as i32;
+        Ok((self.left + real(x), self.top + real(y)))
+    }
+}
+
+fn said<E: std::fmt::Display>(what: &'static str) -> impl Fn(E) -> String {
+    move |err| format!("{what} ({err}).")
+}
+
+pub fn clipboard() -> Result<String, String> {
+    match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+        Ok(text) => Ok(shorten(&text)),
+        Err(arboard::Error::ContentNotAvailable) => Ok("There's no text on the clipboard.".into()),
+        Err(err) => Err(said("Couldn't read the clipboard")(err)),
+    }
+}
+
+#[cfg(windows)]
+pub fn active_window() -> Result<String, String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW};
+    let mut title = [0u16; 512];
+    // SAFETY: the buffer outlives the call and its real length is passed; a null window returns 0.
+    let length = unsafe { GetWindowTextW(GetForegroundWindow(), title.as_mut_ptr(), title.len() as i32) };
+    let title = String::from_utf16_lossy(&title[..length.max(0) as usize]);
+    Ok(if title.is_empty() { "No window is in front.".into() } else { title })
+}
+
+#[cfg(not(windows))]
+pub fn active_window() -> Result<String, String> {
+    Err("That only works on Windows.".into())
+}
+
+/// The main screen as (description, base64 JPEG), small enough for the model to read cheaply.
+pub fn screenshot() -> Result<(String, String), String> {
+    let failed = "Couldn't take a screenshot";
+    let monitors = xcap::Monitor::all().map_err(said(failed))?;
+    let main = monitors
+        .iter()
+        .find(|m| m.is_primary().unwrap_or(false))
+        .or(monitors.first())
+        .ok_or("There's no screen to look at.")?;
+    let shot = main.capture_image().map_err(said(failed))?;
+    let (full_width, full_height) = shot.dimensions();
+    let scale = (f64::from(full_width.max(full_height)) / f64::from(LONGEST_EDGE)).max(1.0);
+    let small = |v: u32| ((f64::from(v) / scale).round() as u32).max(1);
+    let (width, height) = (small(full_width), small(full_height));
+    let picture = image::imageops::resize(&shot, width, height, image::imageops::FilterType::Triangle);
+    let mut jpeg = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY);
+    image::DynamicImage::ImageRgba8(picture).to_rgb8().write_with_encoder(encoder).map_err(said(failed))?;
+    let (left, top) = (main.x().unwrap_or(0), main.y().unwrap_or(0));
+    *VIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some(View { left, top, width, height, scale });
+    Ok((format!("The main screen, {width} by {height}."), BASE64_STANDARD.encode(jpeg)))
+}
+
+/// Keys held together, like ctrl+shift+t.
+pub fn chord(keys: &str) -> Result<Vec<Key>, String> {
+    let key = |name: &str| -> Option<Key> {
+        Some(match name {
+            "ctrl" => Key::Control,
+            "alt" => Key::Alt,
+            "shift" => Key::Shift,
+            "win" => Key::Meta,
+            "enter" => Key::Return,
+            "tab" => Key::Tab,
+            "esc" | "escape" => Key::Escape,
+            "space" => Key::Space,
+            "backspace" => Key::Backspace,
+            "delete" => Key::Delete,
+            "home" => Key::Home,
+            "end" => Key::End,
+            "pageup" => Key::PageUp,
+            "pagedown" => Key::PageDown,
+            "up" => Key::UpArrow,
+            "down" => Key::DownArrow,
+            "left" => Key::LeftArrow,
+            "right" => Key::RightArrow,
+            "f5" => Key::F5,
+            "f11" => Key::F11,
+            one => {
+                let mut letters = one.chars();
+                match (letters.next(), letters.next()) {
+                    (Some(c), None) if c.is_ascii_alphanumeric() || ",./-=".contains(c) => Key::Unicode(c),
+                    _ => return None,
+                }
+            }
+        })
+    };
+    let found: Option<Vec<Key>> = keys.to_lowercase().split('+').map(|k| key(k.trim())).collect();
+    match found {
+        Some(found) if !found.is_empty() && found.len() <= 4 => Ok(found),
+        _ => Err(format!("\"{keys}\" isn't a key I know.")),
+    }
+}
+
+pub fn input(steps: &[Step]) -> Result<(), String> {
+    let view = VIEW.lock().unwrap_or_else(|e| e.into_inner()).ok_or("Take a screenshot first.")?;
+    // Every place is checked before anything moves: half a list of steps is worse than none.
+    for step in steps {
+        if let Step::Click { x, y } | Step::DoubleClick { x, y } | Step::RightClick { x, y } | Step::Move { x, y } =
+            step
+        {
+            view.place(*x, *y)?;
+        }
+    }
+    let failed = "The mouse or keyboard didn't respond";
+    let mut hands = Enigo::new(&Settings::default()).map_err(said(failed))?;
+    for step in steps {
+        perform(&mut hands, step, view).map_err(|err| format!("{failed} ({err})."))?;
+        std::thread::sleep(BETWEEN_STEPS);
+    }
+    Ok(())
+}
+
+fn perform(hands: &mut Enigo, step: &Step, view: View) -> Result<(), String> {
+    let text = |err: enigo::InputError| err.to_string();
+    let go = |hands: &mut Enigo, x: i32, y: i32| {
+        let (x, y) = view.place(x, y)?;
+        hands.move_mouse(x, y, Coordinate::Abs).map_err(text)
+    };
+    match step {
+        Step::Move { x, y } => go(hands, *x, *y),
+        Step::Click { x, y } => {
+            go(hands, *x, *y)?;
+            hands.button(Button::Left, Direction::Click).map_err(text)
+        }
+        Step::DoubleClick { x, y } => {
+            go(hands, *x, *y)?;
+            hands.button(Button::Left, Direction::Click).map_err(text)?;
+            hands.button(Button::Left, Direction::Click).map_err(text)
+        }
+        Step::RightClick { x, y } => {
+            go(hands, *x, *y)?;
+            hands.button(Button::Right, Direction::Click).map_err(text)
+        }
+        Step::Scroll { x, y, amount } => {
+            if let (Some(x), Some(y)) = (x, y) {
+                go(hands, *x, *y)?;
+            }
+            hands.scroll(*amount, Axis::Vertical).map_err(text)
+        }
+        Step::Type { text: words } => hands.text(words).map_err(text),
+        Step::Press { keys } => {
+            let keys = chord(keys)?;
+            let (last, held) = keys.split_last().ok_or("no key")?;
+            let mut result = Ok(());
+            for key in held {
+                result = result.and(hands.key(*key, Direction::Press));
+            }
+            result = result.and(hands.key(*last, Direction::Click));
+            for key in held.iter().rev() {
+                // Always let go, even after a failure: a stuck Ctrl is worse than a missed shortcut.
+                let _ = hands.key(*key, Direction::Release);
+            }
+            result.map_err(text)
+        }
+    }
+}
+
+/// Ends a process and everything it started when dropped: on a stop, a time limit, or the app closing.
+struct Tree(Option<u32>);
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            let mut kill = std::process::Command::new("taskkill");
+            kill.args(["/T", "/F", "/PID", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null());
+            #[cfg(windows)]
+            std::os::windows::process::CommandExt::creation_flags(&mut kill, NO_WINDOW);
+            let _ = kill.status();
+        }
+    }
+}
+
+fn quiet(program: &str) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    command.creation_flags(NO_WINDOW);
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    command
+}
+
+fn powershell(script: &str) -> Command {
+    // Encoded so quotes survive the trip; UTF-8 so names and accents do.
+    let full =
+        format!("$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8;\n{script}");
+    let bytes: Vec<u8> = full.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let mut command = quiet("powershell.exe");
+    command.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand"]);
+    command.arg(BASE64_STANDARD.encode(bytes));
+    command
+}
+
+async fn finish(mut child: Child, limit: Duration) -> Result<(bool, String, String), String> {
+    let mut tree = Tree(child.id());
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (mut stdout, mut stderr) = (child.stdout.take().ok_or("no output")?, child.stderr.take().ok_or("no output")?);
+    let all = async {
+        let _ = tokio::join!(stdout.read_to_end(&mut out), stderr.read_to_end(&mut err));
+        child.wait().await
+    };
+    let status = tokio::time::timeout(limit, all).await.map_err(|_| "It took too long, so it was stopped.")?;
+    let status = status.map_err(said("It didn't run"))?;
+    tree.0 = None;
+    Ok((status.success(), String::from_utf8_lossy(&out).into_owned(), String::from_utf8_lossy(&err).into_owned()))
+}
+
+pub async fn command(script: &str, folder: Option<&Path>) -> Result<String, String> {
+    let mut command = powershell(script);
+    if let Some(folder) = folder {
+        command.current_dir(folder);
+    }
+    let child = command.spawn().map_err(said("Couldn't start PowerShell"))?;
+    let (ok, out, err) = finish(child, COMMAND_TIME).await?;
+    let both = [out.trim(), err.trim()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
+    let both = if both.is_empty() { "No output.".to_string() } else { shorten(&both) };
+    Ok(if ok { both } else { format!("It ended with an error.\n{both}") })
+}
+
+/// The Start menu entry for a name, as (name, id). An exact name wins; otherwise it has to be the only match.
+pub async fn find_app(name: &str) -> Result<(String, String), String> {
+    let list = "Get-StartApps | ForEach-Object { \"$($_.Name)`t$($_.AppID)\" }";
+    let child = powershell(list).spawn().map_err(said("Couldn't read the Start menu"))?;
+    let (_, out, _) = finish(child, Duration::from_secs(15)).await?;
+    pick_app(name, &out)
+}
+
+fn pick_app(name: &str, list: &str) -> Result<(String, String), String> {
+    let wanted = name.to_lowercase();
+    let apps: Vec<(&str, &str)> = list.lines().filter_map(|l| l.trim_end().split_once('\t')).collect();
+    let owned = |(n, id): &(&str, &str)| (n.to_string(), id.to_string());
+    if let Some(app) = apps.iter().find(|(n, _)| n.to_lowercase() == wanted) {
+        return Ok(owned(app));
+    }
+    let near: Vec<_> = apps
+        .iter()
+        .filter(|(n, _)| n.to_lowercase().contains(&wanted) && !n.to_lowercase().contains("uninstall"))
+        .collect();
+    match near.as_slice() {
+        [] => Err(format!("There's no app called {name} in the Start menu.")),
+        [one] => Ok(owned(one)),
+        many => {
+            let names: Vec<&str> = many.iter().take(5).map(|(n, _)| *n).collect();
+            Err(format!("Which one: {}?", names.join(", ")))
+        }
+    }
+}
+
+pub fn open_app(id: &str) -> Result<(), String> {
+    std::process::Command::new("explorer.exe")
+        .arg(format!("shell:AppsFolder\\{id}"))
+        .spawn()
+        .map(|_| ())
+        .map_err(said("Couldn't open it"))
+}
+
+/// A Claude Code session. It may edit files in the folder; anything else it would ask for is refused.
+pub fn start_code(folder: &Path, task: &str) -> Result<Coding, String> {
+    let mut command = quiet("cmd.exe");
+    // The task goes in through stdin, so nothing in it can be read as part of a command line.
+    command.args(["/D", "/C", "claude", "-p", "--output-format", "json", "--permission-mode", "acceptEdits"]);
+    command.current_dir(folder).stdin(Stdio::piped()).env_remove("CLAUDECODE").env_remove("CLAUDE_CODE_ENTRYPOINT");
+    let child = command.spawn().map_err(said("Couldn't start Claude Code"))?;
+    Ok(Coding { child, task: task.to_string(), _folder: folder.to_path_buf() })
+}
+
+pub struct Coding {
+    child: Child,
+    task: String,
+    _folder: PathBuf,
+}
+
+impl Coding {
+    /// Waits for it to end: (went well, what it reported).
+    pub async fn report(mut self) -> (bool, String) {
+        if let Some(mut stdin) = self.child.stdin.take() {
+            let _ = stdin.write_all(self.task.as_bytes()).await;
+        }
+        match finish(self.child, CODE_TIME).await {
+            Ok((ok, out, err)) => read_report(ok, &out, &err),
+            Err(problem) => (false, problem),
+        }
+    }
+}
+
+fn read_report(ok: bool, out: &str, err: &str) -> (bool, String) {
+    let parsed: Option<serde_json::Value> = serde_json::from_str(out.trim()).ok();
+    match parsed.as_ref().and_then(|v| Some((v, v.get("result")?.as_str()?))) {
+        Some((v, text)) => (ok && v.get("is_error").and_then(|e| e.as_bool()) != Some(true), shorten(text)),
+        None => (false, shorten(if err.trim().is_empty() { "It ended without a report." } else { err.trim() })),
+    }
+}
+
+fn shorten(text: &str) -> String {
+    if text.chars().count() <= MAX_OUTPUT {
+        return text.to_string();
+    }
+    let half = MAX_OUTPUT / 2;
+    let start: String = text.chars().take(half).collect();
+    let end: Vec<char> = text.chars().rev().take(half).collect();
+    format!("{start}\n[...]\n{}", end.into_iter().rev().collect::<String>())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clicks_land_where_the_picture_showed_them() {
+        let view = View { left: 100, top: 0, width: 1280, height: 720, scale: 2.0 };
+        assert_eq!(view.place(10, 20), Ok((120, 40)));
+        assert!(view.place(1280, 0).is_err() && view.place(-1, 0).is_err());
+    }
+
+    #[test]
+    fn keys_are_known_or_refused() {
+        assert_eq!(chord("Ctrl+S").unwrap(), vec![Key::Control, Key::Unicode('s')]);
+        assert!(chord("ctrl+banana").is_err() && chord("").is_err() && chord("a+b+c+d+e").is_err());
+    }
+
+    #[test]
+    fn an_app_is_found_by_name_or_asked_about() {
+        let list = "Spotify\tSpotify.exe\r\nVisual Studio Code\tcode\r\nVisual Studio 2026\tvs\r\nUninstall Zed\tu\r\n";
+        assert_eq!(pick_app("spotify", list).unwrap().1, "Spotify.exe");
+        assert_eq!(pick_app("studio code", list).unwrap().1, "code");
+        assert!(pick_app("visual studio", list).unwrap_err().contains("Which one"));
+        assert!(pick_app("zed", list).is_err());
+    }
+
+    #[test]
+    fn long_output_keeps_both_ends() {
+        let text = format!("start{}end", "x".repeat(20_000));
+        let short = shorten(&text);
+        assert!(short.starts_with("start") && short.ends_with("end") && short.chars().count() < 8100);
+    }
+
+    #[test]
+    fn a_report_is_read_from_claude_codes_json() {
+        assert_eq!(read_report(true, r#"{"result":"Fixed it.","is_error":false}"#, ""), (true, "Fixed it.".into()));
+        assert_eq!(read_report(true, r#"{"result":"No.","is_error":true}"#, ""), (false, "No.".into()));
+        assert_eq!(read_report(false, "", "not logged in"), (false, "not logged in".into()));
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_command_runs_as_written() {
+        let out = command("Write-Output \"it's `\"quoted`\" \u{e9}\"", None).await.unwrap();
+        assert_eq!(out, "it's \"quoted\" \u{e9}");
+        assert!(command("exit 3", None).await.unwrap().contains("ended with an error"));
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn stopping_a_command_ends_what_it_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let mark = dir.path().join("late.txt");
+        let script = format!("cmd /c \"ping -n 4 127.0.0.1 >nul & echo late> {}\"", mark.display());
+        let stopped = tokio::time::timeout(Duration::from_millis(1200), command(&script, None)).await;
+        assert!(stopped.is_err());
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert!(!mark.exists());
+    }
+}

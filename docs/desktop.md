@@ -1,71 +1,87 @@
 # Desktop
 
-"Desktop access" means two separate things, and THEA needs both:
+The desktop app (`apps/desktop`, Tauri 2) does two things:
 
-1. **THEA on your desktop:** a native app with a window, a tray icon and a
-   global push-to-talk shortcut.
-2. **THEA using your desktop:** the agent can open apps and files, read the
-   screen and run commands on your PC, with your permission.
+1. **THEA on your desktop:** her window, a tray icon, native notifications, and
+   push-to-talk from any program with **Ctrl+Alt+Space**.
+2. **THEA using your desktop:** she can ask to open things, look at the screen,
+   run a command, use the mouse and keyboard, or start Claude Code. You approve
+   each request in the app.
 
-Both live in `apps/desktop` (Tauri 2). See [ADR 0006](decisions/0006-tauri-desktop.md).
+Decisions: [ADR 0006](decisions/0006-tauri-desktop.md) and
+[ADR 0016](decisions/0016-desktop-bridge-inside-the-app.md).
 
-> **Status:** scaffold. The Tauri config and Rust entrypoint exist but haven't
-> been built yet (that needs Rust). The bridge is design only.
+## Using it
 
-## 1. The app
+1. Build it with `just desktop-build` and run the installer it names
+   (`apps/desktop/target/release/bundle/nsis/`).
+2. First start asks for her address, her API address (filled in for the usual
+   Tailscale setup) and the `THEA_API_TOKEN` from `.env`.
+3. Closing the window keeps her in the tray. **Quit** in the tray menu ends
+   everything, her access to the PC included. **Let THEA ask to use this PC** in
+   the same menu takes only that access away.
 
-- A small Rust shell around a webview that loads the **same UI as `apps/web`**.
-  There's one frontend for browser, phone and desktop.
-- In development it loads `http://localhost:3000`. Packaged builds point
-  `build.frontendDist` at the THEA server.
-- Planned: a tray icon (status at a glance), a global shortcut (for example
-  `Ctrl+Alt+Space`) for push-to-talk from any app, and native notifications for
-  pending approvals.
+| Shortcut | Does |
+|---|---|
+| Hold Ctrl+Alt+Space | Talk; let go to send |
+| Tap it | Hands-free; tap again to stop |
 
-## 2. The desktop bridge
-
-The agent runs on the home server, but your files and apps are on your PC. The
-bridge closes that gap without exposing your PC to the network:
+## How a request travels
 
 ```mermaid
 sequenceDiagram
+    participant Agent as Agent
+    participant App as Desktop app
     participant You
-    participant App as THEA desktop app
-    participant Bridge as Bridge (sidecar, 127.0.0.1)
-    participant Agent as Agent (home server)
 
-    App->>Agent: WebSocket connect + auth (channel=desktop)
-    App->>Bridge: start sidecar
-    Agent-->>App: tool call: open_file("~/Documents/lease.pdf")
-    App->>You: "THEA wants to open lease.pdf. Allow?"
-    You->>App: Allow
-    App->>Bridge: MCP call open_file
-    Bridge-->>App: result
-    App-->>Agent: tool result
+    App->>Agent: connects out, token first, then what it can do
+    Agent->>App: request: open C:\...\lease.pdf
+    App->>App: checks it (policy.rs)
+    App->>You: "Open this file?" + the real path
+    You->>App: Allow once
+    App->>App: does it
+    App->>Agent: result
 ```
 
-- The bridge is a **local MCP server**. Tauri starts and stops it with the app,
-  and it binds to `127.0.0.1` only.
-- The agent never connects to your PC. Tool calls travel down the desktop
-  app's existing authenticated WebSocket, and the app relays them to the
-  bridge. If the app is closed, THEA simply has no desktop tools; they're only
-  offered to the model while a desktop channel is connected
-  (`thea_agent/tools/desktop/`).
-- **Every bridge action is confirmed** in the app's own window, regardless of
-  `thea.tools.requires_confirm`. Later, "always allow" can be granted per tool
-  and per path.
-- Planned tool set, smallest first:
-  1. open file / app / URL
-  2. read clipboard and active window title
-  3. screenshot
-  4. run a shell command (always confirmed, with the command shown verbatim)
-  5. computer use: mouse and keyboard control via screenshots
+- The PC never accepts a connection. Nothing in the app listens on a port.
+- The tools (`thea_agent/tools/desktop/`) are offered to the model only while the
+  app is connected. The tool list is chosen again when the prompt cache has gone
+  cold (5 minutes of quiet), so opening the app mid-conversation can take that
+  long to count. Closing it counts at once: a request then fails.
+- Switch the whole group off in `thea.tools` (`desktop_control`).
 
-## Safety rules
+| Tool | Notes |
+|---|---|
+| `desktop_open` | A document, a web page, or an app by its Start menu name. Programs and scripts aren't opened as files |
+| `desktop_read` | Clipboard text, or the title of the window in front |
+| `desktop_screenshot` | The main screen, scaled to 1280 px |
+| `desktop_command` | PowerShell, up to 60 s |
+| `desktop_input` | Up to 10 clicks, keys or texts, placed on the last screenshot |
+| `desktop_code` | `claude -p` in a folder. She reports back when it's done; up to an hour |
 
-- Bind to loopback only. Never expose the bridge port.
-- Validate inputs on both sides: in the app (Rust) and in the sidecar.
-- Keep a deny list of paths and commands (credential stores, `rm -rf`-style operations).
-- Log every action to the agent's session log. You can review it in the web app.
-- The sidecar dies with the app. Nothing runs in the background without the
-  window.
+## Safety
+
+- **Asked every time**, whatever `requires_confirm` says. "Always allow" doesn't
+  exist yet.
+- The question shows what will happen, resolved: the real path, the app's real
+  name, the full command. Text with hidden characters or padding is refused.
+- The window doesn't take the keyboard, and Allow works only after a moment, so
+  something you were already typing or clicking can't approve it.
+- Off limits: folders like `.ssh`, `.env` and key files, browser and Windows
+  credential stores, network paths, and commands that delete folders, touch
+  disks, switch off protection or hide what they do. This is a backstop, not a
+  sandbox (ADR 0016).
+- Every request and its answer is in the audit log (`thea.tool_calls`).
+- Approvals are never given by voice.
+
+## Code
+
+| Path | Role |
+|---|---|
+| `apps/desktop/bridge/src/policy.rs` | What may be asked, and what the question says |
+| `apps/desktop/bridge/src/act.rs` | Doing it |
+| `apps/desktop/bridge/src/protocol.rs` | The messages, mirroring `thea_contracts/desktop.py` |
+| `apps/desktop/src-tauri/src/link.rs` | The connection |
+| `apps/desktop/src-tauri/src/ask.rs`, `ui/ask.*` | The question |
+| `apps/desktop/src-tauri/src/windows.rs`, `tray.rs` | Windows, tray, push-to-talk |
+| `services/agent/.../channels/desktop.py` | The agent's end |

@@ -48,8 +48,8 @@ Do this at the start of every session:
 | 3 | She can do things (tools, approvals, calendar, GitHub) | ✅ done |
 | 4 | She's on your phone and you can see your life (dashboard, stats, habits) | ✅ done |
 | 5 | She speaks and hears (ElevenLabs, STT, wake word) | ✅ in the app and one room; more rooms need hardware |
-| 6 | She runs the house | ⬜ |
-| 7 | She's on your desktop | ⬜ |
+| 6 | She runs the house | ✅ software; waits for a hub ([hardware.md](hardware.md)) |
+| 7 | She's on your desktop | ✅ done |
 | 8 | She's aware and proactive (ambient, addressee detection, vision) | ⬜ |
 | 9 | More accounts, production hardening | ⬜ |
 
@@ -452,47 +452,51 @@ then room mics.
 
 **Goal:** Lights and electronics by voice or text. [ambient-and-home.md](ambient-and-home.md).
 
-### Tasks
-- [ ] Stand up Home Assistant (container or hardware); add devices.
-- [ ] Map `environment.rooms`/`devices` ↔ HA entities
-  (`home_assistant/entities.py`).
-- [ ] Start with the **direct path**: HA as an MCP/REST tool from the agent;
-  introduce `services/home` (`dispatch.py`, `client.py`, `POST /api/v1/commands`)
-  where retries or non-HA devices need it.
-- [ ] Natural-language target resolution ("the lamp by the couch") against
-  the tables; ambiguity → one short question.
-- [ ] Tier 0 reflexes for common device commands.
-- [ ] Scenes/routines by name; security devices at autonomy level 3.
-- [ ] Presence: fuse HA occupancy + speaker/room + phone location into
-  Redis `presence`; route `SpeakCommand.rooms` from it.
-- [ ] Web Home page: rooms, devices, scenes, big tap targets.
-- *Accept:* "lights off" < 300 ms (Tier 0); "movie mode" runs a scene; the
-  lock requires approval.
+Built and tested against a pretend house (`just fake-home`). What a real one still
+needs is in [hardware.md](hardware.md#1-smart-home-hub).
 
-**Definition of done:** the "Morning" scene's lights, by voice.
+### Tasks
+- [ ] Stand up Home Assistant (container or hardware); add devices. *(hardware)*
+- [x] Rooms and devices: read from Home Assistant's areas, with names and rooms in
+  `environment.devices`/`rooms` taking precedence (`repositories/home_repo.py`).
+- [x] The **direct path**: the agent calls Home Assistant's REST API
+  (`integrations/home_assistant.py`). `services/home` stays a skeleton until
+  retries or non-HA devices need it.
+- [x] Natural-language targets; ambiguity → one short question.
+- [x] Tier 0 reflexes for common device commands (`runtime/reflexes.py`).
+- [x] Scenes by name; locks, covers and scenes that touch them always ask.
+- [x] Presence: the room last spoken in, else the one with movement, unless the
+  phone says away (`runtime/whereabouts.py`).
+- [ ] Route speech to the room Zach is in. *(needs a second room)*
+- [x] Web Home page: rooms, devices, scenes, big tap targets.
+- *Accept:* "lights off" < 300 ms (Tier 0): 7 to 16 ms in tests, plus the real
+  hub's own time, and only once `home_control` may act without asking; "movie
+  mode" runs a scene; the lock requires approval.
+
+**Definition of done:** the "Morning" scene's lights, by voice. *Waits for the hub.*
 
 ---
 
 ## Phase 7: She's on your desktop
 
 **Goal:** Native app, then the PC bridge. [desktop.md](desktop.md),
-[ADR 0006](decisions/0006-tauri-desktop.md).
+[ADR 0006](decisions/0006-tauri-desktop.md),
+[ADR 0016](decisions/0016-desktop-bridge-inside-the-app.md).
 
 ### Tasks
-- [ ] Install Rust + Tauri prerequisites; generate icons; build and run
+- [x] Install Rust + Tauri prerequisites; generate icons; build and run
   `apps/desktop`.
-- [ ] Tray icon, global push-to-talk shortcut, native notifications.
-- [ ] Add `apps/desktop` to CI (build only on tags or a separate job).
-- [ ] Desktop channel: authenticated WebSocket from the app; the agent offers
+- [x] Tray icon, global push-to-talk shortcut, native notifications.
+- [x] Add `apps/desktop` to CI (its own Windows job, only when it changes).
+- [x] Desktop channel: authenticated WebSocket from the app; the agent offers
   `tools/desktop/*` only while connected.
-- [ ] Bridge sidecar (MCP, `127.0.0.1`): open file/app/URL → clipboard/active
-  window → screenshot → shell command (always confirmed, verbatim) → computer
-  use.
-- [ ] Per-action confirmation UI in the window; deny list; audit log.
-- [ ] Claude Code dispatch through the bridge: start a coding session
-  (always confirmed), report back when it finishes.
-- *Accept:* THEA opens a file after a confirmation; closing the app removes
-  desktop tools from the next session; nothing listens on non-loopback.
+- [x] The bridge: file/app/URL, clipboard/active window, screenshot, command,
+  mouse and keyboard. Inside the app, with no port (ADR 0016).
+- [x] Per-action confirmation in the app's own window; deny list; audit log.
+- [x] Claude Code dispatch: start a session (always confirmed), report back when it
+  finishes. *Tested with stand-ins; no real session started yet.*
+- *Accept:* ✅ THEA opened a file after a confirmation (live, 2026-12-24); quitting
+  the app removes the desktop tools; nothing listens, not even on loopback.
 
 ---
 
@@ -570,9 +574,9 @@ These run through every phase. Don't leave them to the end.
 | # | Question | Needed by | Default if unanswered |
 |---|---|---|---|
 | 1 | ElevenLabs voice choice | Phase 5 | Pick a stock conversational voice; make it a `thea.config.voice` change |
-| 2 | Wake phrase and custom Porcupine keyword | Phase 5 | "Hey THEA" |
+| 2 | ~~Wake phrase~~ Decided: "Hey THEA", found in the transcript, no Porcupine (ADR 0015) | Phase 5 | n/a |
 | 3 | Server hardware and GPU | Phase 4 deploy / Phase 5 STT | CPU `small.en` |
 | 4 | Camera type | Phase 8 | RTSP IP cameras |
 | 5 | Which accounts allow write access | Phase 3/9 | None; read-only |
 | 6 | Home Assistant hardware | Phase 6 | Container on the server |
-| 7 | Direct HA tool vs `services/home` mediator | Phase 6 | Direct tool first |
+| 7 | ~~Direct HA tool vs `services/home` mediator~~ Decided: direct tool | Phase 6 | n/a |

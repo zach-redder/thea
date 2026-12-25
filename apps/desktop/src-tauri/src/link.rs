@@ -1,0 +1,266 @@
+//! The one connection: out to the agent, never in. Requests are handled one at a time.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager};
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
+use thea_bridge::act;
+use thea_bridge::policy::{self, Plan};
+use thea_bridge::protocol::{Action, FromAgent, Status, ToAgent, EVERY_ACTION};
+use tokio::sync::{mpsc, Notify};
+use tokio_tungstenite::connect_async;
+use tokio_tungstenite::tungstenite::Message;
+
+use crate::{ask, settings, tray};
+
+const RETRY_FIRST: Duration = Duration::from_secs(2);
+const RETRY_MOST: Duration = Duration::from_secs(60);
+const HANDSHAKE: Duration = Duration::from_secs(10);
+const ALIVE_EVERY: Duration = Duration::from_secs(30);
+
+#[derive(Default)]
+pub struct Link {
+    /// The settings or the access switch changed: connect again with what they are now.
+    pub changed: Notify,
+    coding: AtomicBool,
+}
+
+pub async fn run(app: AppHandle) {
+    let mut wait = RETRY_FIRST;
+    loop {
+        let link = app.state::<Link>();
+        let (Some(settings), Some(token)) = (settings::load(&app), settings::token()) else {
+            tray::say(&app, "THEA: not connected yet");
+            link.changed.notified().await;
+            continue;
+        };
+        tokio::select! {
+            connected = session(&app, &settings, &token) => {
+                tray::say(&app, "THEA: can't reach her");
+                if connected { wait = RETRY_FIRST; }
+            }
+            () = link.changed.notified() => { wait = RETRY_FIRST; continue; }
+        }
+        tokio::select! {
+            () = tokio::time::sleep(wait) => wait = (wait * 2).min(RETRY_MOST),
+            () = link.changed.notified() => wait = RETRY_FIRST,
+        }
+    }
+}
+
+/// One connection, from sign-in until it drops. True if it got as far as being connected.
+async fn session(app: &AppHandle, settings: &settings::Settings, token: &str) -> bool {
+    let Ok(Ok((socket, _))) = tokio::time::timeout(HANDSHAKE, connect_async(settings.socket())).await else {
+        return false;
+    };
+    let (mut write, mut read) = socket.split();
+    let auth = json!({"type": "auth", "token": token}).to_string();
+    if write.send(Message::text(auth)).await.is_err() {
+        return false;
+    }
+    let Ok(Some(Ok(Message::Text(first)))) = tokio::time::timeout(HANDSHAKE, read.next()).await else {
+        return false;
+    };
+    if serde_json::from_str::<Value>(&first).ok().and_then(|v| v["type"].as_str().map(str::to_owned)).as_deref()
+        != Some("ready")
+    {
+        return false;
+    }
+    let (send, mut outbox) = mpsc::unbounded_channel::<ToAgent>();
+    let actions = if settings.access { EVERY_ACTION.to_vec() } else { vec![] };
+    let computer = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "this PC".into());
+    let _ = send.send(ToAgent::DesktopHello { computer, actions });
+    tray::say(app, if settings.access { "THEA: connected" } else { "THEA: connected, no access to this PC" });
+
+    let (work, mut jobs) = mpsc::unbounded_channel::<(String, Action, Value)>();
+    let cancelled = Cancelled::default();
+    let access = settings.access;
+    let handling = async {
+        while let Some((id, action, arguments)) = jobs.recv().await {
+            let answer = tokio::select! {
+                answer = handle(app, &id, action, &arguments, access, &send) => answer,
+                () = cancelled.wait_for(&id) => continue, // the agent has moved on; dropping it ends it
+            };
+            let _ = send.send(answer);
+        }
+    };
+    let writing = async {
+        let mut alive = tokio::time::interval(ALIVE_EVERY);
+        loop {
+            let message = tokio::select! {
+                Some(message) = outbox.recv() => match serde_json::to_string(&message) {
+                    Ok(text) => Message::text(text),
+                    Err(_) => continue,
+                },
+                _ = alive.tick() => Message::Ping(Vec::new().into()),
+            };
+            if write.send(message).await.is_err() {
+                return;
+            }
+        }
+    };
+    let reading = async {
+        // Pings are answered, so silence for this long means the line is dead.
+        while let Ok(Some(Ok(message))) = tokio::time::timeout(ALIVE_EVERY * 3, read.next()).await {
+            let Message::Text(text) = message else { continue };
+            match serde_json::from_str::<FromAgent>(&text) {
+                Ok(FromAgent::DesktopRequest { id, action, arguments }) => {
+                    let _ = work.send((id, action, arguments));
+                }
+                Ok(FromAgent::DesktopCancel { request_id }) => cancelled.add(request_id),
+                Ok(FromAgent::DesktopNote { title, body }) => {
+                    let _ = app.notification().builder().title(title).body(body).show();
+                }
+                Err(_) => {} // {"type": "attached"}, or something newer than this app
+            }
+        }
+    };
+    tokio::select! { () = handling => {}, () = writing => {}, () = reading => {} }
+    true
+}
+
+/// Requests the agent took back, including ones still waiting their turn.
+#[derive(Default)]
+struct Cancelled {
+    ids: std::sync::Mutex<Vec<String>>,
+    added: Notify,
+}
+
+impl Cancelled {
+    fn add(&self, id: String) {
+        self.ids.lock().unwrap_or_else(|e| e.into_inner()).push(id);
+        self.added.notify_waiters();
+    }
+
+    async fn wait_for(&self, id: &str) {
+        loop {
+            let added = self.added.notified();
+            tokio::pin!(added);
+            added.as_mut().enable(); // before looking, so an add in between isn't missed
+            if self.ids.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|c| c == id) {
+                return;
+            }
+            added.await;
+        }
+    }
+}
+
+async fn handle(
+    app: &AppHandle,
+    id: &str,
+    action: Action,
+    arguments: &Value,
+    access: bool,
+    send: &mpsc::UnboundedSender<ToAgent>,
+) -> ToAgent {
+    let end = |status, output: String, image| ToAgent::DesktopResult { request_id: id.into(), status, output, image };
+    if !access {
+        return end(Status::Error, "Access to this PC is switched off.".into(), None);
+    }
+    let mut plan = match policy::check(action, arguments) {
+        Ok(plan) => plan,
+        Err(why) => return end(Status::Error, why, None),
+    };
+    let mut entry = None;
+    if let Plan::OpenApp(name) = &plan {
+        match act::find_app(name).await {
+            Ok((found, app_id)) => {
+                plan = Plan::OpenApp(found); // he approves the app that opens, not the word she used
+                entry = Some(app_id);
+            }
+            Err(why) => return end(Status::Error, why, None),
+        }
+    }
+    match ask::ask(app, id, &plan).await {
+        Some(true) => {}
+        Some(false) => return end(Status::Denied, String::new(), None),
+        None => return end(Status::Timeout, String::new(), None),
+    }
+    match perform(app, id, plan, entry, send).await {
+        Ok((output, image)) => end(Status::Done, output, image),
+        Err(why) => end(Status::Error, why, None),
+    }
+}
+
+type Done = Result<(String, Option<String>), String>;
+
+async fn perform(
+    app: &AppHandle,
+    id: &str,
+    plan: Plan,
+    entry: Option<String>,
+    send: &mpsc::UnboundedSender<ToAgent>,
+) -> Done {
+    let opened = |result: Result<(), tauri_plugin_opener::Error>| match result {
+        Ok(()) => Ok(("Opened.".to_string(), None)),
+        Err(err) => Err(format!("Couldn't open it ({err}).")),
+    };
+    match plan {
+        Plan::OpenFile(path) => opened(app.opener().open_path(path.to_string_lossy(), None::<&str>)),
+        Plan::OpenUrl(url) => opened(app.opener().open_url(url, None::<&str>)),
+        Plan::OpenApp(name) => {
+            act::open_app(&entry.ok_or("That app isn't there any more.")?)?;
+            Ok((format!("Opened {name}."), None))
+        }
+        Plan::ReadClipboard => blocking(act::clipboard).await.map(|text| (text, None)),
+        Plan::ReadActiveWindow => act::active_window().map(|title| (title, None)),
+        Plan::Screenshot => look().await,
+        Plan::Command { command, folder } => act::command(&command, folder.as_deref()).await.map(|out| (out, None)),
+        Plan::Input(steps) => {
+            tokio::time::sleep(Duration::from_millis(250)).await; // the question has to be gone first
+            blocking(move || act::input(&steps)).await?;
+            tokio::time::sleep(Duration::from_millis(700)).await; // and the screen has to catch up
+            look().await
+        }
+        Plan::Code { folder, task } => {
+            let link = app.state::<Link>();
+            if link.coding.swap(true, Ordering::SeqCst) {
+                return Err("One coding session is already running.".into());
+            }
+            let session = match act::start_code(&folder, &task) {
+                Ok(session) => session,
+                Err(why) => {
+                    link.coding.store(false, Ordering::SeqCst);
+                    return Err(why);
+                }
+            };
+            let (app, send, request_id) = (app.clone(), send.clone(), id.to_string());
+            tauri::async_runtime::spawn(async move {
+                let (ok, output) = tokio::select! {
+                    report = session.report() => report,
+                    () = send.closed() => (false, String::new()), // the connection it reports to is gone
+                };
+                app.state::<Link>().coding.store(false, Ordering::SeqCst);
+                let _ = send.send(ToAgent::DesktopReport { request_id, ok, output });
+            });
+            Ok(("Started. It reports back when it's done.".into(), None))
+        }
+    }
+}
+
+async fn look() -> Done {
+    blocking(act::screenshot).await.map(|(text, picture)| (text, Some(picture)))
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|_| "That didn't work.".to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_cancel_counts_before_and_during_the_wait() {
+        let cancelled = Cancelled::default();
+        cancelled.add("early".into());
+        cancelled.wait_for("early").await;
+        let soon = Duration::from_millis(50);
+        assert!(tokio::time::timeout(soon, cancelled.wait_for("late")).await.is_err());
+        tokio::join!(cancelled.wait_for("late"), async { cancelled.add("late".into()) });
+    }
+}

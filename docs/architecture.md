@@ -23,10 +23,9 @@ flowchart LR
     voyage[Voyage AI<br/>embeddings]
     mcp[MCP servers<br/>Notion · Calendar · Spotify]
     accounts[Account APIs<br/>GitHub · Twitch · social · health]
-    bridge[Desktop bridge<br/>local MCP server]
 
     web & phone -->|REST + WebSocket| agent
-    desktop -->|REST + WebSocket| agent
+    desktop -->|REST + WebSocket,<br/>carries PC requests back| agent
     voice -->|POST /triggers| agent
     vision -->|POST /triggers| agent
     agent -->|SpeakCommand| voice
@@ -37,8 +36,6 @@ flowchart LR
     agent --> voyage
     agent --> mcp
     agent <--> accounts
-    agent -.->|MCP, while desktop is connected| bridge
-    desktop --- bridge
 ```
 
 ## Boundaries (the rules that keep this sane)

@@ -66,6 +66,20 @@ fmt:
     uv run ruff format .
     corepack pnpm --filter web format
 
+# Check the desktop app: formatting, clippy, tests (needs Rust)
+desktop-test:
+    cargo fmt --manifest-path apps/desktop/Cargo.toml --all --check
+    cargo clippy --manifest-path apps/desktop/Cargo.toml --workspace --all-targets --locked -- -D warnings
+    cargo test --manifest-path apps/desktop/Cargo.toml --workspace --locked
+
+# Run the desktop app
+desktop-dev:
+    corepack pnpm --filter desktop exec tauri dev
+
+# Build the desktop installer (apps/desktop/target/release/bundle/nsis/)
+desktop-build:
+    corepack pnpm --filter desktop exec tauri build
+
 # Regenerate migrations and models from THEA DB.xlsx
 gen-schema:
     uv run python packages/thea-db/scripts/generate_migrations.py

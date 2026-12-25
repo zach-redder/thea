@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "ask",
+  "description": "The confirm window, a page bundled with the app. The main window shows THEA's web UI and has no permissions at all, so nothing loaded there can say yes for you.",
+  "windows": ["ask"],
+  "permissions": ["core:event:allow-listen", "allow-pending", "allow-decide"]
+}

@@ -1,0 +1,34 @@
+/* The app's own two pages. Colours from apps/web/app/globals.css. */
+:root {
+  --ink: #050b16; --panel: #0b1628; --line: #1a2c47; --text: #e6f0ff; --muted: #7d93b5; --arc: #4fb3ff; --alert: #ff6b7a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: radial-gradient(120% 60% at 50% -10%, #10294a, transparent 70%), var(--ink);
+  color: var(--text); font: 15px/1.5 'Segoe UI Variable', 'Segoe UI', sans-serif;
+}
+main { display: flex; flex-direction: column; gap: 1rem; height: 100%; padding: 1.5rem; }
+h1 { margin: 0; font-size: 1.35rem; line-height: 1.25; }
+p { margin: 0; color: var(--muted); }
+pre {
+  flex: 1; min-height: 0; margin: 0; padding: 1rem; overflow: auto; border: 1px solid var(--line); border-radius: 0.75rem;
+  background: var(--panel); font: 14px/1.5 'Cascadia Mono', Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.buttons { display: flex; gap: 0.5rem; }
+button {
+  min-height: 2.75rem; padding: 0 1.25rem; border: 1px solid var(--line); border-radius: 99px; background: none;
+  color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+}
+button.yes { border-color: var(--arc); background: var(--arc); color: var(--ink); }
+button:disabled { opacity: 0.45; cursor: default; }
+:focus-visible { outline: 2px solid var(--arc); outline-offset: 2px; }
+form { display: flex; flex-direction: column; gap: 1rem; }
+label { display: flex; flex-direction: column; gap: 0.35rem; font-weight: 600; }
+input {
+  min-height: 2.75rem; padding: 0 0.9rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--panel);
+  color: var(--text); font: inherit; font-weight: 400;
+}
+[role='alert'] { color: var(--alert); min-height: 1.5rem; }

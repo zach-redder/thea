@@ -30,6 +30,7 @@ Everything else is reference.
 | Doc | Read it when |
 |---|---|
 | [architecture.md](architecture.md) | You need the system map: services, boundaries, data flow, stack |
+| [hardware.md](hardware.md) | A hub, microphone, camera or server arrived, or you want to know what's left |
 | [api.md](api.md) | You're building a client (web, phone, desktop, Shortcuts) or a service |
 | [data-model.md](data-model.md) | You need the database tables, or the planned additions |
 | [security.md](security.md) | You're touching auth, secrets, tool permissions or privacy |

@@ -1,6 +1,6 @@
 # 0006: Tauri 2 for the desktop app; a local MCP bridge for PC control
 
-**Status:** accepted (2026-11-05)
+**Status:** accepted (2026-11-05); the bridge part is amended by [0016](0016-desktop-bridge-inside-the-app.md)
 
 ## Context
 

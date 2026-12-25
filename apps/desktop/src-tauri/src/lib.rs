@@ -1,19 +1,49 @@
-//! THEA desktop shell.
-//!
-//! Today: a native window that loads the THEA web UI (served by the home
-//! server, or `pnpm dev:web` locally).
-//!
-//! Planned (docs/desktop.md):
-//! - global push-to-talk shortcut and a tray icon
-//! - start/stop the desktop bridge sidecar: a local MCP server on 127.0.0.1
-//!   that lets the agent use this PC (open apps, read the screen, run
-//!   commands), with every action confirmed in this window
+//! THEA on the desktop (docs/desktop.md): her web UI in a native window, push-to-talk from anywhere,
+//! native notifications, and the bridge that lets her use this PC one confirmed action at a time.
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
+mod ask;
+mod link;
+mod settings;
+mod tray;
+mod windows;
+
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
 pub fn run() {
+    let talk = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space);
     tauri::Builder::default()
-        .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _folder| windows::show(app)))
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(move |app, shortcut, event| {
+                    if shortcut == &talk {
+                        windows::talk(app, event.state() == ShortcutState::Pressed);
+                    }
+                })
+                .build(),
+        )
+        .manage(ask::Desk::default())
+        .manage(link::Link::default())
+        .invoke_handler(tauri::generate_handler![
+            ask::pending,
+            ask::decide,
+            windows::load_settings,
+            windows::save_settings
+        ])
+        .setup(move |app| {
+            let handle = app.handle();
+            tray::build(handle)?;
+            ask::build(handle)?;
+            // Another program may already own the shortcut; everything else still works then.
+            if let Err(err) = app.global_shortcut().register(talk) {
+                eprintln!("push-to-talk shortcut unavailable: {err}");
+            }
+            windows::show(handle);
+            tauri::async_runtime::spawn(link::run(handle.clone()));
+            Ok(())
+        })
         .run(tauri::generate_context!())
-        .expect("error while running THEA desktop");
+        .expect("error while running THEA");
 }

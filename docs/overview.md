@@ -64,10 +64,8 @@ Why the names changed: [decisions/0002-descriptive-names.md](decisions/0002-desc
 
 ## Status
 
-Early scaffolding. The plan for the rest is [implementation-plan.md](implementation-plan.md). What's real today:
-- the database schema (generated from `THEA DB.xlsx`)
-- runnable service skeletons with health checks, auth and tests
-- the web app shell (talk screen with the orb, dashboard pages, installable on a phone)
-
-The agent loop, voice pipeline, home control and desktop bridge are designed
-but not built. [roadmap.md](roadmap.md) has the order.
+Phases 0 to 7 of the [implementation plan](implementation-plan.md) are built:
+talking, memory, tools and accounts, the phone, voice, home control and the desktop
+app. Home control and extra rooms wait for [hardware](hardware.md). Not built yet:
+speaker ID, cameras and proactivity (Phase 8), more accounts and production
+hardening (Phase 9). [roadmap.md](roadmap.md) has the order.
