@@ -190,8 +190,6 @@ class Listener:
             self._she_spoke, self._her_last = True, self._now
             self._continue_until = 0.0
             self._warm_until = self._now + WARM_S
-            if self._now < self._his_until:  # her answer to him doesn't count against it
-                self._his_until = self._now + HIS_S
         elif self._she_spoke:
             self._she_spoke = False
             self._open_until = self._now + FOLLOW_UP_S

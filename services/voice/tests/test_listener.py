@@ -504,6 +504,17 @@ def test_his_short_commands_dont_need_repeating_for_a_good_while(room: Room) -> 
     assert [s.speaker for s in room.sent] == ["owner", None, "unclear"]
 
 
+def test_her_own_talking_doesnt_stretch_how_long_short_words_are_his(room: Room) -> None:
+    room.knows, room.voice = True, "owner"
+    room.say("Hey Thea, what's on today?")
+    room.voice = None
+    for _ in range(4):
+        room.quiet(4 * 60)
+        answers(room)
+    room.say("Hey Thea, lights off.")
+    assert [s.speaker for s in room.sent] == ["owner", "unclear"]
+
+
 def test_after_someone_else_short_words_are_theirs(room: Room) -> None:
     room.knows, room.voice = True, "owner"
     room.say("Hey Thea, what's on today?")
