@@ -26,6 +26,7 @@ from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, send_w
 from thea_agent.channels.voice import RoomVoice, VoiceClient, VoiceUnavailable
 from thea_agent.core.config import Settings
 from thea_agent.integrations.credentials import CredentialVault
+from thea_agent.integrations.garmin import Garmin
 from thea_agent.integrations.github import GitHub, GitHubSync, MergedPullRequests
 from thea_agent.integrations.google_calendar import CalendarSync, GoogleCalendar, OwnEvents
 from thea_agent.integrations.home_assistant import HomeAssistant
@@ -55,7 +56,7 @@ from thea_agent.runtime.whereabouts import Whereabouts
 from thea_agent.scheduler.brief import MorningBrief
 from thea_agent.scheduler.jobs.daily_synthesis import DailySynthesis
 from thea_agent.scheduler.reminders import ReminderBook, reminder_tools
-from thea_agent.stats.collectors import CalendarLoad, GitHubActivity
+from thea_agent.stats.collectors import CalendarLoad, GarminNumbers, GitHubActivity
 from thea_agent.stats.habits import HabitBook, habit_tools
 from thea_agent.stats.numbers import StatsBook, stats_tool
 from thea_agent.stats.records import record_tools
@@ -393,6 +394,7 @@ def assemble_services(
             EventSync(OwnEvents(calendar), writer, session_factory, awareness),
             GitHubActivity(github, session_factory),
             CalendarLoad(calendar, session_factory),
+            GarminNumbers(Garmin(keys.garmin, http), session_factory),
             *(PlatformSync(p, awareness, session_factory) for p in make_platforms(http, keys)),
         ],
     )

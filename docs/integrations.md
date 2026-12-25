@@ -63,7 +63,7 @@ change, and some (notably social platforms) restrict or charge for access.
 | **Tasks / reminders** | One-time reminders and timers, delivered by Web Push (built) | native (`thea.reminders`) | n/a | Act, then tell |
 | **Habits & routines** | What he's trying to do daily, and whether he did it | native (`identity.routines` + new log table) | n/a | Log on his say-so; Act, then tell |
 | **Plaid** (finance) | Balances, transactions, budget status | native | OAuth (Plaid Link) | **Read-only, live, not persisted** |
-| **Health data** | Sleep, steps, heart rate | Phone export / Apple Health shortcuts / wearables API | token | Read |
+| **Health data** | Runs, sleep, steps, heart rate | Garmin Personal API; phone export through a Shortcut | API key | Read |
 | **Weather / maps** | Forecast, travel time | native | API key | Read |
 | **Spotify** | What's playing, control playback | MCP / native | OAuth | Act, then tell |
 
@@ -103,6 +103,7 @@ account still needs its first real connection.
 | Render | `RENDER_API_KEY` | Render → Account settings → API keys |
 | Notion | `NOTION_TOKEN` | An internal integration; then share each page with it |
 | Discord | `DISCORD_BOT_TOKEN` | A bot in the developer portal with the Message Content intent on, invited to the server. Bots can't see his DMs |
+| Garmin | `GARMIN_API_KEY` | connect.garmin.com/app/settings/personalApiToken. Pick one year; Garmin emails a week before it runs out. [Why not Strava](decisions/0022-garmin-not-strava.md) |
 | Steam | `STEAM_API_KEY`, `STEAM_ID` | steamcommunity.com/dev/apikey; the 17-digit SteamID64 |
 | Home Assistant | `HOME_ASSISTANT_URL`, `HOME_ASSISTANT_TOKEN` | Home Assistant → profile → Long-lived access tokens |
 

@@ -251,7 +251,8 @@ A **Time of Day** automation. For each number, **Find Health Samples** (or
 `day` defaults to today; a night's sleep belongs to the day you woke up, and
 yesterday's steps need yesterday's date. Accepted: `sleep/hours`,
 `activity/steps`, `activity/exercise_minutes`, `body/weight` (any unit, always
-the same one) and `body/resting_heart_rate`.
+the same one) and `body/resting_heart_rate`. With a Garmin watch connected, only
+weight is worth sending: the watch fills in the rest every hour.
 
 ### iOS Shortcut: "Remember this" in the share sheet
 

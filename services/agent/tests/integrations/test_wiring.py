@@ -79,6 +79,13 @@ def test_keys_decide_what_is_connected_and_never_print() -> None:
     assert {"vercel", "steam"} <= connected and "render" not in connected
 
 
+def test_a_garmin_key_connects_the_watch() -> None:
+    keys = Settings(garmin_api_key=SecretStr("sekrit")).connector_keys()
+    assert "garmin" in keys.connected() and "sekrit" not in repr(keys)
+    names = {s.name for s in build_registry(keys=keys).all() if s.is_available()}
+    assert {"workouts", "watch_health"} <= names
+
+
 def test_unconfigured_connectors_are_never_offered() -> None:
     names = {s.name for s in build_registry().all() if s.is_available()}
     assert "web_search" not in names and "get_directions" not in names and "discord_send" not in names

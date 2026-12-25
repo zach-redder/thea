@@ -328,6 +328,7 @@ def test_every_read_says_whether_other_people_wrote_what_it_returns() -> None:
         "get_weather",
         "home_devices",
         "spotify_now",
+        "watch_health",
     }
 
 

@@ -51,8 +51,10 @@ MEASURES = (
     Measure(Area.SLEEP, "hours", "Sleep", "h", "average", (0, 24)),
     Measure(Area.ACTIVITY, "steps", "Steps", None, "average", (0, 200_000)),
     Measure(Area.ACTIVITY, "exercise_minutes", "Exercise", "min", "total", (0, 1440)),
+    Measure(Area.ACTIVITY, "running_miles", "Running", "mi", "total", counted=True),
     Measure(Area.BODY, "weight", "Weight", None, "latest", (1, 1500)),  # in whichever unit he keeps it
     Measure(Area.BODY, "resting_heart_rate", "Resting heart rate", "bpm", "average", (20, 250)),
+    Measure(Area.BODY, "vo2_max", "VO2 max", None, "latest"),
     Measure(Area.HABITS, "done", "Habits done", None, "total", counted=True),
     Measure(Area.CALENDAR, "scheduled_hours", "Scheduled time", "h", "total"),
     Measure(Area.GITHUB, "contributions", "GitHub contributions", None, "total"),

@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     render_api_key: SecretStr | None = None
     notion_token: SecretStr | None = None
     discord_bot_token: SecretStr | None = None
+    garmin_api_key: SecretStr | None = None
     steam_api_key: SecretStr | None = None
     steam_id: str | None = None
     home_assistant_url: str | None = None
@@ -96,6 +97,7 @@ class Settings(BaseSettings):
             render=reveal(self.render_api_key),
             notion=reveal(self.notion_token),
             discord=reveal(self.discord_bot_token),
+            garmin=reveal(self.garmin_api_key),
             steam=reveal(self.steam_api_key),
             steam_id=self.steam_id or None,
             home_assistant=reveal(self.home_assistant_token),

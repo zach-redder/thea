@@ -16,6 +16,7 @@ class ConnectorKeys:
     render: str | None = None
     notion: str | None = None
     discord: str | None = None
+    garmin: str | None = None
     steam: str | None = None
     steam_id: str | None = None
     home_assistant: str | None = None
@@ -35,6 +36,7 @@ class ConnectorKeys:
             "render": self.render,
             "notion": self.notion,
             "discord": self.discord,
+            "garmin": self.garmin,
             "steam": self.steam and self.steam_id,
             "home_assistant": self.home_assistant and self.home_assistant_url,
         }

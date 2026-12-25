@@ -78,6 +78,17 @@ export const ACCOUNT_GROUPS: { title: string; accounts: Account[] }[] = [
     ],
   },
   {
+    title: 'Health',
+    accounts: [
+      {
+        name: 'garmin',
+        label: 'Garmin watch',
+        about: 'Your runs, steps, sleep and heart rate.',
+        keys: 'GARMIN_API_KEY',
+      },
+    ],
+  },
+  {
     title: 'Knowledge',
     accounts: [
       {

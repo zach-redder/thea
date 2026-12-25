@@ -29,3 +29,4 @@ next number, and never rewrite an accepted ADR; supersede it with a new one.
 
 | [0020](0020-asking-only-when-it-counts.md) | On the PC, only what counts asks: clicking, typing, searching and opening don't |
 | [0021](0021-talking-with-others.md) | She talks with other people, and has nothing of Zach's while she does |
+| [0022](0022-garmin-not-strava.md) | Running and health data come from Garmin, not Strava |

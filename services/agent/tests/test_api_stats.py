@@ -1,5 +1,7 @@
 """Stats, life log and phone over HTTP, and get_stats reading the very same numbers. Synthetic data."""
 
+import base64
+import json
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
@@ -16,10 +18,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import _NoKeyLLM, assemble_services
+from thea_agent.integrations.garmin import Garmin
 from thea_agent.integrations.github import GitHub
 from thea_agent.integrations.google_calendar import GoogleCalendar
 from thea_agent.main import create_app
-from thea_agent.stats.collectors import CalendarLoad, GitHubActivity
+from thea_agent.stats.collectors import CalendarLoad, GarminNumbers, GitHubActivity
 from thea_agent.stats.numbers import StatsBook, stats_tool
 from thea_agent.tools.registry import ToolContext
 from thea_db.models.stats import Metrics
@@ -186,6 +189,68 @@ async def test_github_activity_is_collected_per_day(
     asked = len(service.seen)
     await collector.run(NOW)
     assert len(service.seen) == asked
+
+
+def watch(*, broken: str = "") -> FakeService:
+    claims = base64.urlsafe_b64encode(json.dumps({"exp": NOW.timestamp() + 86400}).encode()).decode()
+    summary = {
+        "calendarDate": ago(0),
+        "movement": {"steps": {"value": 9100}},
+        "heartRate": {"restingValue": 51},
+        "intensityMinutes": {"moderate": 20, "vigorous": 15},
+    }
+    unworn = {"calendarDate": ago(1), "movement": {"steps": {"value": 0}}}
+    run = {"startTimeLocal": f"{ago(0)} 07:00:00", "activityType": {"typeKey": "running"}, "distance": 1609.344}
+    answers: dict[str, Any] = {
+        "POST /personalapitoken-service/personal-api/personal-api-key/token": f"h.{claims}.s",
+        "GET /usersummary-service/v2/dailysummaries": {"data": [unworn, summary]},
+        "GET /sleep-service/sleep/dailySleepSummariesByDate": [{"calendarDate": ago(0), "sleepTimeSeconds": 27000}],
+        "GET /activitylist-service/activities/search/activities": [run, run],
+    }
+    for first in (30, 6):
+        path = f"GET /metrics-service/metrics/maxmet/daily/{ago(first)}/{ago(0)}"
+        answers[path] = [{"generic": {"calendarDate": ago(0), "vo2MaxValue": 51}}]
+    return FakeService({path: answer for path, answer in answers.items() if not (broken and broken in path)})
+
+
+async def test_the_watch_fills_in_steps_sleep_heart_rate_and_running(
+    client: TestClient, db_session: Session, db_session_factory: sessionmaker[Session]
+) -> None:
+    service = watch()
+    collector = GarminNumbers(Garmin("k", service.http), db_session_factory)
+    await collector.run(NOW)
+    assert service.seen == []  # switched off: Garmin isn't even asked
+    switch_on(db_session, "garmin_health", "garmin")
+    await collector.run(NOW)
+    activity = series(client, "activity")
+    assert [p["value"] for p in activity["steps"]["points"]][-2:] == [None, 9100]  # not worn: a gap, not 0 steps
+    assert activity["exercise_minutes"]["value"] == 35 and activity["running_miles"]["value"] == 2
+    assert series(client, "sleep")["hours"]["value"] == 7.5
+    body = series(client, "body")
+    assert body["resting_heart_rate"]["value"] == 51 and body["vo2_max"]["value"] == 51
+
+
+async def test_the_watch_is_read_hourly_a_month_back_the_first_time(
+    client: TestClient, db_session: Session, db_session_factory: sessionmaker[Session]
+) -> None:
+    switch_on(db_session, "garmin_health", "garmin")
+    service = watch()
+    collector = GarminNumbers(Garmin("k", service.http), db_session_factory)
+    await collector.run(NOW)
+    first = len(service.seen)
+    await collector.run(NOW + timedelta(minutes=15))
+    assert len(service.seen) == first
+    await collector.run(NOW + timedelta(hours=1))
+    begins = [r.url.params["startDate"] for r in service.seen if r.url.path.endswith("dailysummaries")]
+    assert begins == [ago(30), ago(6)]
+
+
+async def test_one_watch_number_missing_doesnt_lose_the_others(
+    client: TestClient, db_session: Session, db_session_factory: sessionmaker[Session]
+) -> None:
+    switch_on(db_session, "garmin_health", "garmin")
+    await GarminNumbers(Garmin("k", watch(broken="maxmet").http), db_session_factory).run(NOW)
+    assert series(client, "activity")["steps"]["value"] == 9100 and "vo2_max" not in series(client, "body")
 
 
 async def test_meeting_hours_count_each_minute_once(

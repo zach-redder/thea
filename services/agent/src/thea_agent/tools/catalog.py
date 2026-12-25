@@ -10,6 +10,7 @@ from thea_agent.integrations.contacts import contacts_tool
 from thea_agent.integrations.directions import directions_tool
 from thea_agent.integrations.discord import Discord, discord_tools
 from thea_agent.integrations.drive import drive_tools
+from thea_agent.integrations.garmin import Garmin, garmin_tools
 from thea_agent.integrations.github import GitHub, github_tools
 from thea_agent.integrations.gmail import gmail_tools
 from thea_agent.integrations.google_calendar import AppTokens, GoogleCalendar, calendar_tools
@@ -72,6 +73,7 @@ def build_registry(
             *platform_tools(make_platforms(http, keys)),
             *notion_tools(Notion(keys.notion, http)),
             *discord_tools(Discord(keys.discord, http)),
+            *garmin_tools(Garmin(keys.garmin, http)),
             steam_tool(Steam(keys.steam, keys.steam_id, http)),
             *gmail_tools(tokens, http),
             *drive_tools(tokens, http),
