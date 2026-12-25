@@ -29,12 +29,13 @@ from thea_agent.runtime.loop import (
     TurnRunner,
     TurnStarted,
 )
+from thea_agent.runtime.preferences import preference_tools
 from thea_agent.tools.catalog import build_registry
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolFinished, ToolStarted, fence
 from thea_agent.tools.registry import ToolContext, ToolOutput, ToolRegistry, ToolSpec
 from thea_db.control_store import ControlStore, PendingApproval
 from thea_db.models.thea import Config, Tools
-from thea_db.repositories import conversation_repo, mode_repo, tool_repo
+from thea_db.repositories import conversation_repo, mode_repo, prompts_repo, tool_repo
 from thea_db.session_store import SessionStore
 
 pytestmark = pytest.mark.integration
@@ -818,6 +819,29 @@ async def test_a_helper_started_while_private_writes_nothing_down(
     convo = conversation_repo.create_conversation(db_session, channel="web", started_at=NOW)
     await runner.work_alone("do it", convo.id, False, lambda e: None)
     assert write.calls == []
+
+
+@pytest.mark.parametrize("private", [True, False])
+async def test_a_helper_never_changes_how_she_should_be(
+    config_row: None,
+    db_session: Session,
+    db_session_factory: sessionmaker[Session],
+    redis_async: AsyncRedis,
+    private: bool,
+) -> None:
+    db_session.execute(insert(Tools).values(name="herself", enabled=True, requires_confirm=False))
+    kept = prompts_repo.add_preference(db_session, "Be brief.", at=NOW)
+    if private:
+        mode_repo.switch(db_session, mode_repo.PRIVATE, at=NOW, by="web")
+    llm = ScriptedLLM(
+        [("preference_save", {"preference": "x"}), ("preference_forget", {"number": kept.id})], "Finished."
+    )
+    runner, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry(preference_tools(db_session_factory)))
+    convo = conversation_repo.create_conversation(db_session, channel="web", started_at=NOW)
+    if private:  # it's over by the time the helper gets round to it
+        mode_repo.switch(db_session, mode_repo.ACTIVE, at=NOW, by="web")
+    await runner.work_alone("do it", convo.id, False, lambda e: None)
+    assert prompts_repo.preferences(db_session) == [kept]
 
 
 async def test_words_not_for_her_are_gone_even_if_she_was_cut_off_before_thinking(

@@ -6,6 +6,13 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.2.1 (2026-12-25)
+
+### Fixed
+
+- A helper working in the background can no longer change how she should be. One started in private mode could have
+  kept something after private mode ended.
+
 ## 0.2.0 (2026-12-25)
 
 ### New

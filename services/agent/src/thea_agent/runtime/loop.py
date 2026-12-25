@@ -77,7 +77,8 @@ TOOL_TURN_TOKENS = 1000  # a tool's arguments have to fit too, however short the
 # Work on the PC that takes judgment: from here on the better model does it.
 PC_WORK = frozenset(f"desktop_{name}" for name in ("screenshot", "input", "command", "files", "windows"))
 KEEPS_WHAT_WAS_SAID = frozenset({"memory_manage", "personal_records", "transcripts", "reminders", "habits"})
-NOT_FOR_HELPERS = frozenset({"helpers_start", "helpers_status", "mode_switch"})
+# How she should be is between her and Zach, and a helper started in private may finish after it.
+NOT_FOR_HELPERS = frozenset({"helpers_start", "helpers_status", "mode_switch", "preference_save", "preference_forget"})
 # He means what's in front of him, so she looks before answering instead of saying that she will.
 _ABOUT_THE_SCREEN = re.compile(
     r"\b(?:(?:my|the|this|on) (?:screen|monitor)|look at (?:this|that|it)|(?:do|can) you see"
