@@ -96,8 +96,14 @@ async def send_web_push(device: Device, data: str, keys: VapidKeys, ttl: int) ->
 
 class Notifier:
     def __init__(
-        self, session_factory: sessionmaker[Session], keys: VapidKeys | None, *, send: SendPush = send_web_push
+        self,
+        session_factory: sessionmaker[Session],
+        keys: VapidKeys | None,
+        *,
+        send: SendPush = send_web_push,
+        desktop: Callable[[str, str], Awaitable[bool]] | None = None,
     ) -> None:
+        self._desktop = desktop  # shows it on the PC too, while the app is open there
         self._factory = session_factory
         self._keys = keys
         self._send = send
@@ -122,9 +128,10 @@ class Notifier:
 
     async def notify(self, note: Note, *, ttl_s: int) -> int:
         """Send to every device; how many took it. A device that's gone is forgotten."""
+        shown = int(self._desktop is not None and await self._desktop(note.title, note.body))
         keys = self._keys
         if keys is None:
-            return 0
+            return shown
 
         def read() -> list[Device]:
             with transaction(self._factory) as session:
@@ -146,7 +153,7 @@ class Notifier:
                 return False
             return True
 
-        return sum(await asyncio.gather(*(one(d) for d in await asyncio.to_thread(read))))
+        return shown + sum(await asyncio.gather(*(one(d) for d in await asyncio.to_thread(read))))
 
     async def nudge(self, approval: PendingApproval, control: ControlStore, *, after_s: float = NUDGE_AFTER_S) -> None:
         """Buzz for an approval that's still waiting after a moment."""

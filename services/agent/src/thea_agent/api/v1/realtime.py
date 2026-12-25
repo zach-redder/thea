@@ -26,7 +26,7 @@ router = APIRouter(tags=["realtime"])
 AUTH_TIMEOUT_SECONDS = 5.0
 
 
-async def _authenticate(websocket: WebSocket, expected: str | None) -> bool:
+async def authenticated(websocket: WebSocket, expected: str | None) -> bool:
     try:
         first = await asyncio.wait_for(websocket.receive_json(), timeout=AUTH_TIMEOUT_SECONDS)
     except (TimeoutError, ValueError, WebSocketDisconnect):
@@ -38,7 +38,7 @@ async def _authenticate(websocket: WebSocket, expected: str | None) -> bool:
 @router.websocket("/ws")
 async def realtime(websocket: WebSocket, settings: Annotated[Settings, Depends(get_settings)]) -> None:
     await websocket.accept()
-    if not await _authenticate(websocket, configured_token(settings)):
+    if not await authenticated(websocket, configured_token(settings)):
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 

@@ -109,10 +109,20 @@ class SessionStore:
             count, _ = await pipe.execute()
         return int(count)
 
-    async def get_tools(self, session_id: int) -> list[str] | None:
-        """The tool names chosen for this conversation, or None if not chosen yet (or lost with Redis)."""
-        raw = await self._redis.get(f"session:{session_id}:tools")
-        return None if raw is None else list(json.loads(raw))
+    async def get_tools(self, session_id: int, *, idle_s: int | None = None) -> list[str] | None:
+        """The tool names chosen for this conversation, or None if not chosen yet (or lost with Redis).
+
+        `idle_s`: also None when nobody has asked for that long, so they can be chosen again.
+        """
+        key = f"session:{session_id}:tools"
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.get(key)
+            pipe.ttl(key)
+            raw, left = await pipe.execute()
+        if raw is None or (idle_s is not None and self._ttl_s - left > idle_s):
+            return None
+        await self._redis.expire(key, self._ttl_s)
+        return list(json.loads(raw))
 
     async def set_tools(self, session_id: int, names: list[str]) -> None:
         await self._redis.set(f"session:{session_id}:tools", json.dumps(names), ex=self._ttl_s)

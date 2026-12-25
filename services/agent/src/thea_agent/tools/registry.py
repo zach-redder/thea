@@ -7,7 +7,8 @@ never reach the model (every offered tool costs tokens on every call).
 
 Confirmation (ADR 0013): a tool that changes anything outside THEA requires Zach's approval. The
 only exception is a write marked `act_then_tell` (low-risk, reversible: a timer, the lights) whose
-group row has requires_confirm turned off. Reads never ask.
+group row has requires_confirm turned off. Reads never ask. Desktop tools (`asks_elsewhere`) are
+always confirmed too, but by the app on the PC itself.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from thea_db.repositories.tool_repo import ToolGroup
 
@@ -30,6 +31,25 @@ class ToolContext:
 
 class ToolFailure(RuntimeError):
     """A failure the tool can explain in a sentence ("Google isn't connected"); shown to the model as is."""
+
+
+class ToolDeclined(RuntimeError):
+    """Asked somewhere else (the desktop app) and not agreed to: denied, timeout or stopped."""
+
+    def __init__(self, decision: Literal["denied", "timeout", "stopped"]) -> None:
+        super().__init__(decision)
+        self.decision = decision
+
+
+class ToolOutput(str):
+    """What a tool says, with a picture for the model to look at (base64 JPEG)."""
+
+    image: str | None
+
+    def __new__(cls, text: str, image: str | None = None) -> ToolOutput:
+        output = super().__new__(cls, text)
+        output.image = image
+        return output
 
 
 ToolHandler = Callable[[dict[str, Any], ToolContext], Awaitable[str]]
@@ -56,10 +76,12 @@ class ToolSpec:
     summarize: Callable[[dict[str, Any]], str] = _default_summary  # the approval card's one line
     is_available: Callable[[], bool] = _always_available
     keep_output: bool = True  # False: the audit log records the call but not what came back (bank data)
+    asks_elsewhere: bool = False  # the handler asks Zach itself, on the device it acts on (the desktop app)
+    timeout_s: float | None = None  # None: the executor's usual limit
     needs_connection: bool = False  # offered only while its integration's account is signed in
 
     def requires_confirm(self, group: ToolGroup | None) -> bool:
-        if not self.writes:
+        if not self.writes or self.asks_elsewhere:
             return False
         if self.act_then_tell and group is not None and not group.requires_confirm:
             return False

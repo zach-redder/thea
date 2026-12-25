@@ -4,6 +4,7 @@ from thea_agent.api.v1 import (
     approvals,
     chat,
     control,
+    desktop,
     home,
     integrations,
     memory,
@@ -22,3 +23,4 @@ for module in (chat, sessions, memory, approvals, triggers, phone, push, stats, 
     router.include_router(module.router, dependencies=[Depends(require_token)])
 # Browsers can't send headers on a WebSocket, so /ws checks the token in its first message (realtime.py).
 router.include_router(realtime.router)
+router.include_router(desktop.router)

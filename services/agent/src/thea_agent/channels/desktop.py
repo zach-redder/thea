@@ -1,4 +1,153 @@
-"""Desktop channel: the Tauri app in apps/desktop. Also advertises the desktop bridge's tools while it's connected.
+"""Desktop channel: the app in apps/desktop, for as long as its socket is open (docs/desktop.md, ADR 0016).
 
-Not implemented yet. See docs/desktop.md.
+One app at a time; the newest wins. The agent only ever asks: the app shows Zach the request in its own
+window and answers with what happened. Closing the app ends everything that was waiting.
 """
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Literal, Protocol
+from uuid import UUID
+
+from thea_agent.tools.registry import ToolFailure
+from thea_contracts import (
+    DesktopAction,
+    DesktopCancel,
+    DesktopHello,
+    DesktopNote,
+    DesktopReport,
+    DesktopRequest,
+    DesktopResult,
+    ToDesktop,
+)
+
+logger = logging.getLogger(__name__)
+
+NOT_OPEN = "The THEA app isn't open on the computer."
+CLOSED = "The THEA app closed before that was done."
+KEEP_JOBS = 10
+
+
+class DesktopApp(Protocol):
+    async def send(self, message: ToDesktop) -> None: ...
+
+
+class StopSignal(Protocol):
+    async def stopped_since(self, moment: datetime) -> bool: ...
+
+
+@dataclass
+class Job:
+    """A coding session started on the PC. Kept in memory: a restart of the agent forgets it."""
+
+    id: UUID
+    task: str
+    folder: str
+    state: Literal["running", "done", "failed"] = "running"
+    output: str = ""
+
+
+async def _nobody(title: str, body: str) -> None: ...
+
+
+class DesktopLink:
+    def __init__(self, control: StopSignal, *, poll_s: float = 0.25) -> None:
+        self._control = control
+        self._poll_s = poll_s
+        self._app: DesktopApp | None = None
+        self._actions: frozenset[DesktopAction] = frozenset()
+        self._waiting: dict[UUID, asyncio.Future[DesktopResult]] = {}
+        self.jobs: list[Job] = []
+        self.on_report: Callable[[str, str], Awaitable[None]] = _nobody
+
+    @property
+    def connected(self) -> bool:
+        return self._app is not None
+
+    def allows(self, action: DesktopAction) -> bool:
+        return self._app is not None and action in self._actions
+
+    def attach(self, app: DesktopApp, hello: DesktopHello) -> None:
+        if app is not self._app:
+            self._drop_waiting()
+        self._app, self._actions = app, frozenset(hello.actions)
+
+    def detach(self, app: DesktopApp) -> None:
+        if app is not self._app:
+            return
+        self._app, self._actions = None, frozenset()
+        self._drop_waiting()
+
+    def _drop_waiting(self) -> None:
+        for future in self._waiting.values():
+            if not future.done():
+                future.set_exception(ToolFailure(CLOSED))
+        for job in self.jobs:  # a coding session ends with the app that ran it
+            if job.state == "running":
+                job.state, job.output = "failed", CLOSED
+
+    def receive(self, app: DesktopApp, result: DesktopResult) -> None:
+        future = self._waiting.get(result.request_id) if app is self._app else None
+        if future is not None and not future.done():
+            future.set_result(result)
+
+    async def ask(
+        self, action: DesktopAction, arguments: dict[str, Any], *, since: datetime, limit_s: float
+    ) -> DesktopResult | Literal["stopped", "timeout"]:
+        """`since`: when the turn began; a stop after that takes the question away."""
+        app = self._app
+        if app is None:
+            raise ToolFailure(NOT_OPEN)
+        if action not in self._actions:
+            raise ToolFailure("That's switched off in the THEA app on the computer.")
+        request = DesktopRequest(action=action, arguments=arguments)
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future[DesktopResult] = loop.create_future()
+        self._waiting[request.id] = future
+        deadline = loop.time() + limit_s
+        ended = False
+        try:
+            await self._send(app, request)
+            while True:
+                done, _ = await asyncio.wait({future}, timeout=self._poll_s)
+                if done:
+                    ended = True
+                    return future.result()
+                if await self._control.stopped_since(since):
+                    return "stopped"
+                if loop.time() >= deadline:
+                    return "timeout"
+        finally:
+            del self._waiting[request.id]
+            if not ended and app is self._app:
+                await self._send(app, DesktopCancel(request_id=request.id))
+
+    async def _send(self, app: DesktopApp, message: ToDesktop) -> None:
+        try:
+            await app.send(message)
+        except Exception as err:  # the socket went away between two messages
+            logger.warning("couldn't reach the desktop app (%s)", type(err).__name__)
+            self.detach(app)
+
+    async def note(self, title: str, body: str) -> bool:
+        """A native notification, if the app is there to show it."""
+        app = self._app
+        if app is None:
+            return False
+        await self._send(app, DesktopNote(title=title, body=body))
+        return self._app is app
+
+    def started(self, request_id: UUID, task: str, folder: str) -> None:
+        self.jobs = [*self.jobs, Job(request_id, task, folder)][-KEEP_JOBS:]
+
+    async def report(self, app: DesktopApp, report: DesktopReport) -> None:
+        job = next((j for j in self.jobs if j.id == report.request_id), None) if app is self._app else None
+        if job is None:
+            return
+        job.state, job.output = ("done" if report.ok else "failed"), report.output
+        await self.on_report("Claude Code is done" if report.ok else "Claude Code stopped", job.task)

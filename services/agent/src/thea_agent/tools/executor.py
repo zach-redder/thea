@@ -23,7 +23,7 @@ from jsonschema import Draft202012Validator
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.llm.claude_client import ToolUse
-from thea_agent.tools.registry import ToolContext, ToolFailure, ToolRegistry, ToolSpec
+from thea_agent.tools.registry import ToolContext, ToolDeclined, ToolFailure, ToolOutput, ToolRegistry, ToolSpec
 from thea_db.control_store import ControlStore, Decision, PendingApproval
 from thea_db.db import transaction
 from thea_db.repositories import tool_repo
@@ -71,12 +71,17 @@ class ToolOutcome:
     tool_use_id: str
     content: str
     is_error: bool
+    image: str | None = None
 
     def block(self) -> dict[str, Any]:
+        content: str | list[dict[str, Any]] = self.content
+        if self.image is not None:
+            source = {"type": "base64", "media_type": "image/jpeg", "data": self.image}
+            content = [{"type": "text", "text": self.content}, {"type": "image", "source": source}]
         return {
             "type": "tool_result",
             "tool_use_id": self.tool_use_id,
-            "content": self.content,
+            "content": content,
             "is_error": self.is_error,
         }
 
@@ -181,10 +186,21 @@ class ToolExecutor:
                 yield ToolOutcome(call.id, DECLINED["stopped"], is_error=True)
                 return
 
-        status, text = await self._execute(spec, call.input, ctx)
+        try:
+            status, text = await self._execute(spec, call.input, ctx)
+        except ToolDeclined as err:
+            decision = err.decision
+            by = "timeout" if decision == "timeout" else "zach"
+            await asyncio.to_thread(self._finish, call_row, "denied", by, None)
+            yield ToolFinished(ctx.session_id, call.id, spec.name, decision)
+            yield ToolOutcome(call.id, DECLINED[decision], is_error=True)
+            return
+        image = text.image if isinstance(text, ToolOutput) else None
+        if spec.asks_elsewhere and status == "done":
+            approved_by = "zach"
         await asyncio.to_thread(self._finish, call_row, status, approved_by, text if spec.keep_output else None)
         yield ToolFinished(ctx.session_id, call.id, spec.name, status)
-        yield ToolOutcome(call.id, fence(spec.name, text), is_error=status != "done")
+        yield ToolOutcome(call.id, fence(spec.name, text), is_error=status != "done", image=image)
 
     async def _tell(self, approval: PendingApproval) -> None:
         if self._on_waiting is None:
@@ -214,8 +230,10 @@ class ToolExecutor:
 
     async def _execute(self, spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> tuple[str, str]:
         try:
-            async with asyncio.timeout(self._tool_timeout_s):
+            async with asyncio.timeout(spec.timeout_s or self._tool_timeout_s):
                 return "done", await spec.handler(args, ctx)
+        except ToolDeclined:
+            raise
         except ToolFailure as err:
             return "error", str(err)
         except TimeoutError:

@@ -18,7 +18,8 @@ from redis.asyncio import Redis
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from thea_agent.channels.push import Notifier, SendPush, VapidKeys, send_web_push
+from thea_agent.channels.desktop import DesktopLink
+from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, send_web_push
 from thea_agent.channels.voice import VoiceClient
 from thea_agent.core.config import Settings
 from thea_agent.integrations.credentials import CredentialVault
@@ -49,6 +50,7 @@ from thea_agent.stats.habits import HabitBook, habit_tools
 from thea_agent.stats.numbers import StatsBook, stats_tool
 from thea_agent.stats.today import TodayView
 from thea_agent.tools.catalog import build_registry, make_platforms
+from thea_agent.tools.desktop import desktop_tools
 from thea_agent.tools.executor import ToolExecutor
 from thea_db.awareness_store import AwarenessStore
 from thea_db.control_store import ControlStore
@@ -86,6 +88,7 @@ class AppServices:
     reminders: ReminderBook
     voice: VoiceClient
     presence: PresenceStore
+    desktop: DesktopLink
     home: HomeAssistant
     whereabouts: Whereabouts
     syncs: list[Sync]  # background awareness jobs, one per connected integration
@@ -94,6 +97,7 @@ class AppServices:
 
 
 HTTP_TIMEOUT_S = 10.0
+REPORT_TTL_S = 4 * 60 * 60
 DEFAULT_WEB_URL = "http://localhost:3000"
 DEFAULT_VOICE_URL = "http://127.0.0.1:8010"
 
@@ -158,9 +162,15 @@ def assemble_services(
     )
     links = SessionLinks(LinkStore(redis), store)
     habits, stats, phone = HabitBook(session_factory), StatsBook(session_factory), PhoneStore(redis)
-    notifier = Notifier(session_factory, vapid, send=push_send)
+    desktop = DesktopLink(control)
+    notifier = Notifier(session_factory, vapid, send=push_send, desktop=desktop.note)
+
+    async def report(title: str, body: str) -> None:
+        await notifier.notify(Note(title, body, tag="desktop-code"), ttl_s=REPORT_TTL_S)
+
+    desktop.on_report = report
     reminders = ReminderBook(session_factory, notifier)
-    own = [*habit_tools(habits), stats_tool(stats), *reminder_tools(reminders)]
+    own = [*habit_tools(habits), stats_tool(stats), *reminder_tools(reminders), *desktop_tools(desktop)]
 
     async def known_devices() -> dict[str, tuple[str, str | None]]:
         def read() -> dict[str, tuple[str, str | None]]:
@@ -219,6 +229,7 @@ def assemble_services(
         reminders=reminders,
         voice=voice or VoiceClient(DEFAULT_VOICE_URL, None),
         presence=presence,
+        desktop=desktop,
         home=home,
         whereabouts=whereabouts,
         syncs=[

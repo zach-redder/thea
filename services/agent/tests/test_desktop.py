@@ -1,0 +1,286 @@
+"""The desktop bridge, agent side: asked over the app's own socket, confirmed there, gone when it closes."""
+
+import asyncio
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from redis import Redis as SyncRedis
+from redis.asyncio import Redis
+from redis.asyncio import Redis as AsyncRedis
+from sqlalchemy import Engine, insert, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from thea_agent.channels.desktop import DesktopLink
+from thea_agent.core.config import Settings, get_settings
+from thea_agent.core.services import _NoKeyLLM, assemble_services
+from thea_agent.llm.claude_client import ToolUse
+from thea_agent.main import create_app
+from thea_agent.tools.desktop import desktop_tools
+from thea_agent.tools.executor import ToolExecutor, ToolFinished, ToolOutcome
+from thea_agent.tools.registry import ToolContext, ToolFailure, ToolRegistry
+from thea_contracts import DesktopAction, DesktopHello, DesktopReport, DesktopRequest, DesktopResult
+from thea_db.control_store import ControlStore
+from thea_db.models.thea import Config, Conversations, ToolCalls, Tools
+from thea_db.repositories.tool_repo import ToolGroup
+from thea_db.session_store import SessionStore
+
+ALL = list(DesktopAction)
+TOKEN = "test-token"
+
+
+@pytest.fixture
+def make_client(
+    db_session: Session,
+    db_session_factory: sessionmaker[Session],
+    db_engine: Engine,
+    redis_url: str,
+    redis_client: SyncRedis,
+) -> Iterator[Callable[..., TestClient]]:
+    db_session.execute(insert(Config).values(name="THEA", default_model="model-big", fast_model="model-small"))
+    redis = AsyncRedis.from_url(redis_url, decode_responses=True)
+    stack = ExitStack()
+
+    def build(llm: Any) -> TestClient:
+        services = assemble_services(
+            engine=db_engine,
+            session_factory=db_session_factory,
+            redis=redis,
+            llm=llm,
+            extraction_llm=_NoKeyLLM(),
+            embedder=None,
+        )
+        settings = Settings(thea_api_token=SecretStr(TOKEN), environment="test")
+        app = create_app(settings, services=services)
+        app.dependency_overrides[get_settings] = lambda: settings
+        # Entered so every request shares one event loop (the async Redis client is bound to it).
+        client = stack.enter_context(TestClient(app))
+        return client
+
+    with stack:
+        yield build
+
+
+class NoStop:
+    stopped = False
+
+    async def stopped_since(self, moment: datetime) -> bool:
+        return self.stopped
+
+
+class FakeApp:
+    """The desktop app: keeps what it was sent, and answers requests with `reply`."""
+
+    def __init__(self, link: DesktopLink, reply: Callable[[DesktopRequest], DesktopResult | None]) -> None:
+        self.link, self.reply = link, reply
+        self.got: list[Any] = []
+
+    async def send(self, message: Any) -> None:
+        self.got.append(message)
+        if isinstance(message, DesktopRequest) and (answer := self.reply(message)) is not None:
+            self.link.receive(self, answer)
+
+    def attach(self, actions: list[DesktopAction] = ALL) -> None:
+        self.link.attach(self, DesktopHello(computer="test-pc", actions=actions))
+
+
+def says(status: Any, output: str = "", image: str | None = None) -> Callable[[DesktopRequest], DesktopResult]:
+    return lambda r: DesktopResult(request_id=r.id, status=status, output=output, image=image)
+
+
+def context() -> ToolContext:
+    return ToolContext(1, datetime.now(UTC), "UTC", None)
+
+
+@pytest.fixture
+def link() -> DesktopLink:
+    return DesktopLink(NoStop(), poll_s=0.01)
+
+
+def tool(link: DesktopLink, name: str) -> Any:
+    return next(t for t in desktop_tools(link) if t.name == name)
+
+
+async def test_tools_exist_only_while_the_app_is_connected(link: DesktopLink) -> None:
+    registry = ToolRegistry(desktop_tools(link))
+    groups = {"desktop_control": ToolGroup(1, "desktop_control", True, True, None)}
+    assert registry.offerable(groups) == []
+    app = FakeApp(link, says("done"))
+    app.attach()
+    assert "desktop_open" in registry.offerable(groups) and "desktop_command" in registry.offerable(groups)
+    link.detach(app)
+    assert registry.offerable(groups) == []
+
+
+async def test_the_app_decides_what_can_be_asked(link: DesktopLink) -> None:
+    FakeApp(link, says("done")).attach([DesktopAction.OPEN])
+    offered = {t.name for t in desktop_tools(link) if t.is_available()}
+    assert offered == {"desktop_open"}
+
+
+async def test_every_action_asks_in_the_app_whatever_the_settings_say(link: DesktopLink) -> None:
+    acting = [t for t in desktop_tools(link) if t.name != "desktop_jobs"]
+    assert len(acting) == 6 and all(t.writes and t.asks_elsewhere for t in acting)
+    assert not any(t.act_then_tell for t in acting)
+
+
+async def test_a_request_carries_exactly_what_was_asked(link: DesktopLink) -> None:
+    app = FakeApp(link, says("done", "Opened."))
+    app.attach()
+    result = await tool(link, "desktop_open").handler({"kind": "file", "target": "C:/x/lease.pdf"}, context())
+    assert result == "Opened."
+    assert app.got[0].action == "open" and app.got[0].arguments == {"kind": "file", "target": "C:/x/lease.pdf"}
+
+
+async def test_a_screenshot_comes_back_as_a_picture(link: DesktopLink) -> None:
+    FakeApp(link, says("done", "1280x720", image="aGk=")).attach()
+    result = await tool(link, "desktop_screenshot").handler({}, context())
+    assert result.image == "aGk="
+
+
+async def test_no_app_is_a_plain_failure(link: DesktopLink) -> None:
+    with pytest.raises(ToolFailure, match="isn't open"):
+        await tool(link, "desktop_screenshot").handler({}, context())
+
+
+async def test_closing_the_app_ends_what_was_waiting(link: DesktopLink) -> None:
+    app = FakeApp(link, lambda r: None)
+    app.attach()
+    waiting = asyncio.create_task(link.ask(DesktopAction.SCREENSHOT, {}, since=datetime.now(UTC), limit_s=5))
+    await asyncio.sleep(0.03)
+    link.detach(app)
+    with pytest.raises(ToolFailure, match="closed"):
+        await waiting
+
+
+async def test_stop_takes_the_question_away() -> None:
+    control = NoStop()
+    link = DesktopLink(control, poll_s=0.01)
+    app = FakeApp(link, lambda r: None)
+    app.attach()
+    waiting = asyncio.create_task(link.ask(DesktopAction.COMMAND, {"command": "x"}, since=datetime.now(UTC), limit_s=5))
+    await asyncio.sleep(0.03)
+    control.stopped = True
+    assert (await waiting) == "stopped"
+    assert app.got[-1].kind == "desktop_cancel" and app.got[-1].request_id == app.got[0].id
+
+
+async def test_no_answer_in_time_is_a_no(link: DesktopLink) -> None:
+    app = FakeApp(link, lambda r: None)
+    app.attach()
+    assert await link.ask(DesktopAction.READ, {}, since=datetime.now(UTC), limit_s=0.05) == "timeout"
+    assert app.got[-1].kind == "desktop_cancel"
+
+
+async def test_an_old_app_cannot_answer_for_the_new_one(link: DesktopLink) -> None:
+    old, new = FakeApp(link, says("done")), FakeApp(link, lambda r: None)
+    old.attach()
+    new.attach()
+    waiting = asyncio.create_task(link.ask(DesktopAction.READ, {}, since=datetime.now(UTC), limit_s=0.1))
+    await asyncio.sleep(0.02)
+    link.receive(old, DesktopResult(request_id=new.got[0].id, status="done", output="forged"))
+    link.detach(old)  # the old socket closing late must not take the new app down
+    assert link.connected
+    assert await waiting == "timeout"
+
+
+async def test_a_finished_coding_session_is_told_and_can_be_read(link: DesktopLink) -> None:
+    told: list[tuple[str, str]] = []
+
+    async def tell(title: str, body: str) -> None:
+        told.append((title, body))
+
+    link.on_report = tell
+    app = FakeApp(link, says("done", "Started."))
+    app.attach()
+    await tool(link, "desktop_code").handler({"folder": "C:/code/app", "task": "Fix the login test"}, context())
+    jobs = tool(link, "desktop_jobs")
+    assert "Fix the login test" in await jobs.handler({}, context()) and "running" in await jobs.handler({}, context())
+    await link.report(app, DesktopReport(request_id=app.got[0].id, ok=True, output="Fixed; 12 tests pass."))
+    assert "12 tests pass" in await jobs.handler({}, context())
+    # The words themselves stay out of the push: only that it's done.
+    assert told == [("Claude Code is done", "Fix the login test")]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("status", "logged", "by"), [("done", "done", "zach"), ("denied", "denied", "zach")])
+async def test_the_audit_log_shows_who_said_yes_or_no(
+    db_session: Session,
+    db_session_factory: sessionmaker[Session],
+    redis_url: str,
+    redis_client: Any,
+    status: str,
+    logged: str,
+    by: str,
+) -> None:
+    tool_id = db_session.scalar(insert(Tools).values(name="desktop_control", enabled=True).returning(Tools.id))
+    assert tool_id is not None
+    sid = db_session.scalar(
+        insert(Conversations).values(channel="web", started_at=datetime.now(UTC)).returning(Conversations.id)
+    )
+    assert sid is not None
+    link = DesktopLink(NoStop(), poll_s=0.01)
+    FakeApp(link, says(status, "secret clipboard")).attach()
+    redis = Redis.from_url(redis_url, decode_responses=True)
+    executor = ToolExecutor(
+        ToolRegistry(desktop_tools(link)), db_session_factory, ControlStore(redis), clock=lambda: datetime.now(UTC)
+    )
+    now = datetime.now(UTC) - timedelta(seconds=1)
+    groups = {"desktop_control": ToolGroup(tool_id, "desktop_control", True, True, None)}
+    events = [
+        e
+        async for e in executor.run(
+            ToolUse("t1", "desktop_read", {"what": "clipboard"}),
+            ctx=ToolContext(sid, now, "UTC", None),
+            groups=groups,
+            offered=["desktop_read"],
+            turn_started=now,
+        )
+    ]
+    await redis.aclose()
+    assert next(e for e in events if isinstance(e, ToolFinished)).status == status
+    assert next(e for e in events if isinstance(e, ToolOutcome)).is_error is (status != "done")
+    row = db_session.execute(select(ToolCalls.status, ToolCalls.approved_by, ToolCalls.result)).one()
+    assert (row.status, row.approved_by) == (logged, by)
+    assert "secret clipboard" not in str(row.result)  # what he copied is never kept
+
+
+@pytest.mark.integration
+async def test_tools_are_picked_again_once_the_cache_has_gone_cold(redis_url: str, redis_client: Any) -> None:
+    redis = Redis.from_url(redis_url, decode_responses=True)
+    store = SessionStore(redis)
+    await store.set_tools(1, ["get_weather"])
+    assert await store.get_tools(1, idle_s=300) == ["get_weather"]
+    await redis.expire("session:1:tools", 24 * 3600 - 301)
+    assert await store.get_tools(1, idle_s=300) is None
+    await redis.aclose()
+
+
+@pytest.mark.integration
+def test_the_app_connects_answers_and_disconnects(make_client: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make_client(fake_llm())
+    services = client.app.state.services  # type: ignore[attr-defined]
+    with client.websocket_connect("/api/v1/desktop") as ws:
+        ws.send_json({"type": "auth", "token": "wrong"})
+        with pytest.raises(Exception):  # noqa: B017  # starlette's disconnect
+            ws.receive_json()
+    assert not services.desktop.connected
+
+    with client.websocket_connect("/api/v1/desktop") as ws:
+        ws.send_json({"type": "auth", "token": TOKEN})
+        assert ws.receive_json() == {"type": "ready"}
+        ws.send_json({"kind": "desktop_hello", "computer": "test-pc", "actions": ["read"]})
+        assert ws.receive_json() == {"type": "attached"}
+        asked = client.portal.start_task_soon(  # type: ignore[union-attr]
+            lambda: services.desktop.ask(DesktopAction.READ, {"what": "clipboard"}, since=datetime.now(UTC), limit_s=5)
+        )
+        request = ws.receive_json()
+        assert request["kind"] == "desktop_request" and request["arguments"] == {"what": "clipboard"}
+        ws.send_json({"kind": "nonsense"})  # ignored, the socket stays open
+        ws.send_json({"kind": "desktop_result", "request_id": request["id"], "status": "done", "output": "hi"})
+        assert asked.result(timeout=5).output == "hi"
+    assert not services.desktop.connected

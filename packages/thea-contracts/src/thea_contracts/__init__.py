@@ -16,18 +16,38 @@ from thea_contracts.commands import (
     SynthesizeCommand,
     Transcript,
 )
+from thea_contracts.desktop import (
+    DesktopAction,
+    DesktopCancel,
+    DesktopHello,
+    DesktopNote,
+    DesktopReport,
+    DesktopRequest,
+    DesktopResult,
+    FromDesktop,
+    ToDesktop,
+)
 from thea_contracts.events import PhoneContext, Trigger, TriggerSource, VisionEvent, VoiceUtterance
 
 __all__ = [
     "MAX_RECORDING_BYTES",
     "SPEECH_SAMPLE_RATE",
     "Command",
+    "DesktopAction",
+    "DesktopCancel",
+    "DesktopHello",
+    "DesktopNote",
+    "DesktopReport",
+    "DesktopRequest",
+    "DesktopResult",
     "DeviceCommand",
+    "FromDesktop",
     "PhoneContext",
     "RoomSettings",
     "RoomStatus",
     "SpeakCommand",
     "SynthesizeCommand",
+    "ToDesktop",
     "Transcript",
     "Trigger",
     "TriggerSource",

@@ -56,6 +56,7 @@ TURN_DEADLINE_S = 90.0
 DEEP_REPLY_WORDS = 60
 # Tool rounds per turn before she stops and says so; a runaway loop costs money on every round.
 MAX_TOOL_ROUNDS = 6
+CACHE_LIFE_S = 5 * 60  # how long the provider keeps an unused prompt prefix
 # Which thea.tools group gates each awareness source; a source not listed here is never shown.
 AWARENESS_GROUPS = {
     "github": "github_manage",
@@ -366,10 +367,13 @@ class TurnRunner:
             return []
 
     async def _offered_tools(self, session_id: int, groups: dict[str, ToolGroup]) -> list[str]:
-        """The conversation's tool list: chosen on its first turn and then kept, so the prefix stays cached."""
+        """The conversation's tool list, kept so the prefix stays cached.
+
+        Chosen again only once the cache has expired anyway, so a desktop app opened since then counts.
+        """
         if self._tools is None:
             return []
-        kept = await self._store.get_tools(session_id)
+        kept = await self._store.get_tools(session_id, idle_s=CACHE_LIFE_S)
         if kept is not None:
             return kept
         offered = self._tools.registry.offerable(groups)
