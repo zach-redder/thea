@@ -230,6 +230,24 @@ async def test_the_watch_fills_in_steps_sleep_heart_rate_and_running(
     assert body["resting_heart_rate"]["value"] == 51 and body["vo2_max"]["value"] == 51
 
 
+async def test_a_day_with_a_pulse_but_no_steps_yet_still_counts(
+    client: TestClient, db_session: Session, db_session_factory: sessionmaker[Session]
+) -> None:
+    switch_on(db_session, "garmin_health", "garmin")
+    service = watch()
+    early = {
+        "calendarDate": ago(0),
+        "movement": {"steps": {"goal": 8000}},
+        "heartRate": {"restingValue": 51},
+        "intensityMinutes": {"moderate": 0, "vigorous": 0},
+    }
+    service.answers["GET /usersummary-service/v2/dailysummaries"] = {"data": [early]}
+    await GarminNumbers(Garmin("k", service.http), db_session_factory).run(NOW)
+    assert series(client, "body")["resting_heart_rate"]["value"] == 51
+    activity = series(client, "activity")
+    assert activity["exercise_minutes"]["value"] == 0 and "steps" not in activity
+
+
 async def test_the_watch_is_read_hourly_a_month_back_the_first_time(
     client: TestClient, db_session: Session, db_session_factory: sessionmaker[Session]
 ) -> None:

@@ -663,7 +663,11 @@ class PhraseList(BaseModel):
 
 
 class PhoneAction(BaseModel):
-    message: str | None = Field(default=None, min_length=1, max_length=MAX_MESSAGE_CHARS)
+    message: str | None = Field(default=None, max_length=MAX_MESSAGE_CHARS)  # None: the phrase on the button
+
+
+class PhoneReply(BaseModel):
+    reply: str  # written to be read out loud
 
 
 class Timing(BaseModel):

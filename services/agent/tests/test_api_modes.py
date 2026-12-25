@@ -1,7 +1,8 @@
 """The dashboard's and phone's endpoints for modes, phrases, transcripts, memory editing and timings."""
 
+import asyncio
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -15,6 +16,8 @@ from redis.asyncio import Redis as AsyncRedis
 from sqlalchemy import Engine, insert, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from thea_agent.api.v1 import phone
+from thea_agent.api.v1.schemas import StreamApproval, StreamDone
 from thea_agent.channels.voice import VoiceClient
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import _NoKeyLLM, assemble_services
@@ -150,6 +153,68 @@ def test_the_action_button_does_the_phrase_chosen_for_it(make: Callable[..., Tes
     assert client.post("/api/v1/phone/action", json={}).json()["reply"] == "Heading out, then."
     assert "traffic to work?" in str(llm.calls[0][0].messages[-1])
     assert client.post("/api/v1/phone/action", json={"message": "something else"}).json()["reply"] == "Sure."
+
+
+def test_what_he_says_to_the_action_button_is_answered_to_be_heard(
+    make: Callable[..., TestClient], fake_llm: Any
+) -> None:
+    llm = fake_llm(["Sure."])
+    client = make(llm)
+    assert client.post("/api/v1/phone/action", json={"message": "  "}).json() == {"reply": phone.NOTHING_HEARD}
+    assert llm.calls == []  # a press by accident costs nothing
+    assert client.post("/api/v1/phone/action", json={"message": "hello there"}).json() == {"reply": "Sure."}
+    assert "speaking out loud" in str(llm.calls[0][0])
+
+
+AT = datetime(2026, 12, 24, 18, tzinfo=UTC)
+ASKS = StreamApproval(approval_id="a", session_id=1, tool="t", summary="Send it", arguments={}, expires_at=AT)
+DONE = StreamDone(session_id=1, reply="All done.", created_at=AT)
+
+
+@pytest.mark.parametrize(
+    ("first", "said"), [([ASKS], phone.NEEDS_APPROVAL), ([], phone.STILL_WORKING)], ids=["approval", "slow"]
+)
+async def test_the_phone_isnt_kept_waiting_and_gets_the_answer_later(first: list[Any], said: str) -> None:
+    decided = asyncio.Event()
+    sent: list[str] = []
+
+    async def events() -> AsyncIterator[Any]:
+        for event in first:
+            yield event
+        await decided.wait()
+        yield DONE
+
+    async def later(reply: str) -> None:
+        sent.append(reply)
+
+    tasks: set[asyncio.Task[None]] = set()
+    assert await phone.answer_soon(events(), later, tasks, within_s=0.05) == said
+    assert sent == [] and len(tasks) == 1
+    decided.set()
+    await asyncio.gather(*tasks)
+    assert sent == ["All done."]
+
+
+async def test_a_quick_answer_isnt_also_sent_as_a_notification() -> None:
+    sent: list[str] = []
+
+    async def events() -> AsyncIterator[Any]:
+        yield DONE
+
+    async def later(reply: str) -> None:
+        sent.append(reply)
+
+    assert await phone.answer_soon(events(), later, set(), within_s=5) == "All done." and sent == []
+
+
+async def test_a_turn_that_breaks_still_answers() -> None:
+    async def events() -> AsyncIterator[Any]:
+        raise RuntimeError("private words")
+        yield DONE
+
+    async def later(reply: str) -> None: ...
+
+    assert await phone.answer_soon(events(), later, set(), within_s=5) == phone.BROKE
 
 
 def test_memories_are_added_and_corrected_by_hand(

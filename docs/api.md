@@ -146,7 +146,7 @@ notification on the phone once that's built.
 | Method | Path | Body / query | Purpose |
 |---|---|---|---|
 | POST | `/api/v1/phone/context` | `PhoneContext` (place, movement, battery, focus mode, now playing) | The phone pushes context on events (arriving home, focus changed). Only the fields sent change; null clears one. `{kept: false}` while privacy mode is on |
-| POST | `/api/v1/phone/action` | `{message?}` | Do the phrase chosen for the Action button, or `message` → the reply, as `/chat`. 409 when no phrase is chosen |
+| POST | `/api/v1/phone/action` | `{message?}` | Do `message`, or without one the phrase chosen for the Action button → `{reply}` within 25 seconds, written to be spoken. What takes longer or needs an okay follows as a notification. 409 without a message or a chosen phrase |
 | POST | `/api/v1/phone/share` | `{kind, content, title?}` | Share sheet -> "remember this". `kind`: link, note or text, up to 400 characters. 409 while privacy mode is on |
 | POST | `/api/v1/metrics/log` | `{samples: [{area, name, value, day?}]}` | Health numbers, one per local day; sending a day again replaces it |
 | GET | `/api/v1/projects` | — | Vercel, Supabase and Render projects as of the last sync: `{items: [{platform, name, state, health, checked_at}]}` |
@@ -199,7 +199,7 @@ curl -X POST http://localhost:8000/api/v1/chat \
 
 1. **Dictate Text** → store as `Message`.
 2. **Get Contents of URL**:
-   - URL `https://<server>.<tailnet>.ts.net/api/v1/chat`
+   - URL `https://<server>.<tailnet>.ts.net:8443/api/v1/chat`
    - method POST
    - headers `Authorization: Bearer <token>`, `Content-Type: application/json`
    - JSON body `{"message": Message, "channel": "phone"}`
@@ -207,13 +207,24 @@ curl -X POST http://localhost:8000/api/v1/chat \
 
 ### The Action button
 
-One press for the request that matters most. Choose the phrase under Settings,
-Phrases, "Put on the Action button". Then on the phone:
+Press, say it, and she does it and answers out loud. Make a Shortcut
+(Settings, "iPhone Action button" in the web app copies the address and key):
 
-- **iPhone 15 Pro or later:** make a Shortcut with **Get Contents of URL**
-  (POST `/api/v1/phone/action`, the two headers above, JSON body `{}`), then
-  **Get Dictionary Value** `reply` → **Speak Text**. Pick it under Settings,
-  Action Button, Shortcut. On older iPhones: Accessibility, Touch, Back Tap.
+1. **Dictate Text**, stop listening after a pause.
+2. **Get Contents of URL**: POST to `https://<server>.<tailnet>.ts.net:8443/api/v1/phone/action`,
+   header `Authorization: Bearer <token>`, JSON body with a text field `message` =
+   Dictated Text.
+3. **Get Dictionary Value** `reply`, then **Speak Text**.
+
+Then pick it on the phone under Settings, Action Button, Shortcut (iPhone 15 Pro
+or later; otherwise Accessibility, Touch, Back Tap). It also works as "Hey Siri,"
+plus the Shortcut's name.
+
+The reply comes within 25 seconds. If the work takes longer, or needs an okay,
+she says so and the result follows as a notification. Sending `{}` instead does
+the phrase marked "Put on the Action button" in Settings, for a second, silent
+Shortcut.
+
 - **Android:** the same request from Tasker or MacroDroid, on a widget or the
   side key.
 

@@ -156,6 +156,10 @@ def resting_heart_rate(day: Mapping[str, Any]) -> int | None:
     return (day.get("heartRate") or {}).get("restingValue") or None
 
 
+def worn(day: Mapping[str, Any]) -> bool:
+    return bool(steps(day) or resting_heart_rate(day))
+
+
 def slept_hours(night: Mapping[str, Any]) -> float | None:
     seconds = night.get("sleepTimeSeconds")
     return round(seconds / 3600, 2) if seconds else None
@@ -218,7 +222,7 @@ def _health_line(day: date, summary: Mapping[str, Any], night: Mapping[str, Any]
     if walked := steps(summary):
         goal = summary["movement"]["steps"].get("goal")
         parts.append(f"{walked:,} steps" + (f" (goal {goal:,})" if goal else ""))
-    if (minutes := active_minutes(summary)) is not None and walked:
+    if (minutes := active_minutes(summary)) is not None and worn(summary):
         parts.append(f"{minutes} active minutes")
     if hours := slept_hours(night):
         text = f"slept {hours:.1f} h"

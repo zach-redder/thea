@@ -1,3 +1,4 @@
+import { ActionButtonCard } from '@/components/action-button-card'
 import { BriefCard } from '@/components/brief-card'
 import { ConnectedAccounts } from '@/components/connected-accounts'
 import { ListeningToggle } from '@/components/listening-toggle'
@@ -26,6 +27,7 @@ export default function SettingsPage() {
           <VoiceCard />
           <RemarksToggle />
           <PushToggle />
+          <ActionButtonCard />
           <BriefCard />
           <SoundToggle />
           <PhraseList />

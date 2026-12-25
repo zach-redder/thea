@@ -192,7 +192,7 @@ API, from the PWA, iOS Shortcuts/Automations, or Android Tasker/MacroDroid:
   (home/away/arriving), battery, focus mode, current activity (driving,
   walking), upcoming alarm, now-playing, screen time. Sent by automations on
   events, not constantly. (Contract: `PhoneContext` in `thea_contracts`.)
-- `POST /api/v1/phone/action`: one press for your most important request, set up
+- `POST /api/v1/phone/action`: say it to the Action button and she does it, set up
   in [api.md](api.md#the-action-button).
 - `POST /api/v1/phone/share`: share a link, note or screenshot *to* THEA from
   the share sheet ("remember this").

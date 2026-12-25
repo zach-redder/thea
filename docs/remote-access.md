@@ -35,7 +35,7 @@ only.
 ## Hands-free and automations
 
 - **Siri / Shortcuts** and **Tasker** can call `POST /api/v1/chat` directly.
-  [api.md](api.md#examples) has a ready-made shortcut.
+  [api.md](api.md#the-action-button) has the Action button's shortcut.
 - Location automations ("when I arrive home") can post a message the same way.
 
 ## Later

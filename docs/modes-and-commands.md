@@ -62,7 +62,7 @@ playlist").
 - In a room, without her name, they also need **4 quiet seconds before**, and she mustn't be in the middle of a
   conversation. With her name, or typed, they always count.
 - A phrase stands for a request, not a permission: whatever would ask still asks.
-- One phrase can be the phone's Action button (`POST /api/v1/phone/action`).
+- One phrase can be what `POST /api/v1/phone/action` does when nothing was said, for a second Shortcut.
 
 ## Transcripts
 

@@ -240,6 +240,9 @@ export class ApiError extends Error {
 }
 
 const BASE_URL = process.env.NEXT_PUBLIC_THEA_API_URL ?? 'http://localhost:8000'
+
+/** What the Action button's Shortcut calls (docs/api.md#the-action-button). */
+export const ACTION_BUTTON_URL = `${BASE_URL}/api/v1/phone/action`
 const TOKEN_KEY = 'thea.api_token'
 
 /** The personal API token is pasted once per device (pairing) and kept locally, never baked into the bundle. */

@@ -4,20 +4,27 @@ THEA -> phone goes the other way, over Web Push (docs/integrations.md#phone).
 """
 
 import asyncio
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 from fastapi import APIRouter, HTTPException, status
 
 from thea_agent.api.v1.schemas import (
     ChatRequest,
-    ChatResponse,
     PhoneAction,
     PhoneContextResponse,
+    PhoneReply,
     ShareRequest,
     ShareResponse,
+    StreamApproval,
+    StreamDone,
+    StreamError,
+    StreamEvent,
 )
 from thea_agent.api.v1.timed import timed
-from thea_agent.api.v1.turns import run_turn, stream_turn
+from thea_agent.api.v1.turns import stream_turn
 from thea_agent.channels.base import ChannelKind
+from thea_agent.channels.push import Note
 from thea_agent.core.services import AppServices, Services
 from thea_agent.memory.operations import MemoryOp
 from thea_agent.stats.habits import utc_now
@@ -26,6 +33,15 @@ from thea_db.db import transaction
 from thea_db.repositories import config_repo, memory_repo, mode_repo, phrase_repo
 
 router = APIRouter(prefix="/phone", tags=["phone"])
+
+logger = logging.getLogger(__name__)
+
+ANSWER_WITHIN_S = 25.0
+REPLY_TTL_S = 60 * 60
+NEEDS_APPROVAL = "I need your okay for that. It's in your notifications."
+STILL_WORKING = "Still working on it. I'll send you a notification when it's done."
+NOTHING_HEARD = "I didn't catch anything."
+BROKE = "Something went wrong on my end. Try that again."
 
 MAX_TITLE_CHARS = 80  # with the longest content, still fits in one memory
 
@@ -53,20 +69,65 @@ async def push_context(context: PhoneContext, services: Services) -> PhoneContex
     return PhoneContextResponse(kept=True)
 
 
+async def answer_soon(
+    events: AsyncIterator[StreamEvent],
+    later: Callable[[str], Awaitable[None]],
+    tasks: set[asyncio.Task[None]],
+    *,
+    within_s: float,
+) -> str:
+    """Her reply, or after `within_s` (or once she needs an okay) a word that it's coming: `later` gets it then.
+
+    A Shortcut gives up on a request that takes too long, and an approval can take two minutes.
+    """
+    first: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+
+    async def run() -> None:
+        reply = BROKE
+        try:
+            async for event in events:
+                if isinstance(event, StreamApproval) and not first.done():
+                    first.set_result(NEEDS_APPROVAL)
+                if isinstance(event, StreamDone | StreamError) and event.reply:
+                    reply = event.reply
+        except Exception as err:  # never log the words
+            logger.error("a turn from the phone failed (%s)", type(err).__name__)
+        if first.done():
+            await later(reply)
+        else:
+            first.set_result(reply)
+
+    task = asyncio.create_task(run())
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+    await asyncio.wait({first}, timeout=within_s)
+    if not first.done():
+        first.set_result(STILL_WORKING)
+    return first.result()
+
+
 @router.post("/action")
-async def action_button(request: PhoneAction, services: Services) -> ChatResponse:
-    """The Action button: does the phrase chosen for it, or the message sent along. Whatever would ask still asks."""
+async def action_button(request: PhoneAction, services: Services) -> PhoneReply:
+    """The Action button: does what was dictated, or the phrase chosen for it. Whatever would ask still asks."""
 
     def chosen() -> str | None:
         with transaction(services.session_factory) as session:
             phrase = phrase_repo.on_button(session)
             return phrase.phrase if phrase else None
 
-    message = request.message or await asyncio.to_thread(chosen)
+    message = request.message if request.message is not None else await asyncio.to_thread(chosen)
     if message is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "No phrase is on the button yet. Choose one in the app.")
-    turn = stream_turn(services.runner, ChatRequest(message=message, channel=ChannelKind.PHONE))
-    return await run_turn(timed(turn, services.timings, ChannelKind.PHONE))
+    if not message.strip():
+        return PhoneReply(reply=NOTHING_HEARD)
+
+    async def later(reply: str) -> None:
+        await services.notifier.notify(Note("THEA", reply, tag="phone-reply"), ttl_s=REPLY_TTL_S)
+
+    # The phone reads the reply out, so it's written like speech.
+    turn = stream_turn(services.runner, ChatRequest(message=message, channel=ChannelKind.VOICE))
+    events = timed(turn, services.timings, ChannelKind.PHONE)
+    return PhoneReply(reply=await answer_soon(events, later, services.background, within_s=ANSWER_WITHIN_S))
 
 
 @router.post("/share")

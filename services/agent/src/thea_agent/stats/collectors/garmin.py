@@ -17,6 +17,7 @@ from thea_agent.integrations.garmin import (
     slept_hours,
     steps,
     whatever_answers,
+    worn,
 )
 from thea_agent.stats.collectors.base import DAYS, Collector, Found
 
@@ -54,13 +55,12 @@ class GarminNumbers(Collector):
         miles: dict[date, float] = defaultdict(float)
         for run in runs:
             miles[date.fromisoformat(run["startTimeLocal"][:10])] += float(run.get("distance") or 0) / METERS_PER_MILE
-        worn = {d: s for d, s in summaries.items() if steps(s)}
         found: Found = {
-            ("activity", "steps", None): {d: steps(s) for d, s in worn.items()},
-            ("activity", "exercise_minutes", "min"): {d: active_minutes(s) for d, s in worn.items()},
+            ("activity", "steps", None): {d: steps(s) for d, s in summaries.items()},
+            ("activity", "exercise_minutes", "min"): {d: active_minutes(s) for d, s in summaries.items() if worn(s)},
             ("activity", "running_miles", "mi"): {d: round(m, 2) for d, m in miles.items()},
             ("sleep", "hours", "h"): {d: slept_hours(n) for d, n in nights.items()},
-            ("body", "resting_heart_rate", "bpm"): {d: resting_heart_rate(s) for d, s in worn.items()},
+            ("body", "resting_heart_rate", "bpm"): {d: resting_heart_rate(s) for d, s in summaries.items()},
             ("body", "vo2_max", None): vo2,
         }
         self._read_at, self.days_back = now, DAYS
