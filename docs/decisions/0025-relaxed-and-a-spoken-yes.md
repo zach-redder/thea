@@ -24,7 +24,8 @@ the short everyday list. She even asked before going to sleep. And a question co
   `requires_confirm` of the `desktop_control` row, so no new column; a missing row or a fresh seed means careful.
 - **A yes or no can be said or typed.** `runtime/answers.py` matches the whole message against a short list of phrases
   before any turn starts. The model is never involved.
-  - No counts from anyone. Yes doesn't count from another voice, from one she can't place, or when it may be her own.
+  - No counts from anyone. Yes doesn't count from another voice, from one she can't place, or when it may be her own. When it may have
+    been said to someone else, she asks whether it was for her.
   - Nor when several things wait, or when the question came up less than a second ago.
   - `home_secure` needs a voice she recognises, or a tap.
   - The desktop app says when a question is on screen and takes the answer over its own socket, for that one question.

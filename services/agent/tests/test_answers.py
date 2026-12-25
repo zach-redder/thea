@@ -277,6 +277,21 @@ def test_a_voice_she_cannot_place_is_asked_again(client: TestClient, speaker: Sp
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("unsure", [{"uncalled": True}, {"addressed": 0.5}])
+def test_a_yes_that_may_not_be_for_her_is_checked_and_a_no_just_counts(
+    client: TestClient, speaker: Speaker, unsure: dict[str, Any]
+) -> None:
+    """ "Yeah" said into the phone while a question of hers is still open."""
+    decision = waiting(client)
+    hear(client, "Yeah.", speaker="owner", **unsure)
+    until(lambda: speaker.said)
+    assert decision() is None
+    assert speaker.said[-1].endswith("?")
+    hear(client, "No.", speaker="owner", **unsure)
+    assert decision() == "denied"
+
+
+@pytest.mark.integration
 def test_typed_and_on_the_phone(client: TestClient) -> None:
     decision = waiting(client)
 

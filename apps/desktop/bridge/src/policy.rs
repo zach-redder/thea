@@ -118,12 +118,14 @@ impl Plan {
                 steps.iter().any(|s| s.asks(wary)) || types_something_risky(steps, wary) || edits_in_between(steps)
             }
             Plan::Files(FileJob::Trash(_)) => outside, // it can be taken out of the bin again
+            Plan::Files(FileJob::Append { path, .. }) if wary && script(path) => true, // half a command looks harmless
             Plan::Files(FileJob::Write { path, text } | FileJob::Append { path, text }) => {
                 (outside && runs(path)) || (wary && (shortcut(path) || (script(path) && !harmless_script(path, text))))
             }
             Plan::Files(FileJob::Move { from, to } | FileJob::Copy { from, to }) => {
                 // Turned into a script by its new name, after what's in it was let through as a document.
-                (outside && runs(to)) || (wary && (script(to) || shortcut(to)) && from.extension() != to.extension())
+                let new_script = script(to) && (from.extension() != to.extension() || foreign(from));
+                (outside && runs(to)) || (wary && (shortcut(to) || new_script))
             }
             Plan::Files(_) => false,
         }
@@ -541,8 +543,8 @@ static ELSEWHERE: LazyLock<Regex> =
 /// Words that aren't what they seem: put together from pieces, so no pattern can tell what it runs.
 static DISGUISED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r#"(?i)`\S|['"]\s*\+\s*['"]|\[char|&\s*[($]|['"]\s*-f\s|-join\b|\b(set-alias|new-alias|sal)\b|createshortcut"#,
-        r"|\b(ping|test-connection|test-netconnection|tnc)\b[^|;\n]*[$(]", // a name looked up can carry words out
+        r#"(?i)`\S|['"]\s*\+\s*['"]|\[char|&\s*[($]|(^|[\s;|{(])\.\s*[($]|['"]\s*-f\b|\w\^\w|-join\b|\b(set-alias|new-alias|sal)\b|createshortcut"#,
+        r"|\b(ping|test-connection|test-netconnection|tnc)\b[^|;\n]*[$(@%]", // a name looked up can carry words out
         r"|\b(python|py|node|deno|ruby|perl)\b[^|;\n]*\b(urllib|requests|socket|http|https|fetch|net|child_process)\b",
     ))
     .expect("a valid pattern")
@@ -584,6 +586,12 @@ fn slips_past(typed: &str) -> bool {
     counts(typed) || DISGUISED.is_match(typed)
 }
 
+/// How program code reaches the web or starts another program.
+static GOES_OUT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(urllib|requests|httpx|aiohttp|socket|child_process|subprocess|os\.(system|popen)|xmlhttp\w*)\b|\b(fetch|eval|exec)\s*\(")
+        .expect("a valid pattern")
+});
+
 fn ends_in(path: &Path, kinds: &[&str]) -> bool {
     path.extension().is_some_and(|e| kinds.iter().any(|kind| e.eq_ignore_ascii_case(kind)))
 }
@@ -591,7 +599,14 @@ fn ends_in(path: &Path, kinds: &[&str]) -> bool {
 const SHELL: &[&str] = &["ps1", "psm1", "bat", "cmd"];
 
 fn script(path: &Path) -> bool {
-    ends_in(path, SHELL) || ends_in(path, &["vbs", "js", "wsf", "hta", "reg", "py", "pyw", "sh"])
+    ends_in(path, SHELL)
+        || ends_in(
+            path,
+            &[
+                "vbs", "vbe", "js", "jse", "mjs", "cjs", "wsf", "wsh", "hta", "reg", "py", "pyw", "sh", "rb", "pl",
+                "ahk", "psd1", "scr", "com", "exe", "msi", "jar",
+            ],
+        )
 }
 
 /// Opens as a program by its name, whatever it points to (`act::pick_app`).
@@ -601,7 +616,7 @@ fn shortcut(path: &Path) -> bool {
 
 /// A command mustn't get through by way of a file. Program code has `+` and backticks of its own.
 fn harmless_script(path: &Path, text: &str) -> bool {
-    let tricks = if ends_in(path, SHELL) { slips_past(text) } else { counts(text) };
+    let tricks = if ends_in(path, SHELL) { slips_past(text) } else { counts(text) || GOES_OUT.is_match(text) };
     !tricks && !DESTRUCTIVE.is_match(text) && !SECRETS.is_match(text)
 }
 
@@ -1287,6 +1302,7 @@ mod tests {
             file(r"C:\code\page.js", "const a = `x${b}`; fetch"),
             file(r"C:\notes\curl.md", "curl https://example.test"),
             run("ping example.test"),
+            run("& \"C:\\Program Files\\x\\x.exe\" --help"),
             run("git log --format=%s"),
             run("Get-ChildItem | Sort-Object Name -Descending"),
         ] {
@@ -1308,6 +1324,15 @@ mod tests {
             run("ping \"$x.example.test\""),
             run("python -c \"import urllib.request as u; u.urlopen(a)\""),
             run("$s.CreateShortcut('a.lnk')"),
+            file(r"C:\code\x.py", "import urllib.request as u\nu.urlopen(a)"),
+            file(r"C:\code\x.mjs", "require('child_process')"),
+            Plan::Files(FileJob::Append { path: r"C:\code\x.ps1".into(), text: "rl x".into() }),
+            Plan::Files(FileJob::Move { from: r"C:\a.lnk".into(), to: r"C:\Users\me\Desktop\a.lnk".into() }),
+            Plan::Files(FileJob::Copy { from: r"C:\Users\me\Downloads\a.ps1".into(), to: r"C:\code\a.ps1".into() }),
+            run(". $x y"),
+            run("'{0}url' -f('c')"),
+            run("cmd /c c^url x"),
+            run("ping @x"),
         ] {
             assert!(asked.asks(Caution::Screen), "{asked:?}");
         }

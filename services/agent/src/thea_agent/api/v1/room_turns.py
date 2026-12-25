@@ -118,7 +118,12 @@ def ask_aloud(services: AppServices, title: str) -> None:
 
 async def hear(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None]) -> None:
     """A yes or no goes to what she's asking; anything else is a request."""
-    settled = await services.answers.settle(heard.transcript, speaker=heard.speaker, over_her=heard.over_her)
+    settled = await services.answers.settle(
+        heard.transcript,
+        speaker=heard.speaker,
+        over_her=heard.over_her,
+        for_her=heard.addressed >= ANSWER_FROM and not heard.uncalled,
+    )
     if settled is not None and services.room_voice is not None:
         services.room_voice[0].carry_on()
     if settled in SAY:

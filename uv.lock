@@ -3641,7 +3641,7 @@ wheels = [
 
 [[package]]
 name = "thea-agent"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "services/agent" }
 dependencies = [
     { name = "anthropic" },
@@ -3692,7 +3692,7 @@ dev = [
 
 [[package]]
 name = "thea-contracts"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "packages/thea-contracts" }
 dependencies = [
     { name = "pydantic" },
@@ -3703,7 +3703,7 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.9" }]
 
 [[package]]
 name = "thea-db"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "packages/thea-db" }
 dependencies = [
     { name = "pgvector" },
@@ -3731,7 +3731,7 @@ provides-extras = ["schema"]
 
 [[package]]
 name = "thea-home"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "services/home" }
 dependencies = [
     { name = "fastapi" },
@@ -3754,7 +3754,7 @@ requires-dist = [
 
 [[package]]
 name = "thea-vision"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "services/vision" }
 dependencies = [
     { name = "fastapi" },
@@ -3784,7 +3784,7 @@ provides-extras = ["models"]
 
 [[package]]
 name = "thea-voice"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "services/voice" }
 dependencies = [
     { name = "fastapi" },

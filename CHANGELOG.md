@@ -6,6 +6,13 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.3.1 (2026-12-25)
+
+### Fixed
+
+- A "yeah" you say to someone else, while a question of hers is still open, no longer counts as a yes. She checks with you.
+- More ways to hide a command on the PC now ask: in a script, a shortcut or behind tricks.
+
 ## 0.3.0 (2026-12-25)
 
 ### New

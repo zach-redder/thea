@@ -16,9 +16,9 @@ from thea_agent.tools.executor import APPROVAL_TIMEOUT_S
 from thea_db.control_store import ControlStore
 
 Meaning = Literal["yes", "no", "no, but"]
-# What came of it. who: couldn't tell whose voice; several: which one?; tap: too important for a voice she can't be
-# sure of; ignored: a yes that isn't his to give.
-Settled = Literal["yes", "no", "no, but", "who", "several", "tap", "ignored"]
+# What came of it. who: couldn't tell whose voice; for me: maybe said to someone else; several: which one?; tap: too
+# important for a voice she can't be sure of; ignored: a yes that isn't his to give.
+Settled = Literal["yes", "no", "no, but", "who", "for me", "several", "tap", "ignored"]
 Speaker = Literal["owner", "other", "unclear"]
 
 NEEDS_HIS_VOICE = frozenset({"home_secure"})
@@ -26,6 +26,7 @@ TOO_FRESH_S = 1.0  # a yes this soon was meant for whatever came before the ques
 
 SAY: dict[Settled, str] = {
     "who": "I can't tell whose voice that is. Say a few more words, or tap it. Is that a yes?",
+    "for me": "Was that a yes for me?",
     "several": "There's more than one thing waiting for you. Tap the one you mean.",
     "tap": "That one I only do when I'm sure it's you, so tap it.",
 }
@@ -63,9 +64,12 @@ class Answers:
         self._desktop = desktop
         self._clock = clock
 
-    async def settle(self, said: str, *, speaker: Speaker | None = None, over_her: bool = False) -> Settled | None:
+    async def settle(
+        self, said: str, *, speaker: Speaker | None = None, over_her: bool = False, for_her: bool = True
+    ) -> Settled | None:
         """None: that wasn't an answer, or nothing was asked. `speaker` is None for someone signed in, or a voice
-        with nothing to compare it with. `over_her`: she was talking, so it may be her own voice."""
+        with nothing to compare it with. `over_her`: she was talking, so it may be her own voice.
+        `for_her`: False when it may have been said to someone else, or into a phone."""
         meant = meaning(said)
         if meant is None:
             return None
@@ -88,6 +92,8 @@ class Answers:
             return "ignored"
         if speaker == "unclear":
             return "who"
+        if not for_her:
+            return "for me"
         if len(ages) > 1:
             return "several"
         if question is not None:
