@@ -6,6 +6,13 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.4.1 (2026-12-25)
+
+### Fixed
+
+- Once she has read your screen, files or anything from outside, a script she writes on the PC is free only if it's Python or JavaScript
+  using parts known to stay on this computer. Anything she doesn't recognise asks, instead of only what's known to be bad.
+
 ## 0.4.0 (2026-12-25)
 
 ### New

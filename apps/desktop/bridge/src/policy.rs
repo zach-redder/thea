@@ -585,24 +585,91 @@ fn counts(typed: &str) -> bool {
 
 /// The same, or hides what it is.
 fn slips_past(typed: &str) -> bool {
-    counts(typed) || DISGUISED.is_match(typed) || (INTERPRETER.is_match(typed) && GOES_OUT.is_match(typed))
+    counts(typed) || DISGUISED.is_match(typed) || (INTERPRETER.is_match(typed) && !code_stays_here(typed))
 }
 
 static INTERPRETER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b(python\w*|pyw?|node|deno|bun|ruby|perl)\b").expect("a valid pattern"));
 
 /// How program code reaches the web or starts another program. A backstop, like every list here: it catches the
-/// usual ways, not every way there is.
+/// usual ways that need no module. For modules it's the other way round (`KNOWN_IMPORTS`).
 static GOES_OUT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)\b(urllib\d?|requests|httpx|aiohttp|websockets?|socket|http\.client|smtplib|ftplib|telnetlib|paramiko",
         r"|ctypes|importlib|__import__|runpy|multiprocessing|child_process|worker_threads|subprocess|xmlhttp\w*",
         r"|os\.(system|popen|startfile|exec\w+|spawn\w+|posix_spawn\w*)|open-uri|net/\w+|lwp|webbrowser)\b",
+        r"|\.(system|popen|startfile|exec[vl]\w*|spawn\w*|posix_spawn\w*)\b|\bsys\s*\.\s*modules\b",
+        r"|\b(getattr|attrgetter|methodcaller|globals|locals|vars|__builtins__|globalThis|activexobject|wscript|getobject|sendbeacon|eventsource)\b",
+        r"|\bprocess\s*\.\s*(binding|dlopen|mainModule|getBuiltinModule)\b|\bFunction\s*\(|=\s*fetch\b",
         r"|\bfrom\s+os\s+import\b|\b(fetch|eval|exec|import|system|popen|spawn)\s*\(|%x\W",
         r#"|['"](node:)?(https?|http2|net|dgram|tls|dns|vm|cluster)['"]"#,
     ))
     .expect("a valid pattern")
 });
+
+/// Imports of modules that can't reach the web or start a program. A list of what's known to be fine, so that a module
+/// nobody thought of asks.
+static KNOWN_IMPORTS: LazyLock<Regex> = LazyLock::new(|| {
+    const PYTHON: &str = concat!(
+        r"(?:__future__|abc|argparse|array|base64|bisect|calendar|collections|colorsys|contextlib|copy|csv|dataclasses",
+        r"|datetime|decimal|difflib|enum|fractions|functools|glob|hashlib|heapq|io|itertools|json|locale|logging|math",
+        r"|numbers|operator|os|pathlib|pprint|random|re|secrets|statistics|string|struct|sys|textwrap|time|typing",
+        r"|unicodedata|unittest|uuid|zoneinfo)(?:\.(?:abc|path))?",
+    );
+    const SCRIPT: &str = concat!(
+        r#"['"](?:(?:node:)?(?:assert|buffer|crypto|events|fs|fs/promises|os|path|perf_hooks|readline|string_decoder"#,
+        r#"|timers|timers/promises|url|util)|react|\.\.?/[\w./-]+)['"]"#,
+    );
+    Regex::new(&format!(
+        r#"(?x)
+        \bfrom[\x20\t]+{PYTHON}[\x20\t]+import\b
+        | \bimport[\x20\t]+{PYTHON}(?:[\x20\t]+as[\x20\t]+\w+)?(?:[\x20\t]*,[\x20\t]*{PYTHON}(?:[\x20\t]+as[\x20\t]+\w+)?)*[\x20\t]*(?:[;\#\r\n"']|$)
+        | \bimport\s+(?:[\w$*{{}},\s]+\sfrom\s+)?{SCRIPT}
+        | \brequire\(\s*{SCRIPT}\s*\)
+        "#
+    ))
+    .expect("a valid pattern")
+});
+static IMPORTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(import|require)\b").expect("a valid pattern"));
+/// Python's way around names: `x.__class__.__subclasses__()`. What a class or a module ordinarily has is fine.
+static UNDERSCORES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"__\w+__").expect("a valid pattern"));
+const ORDINARY: &[&str] = &[
+    "__name__",
+    "__main__",
+    "__file__",
+    "__doc__",
+    "__init__",
+    "__str__",
+    "__repr__",
+    "__len__",
+    "__iter__",
+    "__next__",
+    "__eq__",
+    "__hash__",
+    "__lt__",
+    "__enter__",
+    "__exit__",
+    "__post_init__",
+    "__future__",
+    "__all__",
+    "__version__",
+];
+/// `python -m x` runs a module; ruby and perl take a program on the command line that isn't read here.
+static RUNS_A_MODULE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(?:python\w*|pyw?)(?:\.exe)?\b.*?\s-m\s*(\S+)").expect("a valid pattern"));
+static UNREAD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(ruby|perl)(\.exe)?\b.*\s-\w*e").expect("a valid pattern"));
+const MODULES_TO_RUN: &[&str] = &["pytest", "unittest", "mypy", "ruff", "black", "venv", "json.tool", "calendar"];
+
+/// Whether program code (Python or JavaScript) does nothing but work on this PC, as far as can be read.
+fn code_stays_here(text: &str) -> bool {
+    let rest = KNOWN_IMPORTS.replace_all(text, " ");
+    !GOES_OUT.is_match(text)
+        && !IMPORTS.is_match(&rest)
+        && !UNREAD.is_match(text)
+        && UNDERSCORES.find_iter(text).all(|name| ORDINARY.contains(&name.as_str()))
+        && RUNS_A_MODULE.captures_iter(text).all(|run| MODULES_TO_RUN.contains(&&run[1]))
+}
 
 fn ends_in(path: &Path, kinds: &[&str]) -> bool {
     path.extension().is_some_and(|e| kinds.iter().any(|kind| e.eq_ignore_ascii_case(kind)))
@@ -628,7 +695,12 @@ fn shortcut(path: &Path) -> bool {
 
 /// A command mustn't get through by way of a file. Program code has `+` and backticks of its own.
 fn harmless_script(path: &Path, text: &str) -> bool {
-    let tricks = if ends_in(path, SHELL) { slips_past(text) } else { counts(text) || GOES_OUT.is_match(text) };
+    let tricks = if ends_in(path, SHELL) {
+        slips_past(text)
+    } else {
+        // Only these two are read; Ruby, VBScript and the rest would need lists of their own.
+        !ends_in(path, &["py", "pyw", "js", "mjs", "cjs"]) || counts(text) || !code_stays_here(text)
+    };
     !tricks && !DESTRUCTIVE.is_match(text) && !SECRETS.is_match(text)
 }
 
@@ -1368,6 +1440,68 @@ mod tests {
         for place in [Place::Starts, Place::Terminal] {
             assert!(there(&["& ('cu' + 'rl.exe') x", "+enter"], place));
             assert!(there(&["rl x.test", "+home", "cu", "+enter"], place), "put together out of order");
+        }
+    }
+
+    #[test]
+    fn program_code_is_free_only_with_modules_known_to_stay_here() {
+        let py = |text: &str| Plan::Files(FileJob::Write { path: r"C:\code\x.py".into(), text: text.into() });
+        let js = |text: &str| Plan::Files(FileJob::Write { path: r"C:\code\x.mjs".into(), text: text.into() });
+        let other = |path: &str| Plan::Files(FileJob::Write { path: path.into(), text: "x = 1".into() });
+        for free in [
+            py("import csv, json\nfrom collections import Counter\nprint(Counter(a))"),
+            py("import datetime as dt\nfrom pathlib import Path\nif __name__ == '__main__':\n    main()"),
+            py("def __init__(self):\n    self.total = sum(rows)"),
+            js("import { readFile } from 'node:fs/promises'\nimport { a } from './a.js'"),
+            js("const fs = require('fs')\nconsole.log(fs.readdirSync('.'))"),
+            run("python -c \"import math; print(math.pi)\""),
+            run("python report.py --month 3"),
+            run("python -m pytest -q"),
+            run("node --version"),
+            run("git add node.js"),
+        ] {
+            assert!(!free.asks(Caution::Screen), "{free:?}");
+            assert!(!free.asks(Caution::None), "{free:?}");
+        }
+        for asked in [
+            py("import _socket"),
+            py("import asyncio\nasyncio.open_connection(a, 80)"),
+            py("from http import client"),
+            py("import json, _winapi"),
+            py("import json as j, pty"),
+            py("import json; import nt"),
+            py("import \\\n  _socket"),
+            py("from . import other"),
+            py("import os as o\nrun = o.startfile\nrun(a)"),
+            py("import os as o\no.execv(a, b)"),
+            py("import os\ngetattr(os, 'sys' + 'tem')(a)"),
+            py("().__class__.__base__.__subclasses__()"),
+            py("globals()[a](b)"),
+            py("import operator, os\noperator.attrgetter(a)(os)(b)"),
+            py("__builtins__[a](b)"),
+            py("import sys\nsys.modules['os']"),
+            js("import x from 'undici'"),
+            js("import 'left-pad'"),
+            js("const r = require\nr(a)"),
+            js("const f = fetch\nf(a)"),
+            js("globalThis['fe' + 'tch'](a)"),
+            js("process.binding('spawn_sync')"),
+            js("new Function(a)()"),
+            js("new ActiveXObject(a)"),
+            js("new XMLHttpRequest()"),
+            js("navigator.sendBeacon(a)"),
+            other(r"C:\code\x.rb"),
+            other(r"C:\code\x.pl"),
+            other(r"C:\code\x.vbs"),
+            other(r"C:\code\x.hta"),
+            other(r"C:\code\x.sh"),
+            run("python -c \"import _socket\""),
+            run("python -m asyncio"),
+            run("ruby -e 'x'"),
+            run("perl -e 'x'"),
+        ] {
+            assert!(asked.asks(Caution::Screen), "{asked:?}");
+            assert!(!asked.asks(Caution::None), "{asked:?}");
         }
     }
 

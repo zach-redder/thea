@@ -129,7 +129,7 @@ something for 20 seconds, she may say one thing about it, and usually doesn't
   | THEA has read | Asks first |
   |---|---|
   | Nothing | Deleting for good, installing, uploading, publishing, registry and service changes, Shift+Delete, Enter in a chat or mail program |
-  | Your screen or your files | Also commands that reach another computer or the web, run something from Downloads, or hide what they do |
+  | Your screen or your files | Also commands that reach another computer or the web, run something from Downloads, or hide what they do; and scripts, unless they are Python or JavaScript using only modules known to stay on this PC (`KNOWN_IMPORTS` in `policy.rs`) |
   | Mail, web pages, downloads, or words that may not be yours | **Only when "Relaxed about permission" is off:** also any command that does more than show something, files that can run, the Recycle Bin, unknown web pages, downloaded files, the clipboard, Claude Code. When it's on, the same as the row above |
 
   Everything else just happens: clicking, typing, searching, opening programs, pages and documents, moving windows
