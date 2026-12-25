@@ -326,22 +326,52 @@ pub fn open_app(id: &str) -> Result<(), String> {
         .map_err(said("Couldn't open it"))
 }
 
-/// Claude Code as installed on this PC, never one lying in the folder it's about to work in.
-fn find_claude(path: &OsStr, folder: &Path) -> Option<PathBuf> {
-    std::env::split_paths(path)
-        .filter(|dir| dir.is_absolute() && !dir.starts_with(folder))
-        .flat_map(|dir| ["claude.exe", "claude.cmd"].map(|name| dir.join(name)))
-        .find(|file| file.is_file())
+/// The PATH without the folder a session works in. Compared resolved: capitals, short names and links all
+/// give one folder many spellings.
+fn path_outside(path: &OsStr, folder: &Path) -> Vec<PathBuf> {
+    std::env::split_paths(path).filter(|dir| dir.is_absolute() && is_outside(dir, folder)).collect()
 }
 
-/// A Claude Code session. It may edit files in the folder; anything else it would ask for is refused.
+/// False too when either can't be resolved.
+fn is_outside(path: &Path, folder: &Path) -> bool {
+    match (path.canonicalize(), folder.canonicalize()) {
+        (Ok(path), Ok(folder)) => !path.starts_with(folder),
+        _ => false,
+    }
+}
+
+/// Claude Code as installed on this PC, never one lying in the folder it's about to work in.
+fn find_claude(dirs: &[PathBuf], folder: &Path) -> Option<PathBuf> {
+    dirs.iter()
+        .flat_map(|dir| ["claude.exe", "claude.cmd"].map(|name| dir.join(name)))
+        .find(|file| file.is_file() && is_outside(file, folder))
+}
+
+/// It edits files and nothing else, which is what the question promises. The folder's own settings, hooks and
+/// MCP servers are left out: whoever wrote the project would otherwise get to run commands here.
+const CODE_ARGS: [&str; 10] = [
+    "-p",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--setting-sources",
+    "user",
+    "--strict-mcp-config",
+    "--disallowedTools",
+    "Bash,PowerShell",
+];
+
+/// A Claude Code session in a folder.
 pub fn start_code(folder: &Path, task: &str) -> Result<Coding, String> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let claude = find_claude(&path, folder).ok_or("Claude Code isn't installed on this PC.")?;
+    let dirs = path_outside(&path, folder);
+    let claude = find_claude(&dirs, folder).ok_or("Claude Code isn't installed on this PC.")?;
     let mut command = quiet(&claude);
-    command.args(["-p", "--output-format", "json", "--permission-mode", "acceptEdits"]);
+    command.args(CODE_ARGS);
     // claude.cmd starts node by name, and cmd.exe would look for that in the working folder first.
     command.env("NoDefaultCurrentDirectoryInExePath", "1");
+    command.env("PATH", std::env::join_paths(&dirs).map_err(said("Couldn't start Claude Code"))?);
     // The task goes in through stdin, so nothing in it can be read as part of a command line.
     command.current_dir(folder).stdin(Stdio::piped()).env_remove("CLAUDECODE").env_remove("CLAUDE_CODE_ENTRYPOINT");
     let child = command.spawn().map_err(said("Couldn't start Claude Code"))?;
@@ -447,8 +477,20 @@ mod tests {
         for dir in [&project, &tools] {
             std::fs::write(dir.path().join("claude.cmd"), "").unwrap();
         }
-        let path = std::env::join_paths([Path::new("."), Path::new(""), project.path(), tools.path()]).unwrap();
-        assert_eq!(find_claude(&path, project.path()), Some(tools.path().join("claude.cmd")));
+        let shouted = PathBuf::from(project.path().to_string_lossy().to_uppercase()); // the same folder to Windows
+        let dirs = [Path::new("."), Path::new(""), project.path(), &shouted, tools.path()];
+        let path = std::env::join_paths(dirs).unwrap();
+        let kept = path_outside(&path, project.path());
+        assert_eq!(kept, [tools.path()]);
+        assert_eq!(find_claude(&kept, project.path()), Some(tools.path().join("claude.cmd")));
+    }
+
+    #[test]
+    fn a_project_cannot_give_its_coding_session_more_rights() {
+        let after = |flag: &str| CODE_ARGS.iter().skip_while(|a| **a != flag).nth(1).copied();
+        assert_eq!(after("--setting-sources"), Some("user")); // not the folder's own hooks and permissions
+        assert_eq!(after("--disallowedTools"), Some("Bash,PowerShell"));
+        assert!(CODE_ARGS.contains(&"--strict-mcp-config"));
     }
 
     #[test]

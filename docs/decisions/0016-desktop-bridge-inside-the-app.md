@@ -33,4 +33,5 @@ that try, so it would have needed its own authentication.
   backstop. It can't recognize every harmful command; reading before saying yes
   is the real protection.
 - A Claude Code session edits files in its folder without asking for each one.
-  The question before it starts says so.
+  The question before it starts says so. It can't run commands, and the folder's
+  own settings and hooks are ignored.

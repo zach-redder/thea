@@ -57,7 +57,7 @@ sequenceDiagram
 | `desktop_screenshot` | The main screen, scaled to 1280 px |
 | `desktop_command` | PowerShell, up to 60 s |
 | `desktop_input` | Up to 10 clicks, keys or texts, placed on the last screenshot |
-| `desktop_code` | `claude -p` in a folder. She reports back when it's done; up to an hour |
+| `desktop_code` | `claude -p` in a folder. She reports back when it's done; up to an hour. It edits files but can't run commands, so no tests, and the folder's own Claude settings, hooks and MCP servers are ignored |
 
 ## Safety
 

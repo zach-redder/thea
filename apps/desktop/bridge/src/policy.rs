@@ -72,7 +72,10 @@ impl Plan {
             Plan::Command { command, folder: Some(f) } => format!("{command}\n\nin {}", f.display()),
             Plan::Input(steps) => steps.iter().map(Step::describe).collect::<Vec<_>>().join("\n"),
             Plan::Code { folder, task } => {
-                format!("{task}\n\nin {}\n\nIt can change files there without asking again.", folder.display())
+                format!(
+                    "{task}\n\nin {}\n\nIt can change files there without asking again, but not run commands.",
+                    folder.display()
+                )
             }
         }
     }
@@ -88,7 +91,7 @@ impl Step {
             Step::Scroll { amount, .. } => {
                 format!("Scroll {} {}", if *amount < 0 { "up" } else { "down" }, amount.unsigned_abs())
             }
-            Step::Type { text } => format!("Type: {text}"),
+            Step::Type { text } => format!("Type \"{text}\""),
             Step::Press { keys } => format!("Press {keys}"),
         }
     }
@@ -130,9 +133,9 @@ static DESTRUCTIVE: LazyLock<Regex> = LazyLock::new(|| {
 /// What opens as a file: documents, pictures, sound and video. A list of what's allowed, because Windows
 /// runs far more kinds of files than anyone remembers. No macros, no web pages, no scripts.
 const DOCUMENTS: &[&str] = &[
-    "pdf", "txt", "md", "log", "csv", "tsv", "json", "yaml", "yml", "toml", "rtf", "doc", "docx", "xls", "xlsx", "ppt",
-    "pptx", "odt", "ods", "odp", "epub", "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "psd",
-    "mp3", "wav", "flac", "m4a", "ogg", "mp4", "mov", "mkv", "avi", "webm", "srt", "zip",
+    "pdf", "txt", "md", "log", "csv", "tsv", "json", "yaml", "yml", "toml", "rtf", "docx", "xlsx", "pptx", "odt",
+    "ods", "odp", "epub", "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "psd", "mp3", "wav",
+    "flac", "m4a", "ogg", "mp4", "mov", "mkv", "avi", "webm", "srt", "zip",
 ];
 
 pub fn check(action: Action, arguments: &Value) -> Result<Plan, String> {
@@ -270,8 +273,8 @@ fn steps(value: Option<&Value>) -> Result<Vec<Step>, String> {
                 if text.chars().count() > MAX_TYPED {
                     return Err("That's too much to type at once.".into());
                 }
-                if text.contains('\n') {
-                    return Err("Enter has to be its own step, so you can see it.".into());
+                if text.contains(['\n', '\t']) {
+                    return Err("Enter and Tab have to be their own steps, so you can see them.".into());
                 }
                 if SECRETS.is_match(text) || DESTRUCTIVE.is_match(text) {
                     return Err(DANGEROUS.into());
@@ -448,7 +451,7 @@ mod tests {
             &json!({"steps": [
             {"do": "click", "x": 10, "y": 20}, {"do": "type", "text": "hello"}, {"do": "press", "keys": "enter"}]}),
         );
-        assert_eq!(plan.unwrap().detail(), "Click at 10, 20\nType: hello\nPress enter");
+        assert_eq!(plan.unwrap().detail(), "Click at 10, 20\nType \"hello\"\nPress enter");
     }
 
     #[test]
@@ -469,7 +472,18 @@ mod tests {
     #[test]
     fn only_known_kinds_of_documents_open() {
         let dir = tempfile::tempdir().unwrap();
-        for name in ["a.py", "a.docm", "a.settingcontent-ms", "a.html", "a.iso", "a.chm", "noextension"] {
+        for name in [
+            "a.py",
+            "a.docm",
+            "a.doc",
+            "a.xls",
+            "a.ppt",
+            "a.settingcontent-ms",
+            "a.html",
+            "a.iso",
+            "a.chm",
+            "noextension",
+        ] {
             let path = dir.path().join(name);
             std::fs::write(&path, "x").unwrap();
             assert!(open("file", &path.to_string_lossy()).is_err(), "{name}");
@@ -482,6 +496,7 @@ mod tests {
         for bad in [
             json!([]),
             json!([{"do": "type", "text": "dir\nwhoami"}]),
+            json!([{"do": "type", "text": "yes\t "}]),
             json!([{"do": "type", "text": "rm -rf C:\\code"}]),
             json!([{"do": "press", "keys": "ctrl+banana"}]),
             json!([{"do": "click"}]),
