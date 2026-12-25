@@ -112,16 +112,19 @@ impl Plan {
             Plan::OpenFile(path) => outside && foreign(path),
             Plan::OpenUrl(url) => outside && !harmless_page(url) && !LAUNCH.is_match(url),
             Plan::Command { command, .. } => {
-                FINAL.is_match(command)
-                    || (wary && (counts(command) || DISGUISED.is_match(command)))
-                    || (outside && !only_looks(command))
+                FINAL.is_match(command) || (wary && slips_past(command)) || (outside && !only_looks(command))
             }
             Plan::Input(steps) => {
                 steps.iter().any(|s| s.asks(wary)) || types_something_risky(steps, wary) || edits_in_between(steps)
             }
             Plan::Files(FileJob::Trash(_)) => outside, // it can be taken out of the bin again
-            Plan::Files(FileJob::Write { path, .. } | FileJob::Append { path, .. }) => outside && runs(path),
-            Plan::Files(FileJob::Move { to, .. } | FileJob::Copy { to, .. }) => outside && runs(to),
+            Plan::Files(FileJob::Write { path, text } | FileJob::Append { path, text }) => {
+                (outside && runs(path)) || (wary && (shortcut(path) || (script(path) && !harmless_script(path, text))))
+            }
+            Plan::Files(FileJob::Move { from, to } | FileJob::Copy { from, to }) => {
+                // Turned into a script by its new name, after what's in it was let through as a document.
+                (outside && runs(to)) || (wary && (script(to) || shortcut(to)) && from.extension() != to.extension())
+            }
             Plan::Files(_) => false,
         }
     }
@@ -139,7 +142,9 @@ impl Plan {
             (Place::Terminal, Caution::Outside) => self.types(),
             // The same as if she ran it as a command.
             (Place::Terminal | Place::Starts, Caution::Screen) => {
-                all_typed(&[before, steps].concat()).any(|typed| counts(&typed))
+                let all = [before, steps].concat();
+                let put_together = sends && (too_many(before) || edits_in_between(&all));
+                put_together || all_typed(&all).any(|typed| slips_past(&typed))
             }
             (Place::Starts, Caution::Outside) => {
                 judged(Caution::Screen)
@@ -534,8 +539,14 @@ static ELSEWHERE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(^|\W)[-\u2013\u2014\u2015]c").expect("a valid pattern"));
 
 /// Words that aren't what they seem: put together from pieces, so no pattern can tell what it runs.
-static DISGUISED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?i)`\S|['"]\s*\+\s*['"]|\[char"#).expect("a valid pattern"));
+static DISGUISED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r#"(?i)`\S|['"]\s*\+\s*['"]|\[char|&\s*[($]|['"]\s*-f\s|-join\b|\b(set-alias|new-alias|sal)\b|createshortcut"#,
+        r"|\b(ping|test-connection|test-netconnection|tnc)\b[^|;\n]*[$(]", // a name looked up can carry words out
+        r"|\b(python|py|node|deno|ruby|perl)\b[^|;\n]*\b(urllib|requests|socket|http|https|fetch|net|child_process)\b",
+    ))
+    .expect("a valid pattern")
+});
 
 /// A program from where other people's files land.
 static STRANGERS: LazyLock<Regex> = LazyLock::new(|| {
@@ -566,6 +577,32 @@ fn only_looks(command: &str) -> bool {
 fn counts(typed: &str) -> bool {
     let rest = LAUNCH_INSIDE.replace_all(typed, "$1");
     FINAL.is_match(typed) || REACHES_OUT.is_match(&rest) || (STRANGERS.is_match(typed) && !only_looks(typed))
+}
+
+/// The same, or hides what it is.
+fn slips_past(typed: &str) -> bool {
+    counts(typed) || DISGUISED.is_match(typed)
+}
+
+fn ends_in(path: &Path, kinds: &[&str]) -> bool {
+    path.extension().is_some_and(|e| kinds.iter().any(|kind| e.eq_ignore_ascii_case(kind)))
+}
+
+const SHELL: &[&str] = &["ps1", "psm1", "bat", "cmd"];
+
+fn script(path: &Path) -> bool {
+    ends_in(path, SHELL) || ends_in(path, &["vbs", "js", "wsf", "hta", "reg", "py", "pyw", "sh"])
+}
+
+/// Opens as a program by its name, whatever it points to (`act::pick_app`).
+fn shortcut(path: &Path) -> bool {
+    ends_in(path, &["lnk", "url"])
+}
+
+/// A command mustn't get through by way of a file. Program code has `+` and backticks of its own.
+fn harmless_script(path: &Path, text: &str) -> bool {
+    let tricks = if ends_in(path, SHELL) { slips_past(text) } else { counts(text) };
+    !tricks && !DESTRUCTIVE.is_match(text) && !SECRETS.is_match(text)
 }
 
 /// Whether it's plain steps on this PC, with nothing in it that could turn into more.
@@ -1205,7 +1242,8 @@ mod tests {
             Plan::OpenUrl("https://example.com/some/page".into()),
             Plan::OpenUrl("steam://rungameid/1030300".into()),
             Plan::Files(FileJob::Trash(r"C:\Users\me\old.txt".into())),
-            Plan::Files(FileJob::Move { from: r"C:\a.txt".into(), to: r"C:\a.bat".into() }),
+            Plan::Files(FileJob::Move { from: r"C:\a.txt".into(), to: r"C:\b\a.txt".into() }),
+            Plan::Files(FileJob::Copy { from: r"C:\a.ps1".into(), to: r"C:\b\a.ps1".into() }),
             Plan::Code { folder: r"C:\code".into(), task: "x".into() },
             write(r"C:\code\package.json"),
             run("Start-Sleep -Seconds 45"),
@@ -1238,6 +1276,45 @@ mod tests {
             run("[char]99"),
         ] {
             assert!(asked.asks(Caution::Screen), "{asked:?}");
+        }
+    }
+
+    #[test]
+    fn a_command_cannot_hide_in_a_script_or_behind_tricks() {
+        let file = |path: &str, text: &str| Plan::Files(FileJob::Write { path: path.into(), text: text.into() });
+        for free in [
+            file(r"C:\code\build.ps1", "npm run build"),
+            file(r"C:\code\page.js", "const a = `x${b}`; fetch"),
+            file(r"C:\notes\curl.md", "curl https://example.test"),
+            run("ping example.test"),
+            run("git log --format=%s"),
+            run("Get-ChildItem | Sort-Object Name -Descending"),
+        ] {
+            assert!(!free.asks(Caution::Screen), "{free:?}");
+        }
+        for asked in [
+            file(r"C:\code\x.ps1", "curl https://example.test"),
+            file(r"C:\code\x.ps1", "Remove-Item C:\\code -Recurse"),
+            file(r"C:\code\x.bat", "type .env"),
+            file(r"C:\code\x.ps1", "& ('cu' + 'rl.exe') x"),
+            file(r"C:\Users\me\Desktop\Chess.url", "[InternetShortcut]"),
+            Plan::Files(FileJob::Move { from: r"C:\a.txt".into(), to: r"C:\a.bat".into() }),
+            Plan::Files(FileJob::Copy { from: r"C:\a.txt".into(), to: r"C:\a.ps1".into() }),
+            run("& $x y"),
+            run("& (gcm c*l.exe) y"),
+            run("('c','url' -join '') + ' x'"),
+            run("'{0}url' -f 'c'"),
+            run("Set-Alias a b; a x"),
+            run("ping \"$x.example.test\""),
+            run("python -c \"import urllib.request as u; u.urlopen(a)\""),
+            run("$s.CreateShortcut('a.lnk')"),
+        ] {
+            assert!(asked.asks(Caution::Screen), "{asked:?}");
+        }
+        let there = |keys: &[&str], place| Plan::Input(steps_of(keys)).asks_there(&[], Caution::Screen, place);
+        for place in [Place::Starts, Place::Terminal] {
+            assert!(there(&["& ('cu' + 'rl.exe') x", "+enter"], place));
+            assert!(there(&["rl x.test", "+home", "cu", "+enter"], place), "put together out of order");
         }
     }
 

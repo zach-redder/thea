@@ -14,7 +14,8 @@ the short everyday list. She even asked before going to sleep. And a question co
 
 - **Commands ask for what they do, not for being unlisted.** After looking at the PC only these ask: what can't be
   undone, reaches another computer or the web, runs something from Downloads, or hides what it does. Typing where words can run
-  is judged the same way. The Recycle Bin asks only in careful mode after outside text, since it can be undone.
+  is judged the same way, and so is what she writes into a script, so a command can't get through by way of a file. Making
+  a shortcut or turning a document into a script asks. The Recycle Bin asks only in careful mode after outside text, since it can be undone.
 - **Opening is its own thing.** Apps and games are found by name in the Start menu, Steam's libraries, on the desktop and
   among registered programs. Links that can only bring up a program (`steam://rungameid/N`, `spotify:`, `ms-settings:`) are
   allowed; any that could pass arguments along are not.
@@ -36,4 +37,8 @@ the short everyday list. She even asked before going to sleep. And a question co
   Stop and the audit log are what's left for the rest. Zach chose this; the switch takes it back.
 - Before, only a click on the PC could approve something on the PC. Now whoever holds the API token can, too, so the
   token is worth more.
+- The patterns are a list of what's known to reach out or hide, so something new can get past them. A list of what's
+  allowed would be safer, and is what asked about everything. It's a backstop, as in 0016, not a sandbox.
+- In the app's own hands-free mode nobody checks whose voice it is, as with everything else said there. Whoever is next to
+  that device could say yes; locks still need a tap.
 - A recording of Zach's voice could say yes. Locks have the same weakness; ordinary doors don't depend on her yet.
