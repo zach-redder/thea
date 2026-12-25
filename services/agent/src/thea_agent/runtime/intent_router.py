@@ -3,9 +3,9 @@
 Tiers 1 (fast) and 2 (default) only for now. Tier 0 is runtime/reflexes.py, which runs first; tier 3
 arrives with planning. Deterministic and free: no classifier call, so routing adds no latency.
 
-Plain questions, greetings and thanks go to the fast model on every channel: measured on the real prompt,
-its first token arrives in ~0.3-0.5 s against ~0.7-1.3 s for the default model. Everything else stays on the
-default model. That includes banter: given the same prompt, the fast model answers a joke with "Fair. What do you need?"
+Greetings and thanks go to the fast model: measured on the real prompt, its first words arrive in ~0.5 s
+against ~0.9 s for the default model. Everything else stays on the default model. Questions too: the fast one
+wanders off into whatever it knows about him, and answers a joke flatly (ADR 0023).
 """
 
 from __future__ import annotations
@@ -40,13 +40,6 @@ _DOING = re.compile(
 )
 
 
-_QUESTION = re.compile(
-    _LEAD_IN + r"(?:what|when|where|who|which|how (?:many|much|long|far|old|tall|big|late|early|hot|cold)"
-    r"|(?:is|are|was|were|did|does|do|am|will|has|have) (?:it|the|there|i|my|any|we|this|that))(?:'s|'re)?\b",
-    re.IGNORECASE,
-)
-# About her, or an opening to chat.
-_CHATTING = re.compile(r"\b(?:you|your|you'?re|yourself)\b|\bwhat'?s (?:up|new|good|cooking)\b", re.IGNORECASE)
 _PASSING = set(
     "hey hi hello thea morning good night goodnight bye later talk see ya thanks thank you ok okay cool great nice yes"
     " yeah yep no nope sure got it perfect alright".split()
@@ -54,12 +47,9 @@ _PASSING = set(
 
 
 def _quick(text: str) -> bool:
-    """Nothing to be clever about: a greeting, thanks, or a plain question."""
-    said = text.strip().replace("\u2019", "'")
-    words = re.findall(r"[a-z']+", said.lower())
-    if words and set(words) <= _PASSING:
-        return True
-    return _QUESTION.match(said) is not None and _CHATTING.search(said) is None
+    """Nothing to be clever about: a greeting or thanks."""
+    words = re.findall(r"[a-z']+", text.replace("\u2019", "'").lower())
+    return bool(words) and set(words) <= _PASSING
 
 
 def asks_for_action(text: str) -> bool:

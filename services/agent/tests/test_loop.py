@@ -87,7 +87,7 @@ async def test_first_turn_streams_and_persists_both_sides(
     assert turns is not None and [t.role for t in turns] == ["user", "assistant"]
     assert await store.current_session() == done.session_id
     _, kwargs = llm.calls[0]
-    assert kwargs["temperature"] == pytest.approx(0.6)
+    assert kwargs["effort"] == "low"
 
 
 async def test_second_turn_sends_history_with_an_identical_cached_prefix(
@@ -176,15 +176,15 @@ async def test_llm_failure_answers_plainly_and_the_next_turn_still_alternates(
     assert request.messages == [{"role": "user", "content": "hello?\n\nyou there?"}]
 
 
-async def test_short_voice_turns_use_the_fast_model(
+async def test_a_thank_you_uses_the_fast_model(
     config_row: None,
     db_session_factory: sessionmaker[Session],
     store: SessionStore,
     clock: Clock,
     fake_llm: Callable[..., Any],
 ) -> None:
-    llm = fake_llm(["Ten past six."])
-    await run(runner(db_session_factory, store, llm, clock), "what time is it", ChannelKind.VOICE)
+    llm = fake_llm(["Anytime."])
+    await run(runner(db_session_factory, store, llm, clock), "thanks", ChannelKind.VOICE)
     _, kwargs = llm.calls[0]
     assert kwargs["model"] == "model-small"
 

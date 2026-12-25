@@ -25,8 +25,8 @@ from thea_agent.runtime.prompt_loader import load_core_fallback
 
 pytestmark = pytest.mark.live
 
-DEFAULT_MODEL = os.environ.get("THEA_LIVE_MODEL", "claude-sonnet-4-6")
-FAST_MODEL = os.environ.get("THEA_LIVE_FAST_MODEL", "claude-haiku-4-5")
+DEFAULT_MODEL = os.environ.get("THEA_LIVE_MODEL", "claude-sonnet-5-6")
+FAST_MODEL = os.environ.get("THEA_LIVE_FAST_MODEL", "claude-haiku-5-5")
 JUDGE_MODEL = os.environ.get("THEA_JUDGE_MODEL", DEFAULT_MODEL)
 
 PROFILE = """## Profile
@@ -115,7 +115,7 @@ def _judge_request(transcripts: list[dict[str, str]]) -> ClaudeRequest:
 
 
 async def _complete(client: ClaudeClient, request: ClaudeRequest, model: str, max_tokens: int) -> Done:
-    events = [e async for e in client.stream_reply(request, model=model, max_tokens=max_tokens, temperature=None)]
+    events = [e async for e in client.stream_reply(request, model=model, max_tokens=max_tokens)]
     done = events[-1]
     assert isinstance(done, Done)
     return done

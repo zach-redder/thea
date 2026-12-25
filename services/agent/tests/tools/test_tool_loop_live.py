@@ -31,7 +31,7 @@ from thea_db.session_store import SessionStore
 
 pytestmark = [pytest.mark.live, pytest.mark.integration]
 
-MODEL = os.environ.get("THEA_LIVE_MODEL", "claude-sonnet-4-6")
+MODEL = os.environ.get("THEA_LIVE_MODEL", "claude-sonnet-5-6")
 
 
 class Recorder:

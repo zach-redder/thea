@@ -35,7 +35,7 @@ from thea_agent.integrations.oauth import AppKeys, OAuthAccounts
 from thea_agent.integrations.plaid import PRODUCTION, PlaidAccounts
 from thea_agent.integrations.platforms import PlatformSync
 from thea_agent.integrations.web import SessionLinks
-from thea_agent.llm.claude_client import ClaudeClient, LLMUnavailable, ModelT, StreamEvent, make_anthropic
+from thea_agent.llm.claude_client import ClaudeClient, Effort, LLMUnavailable, ModelT, StreamEvent, make_anthropic
 from thea_agent.memory.consolidation import Consolidator
 from thea_agent.memory.events import EventSync
 from thea_agent.memory.extraction import Extractor, StructuredLLM
@@ -143,7 +143,7 @@ class _NoKeyLLM:
     """Stands in when ANTHROPIC_API_KEY is unset, so turns fail plainly instead of the app refusing to start."""
 
     async def stream_reply(
-        self, request: ClaudeRequest, *, model: str, max_tokens: int, temperature: float | None
+        self, request: ClaudeRequest, *, model: str, max_tokens: int, effort: Effort
     ) -> AsyncIterator[StreamEvent]:
         raise LLMUnavailable("ANTHROPIC_API_KEY is not set")
         yield  # pragma: no cover  # makes this an async generator

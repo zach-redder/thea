@@ -18,7 +18,7 @@ from thea_agent.runtime.prompt_loader import load_core_fallback
 
 pytestmark = pytest.mark.live
 
-MODEL = os.environ.get("THEA_LIVE_MODEL", "claude-sonnet-4-6")
+MODEL = os.environ.get("THEA_LIVE_MODEL", "claude-sonnet-5-6")
 # Neutral filler so the prefix clears the model's minimum cacheable length (1024 tokens on Sonnet 4.6).
 FILLER = [f"Background note {i}: keep replies plain, warm and short; prefer one clear answer." for i in range(40)]
 
@@ -34,7 +34,7 @@ async def test_reply_streams_and_the_prefix_is_cached() -> None:
     dones: list[Done] = []
     for text in ("Hey, quick one: what's my name?", "Thanks."):
         request = build_request(layers, ChannelKind.WEB, live, history=[], user_message=text)
-        events = [e async for e in client.stream_reply(request, model=MODEL, max_tokens=60, temperature=None)]
+        events = [e async for e in client.stream_reply(request, model=MODEL, max_tokens=60)]
         done = events[-1]
         assert isinstance(done, Done)
         dones.append(done)

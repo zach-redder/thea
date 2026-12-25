@@ -1,4 +1,4 @@
-"""Tier routing (docs/agent-runtime.md#model-routing): plain questions and thanks go fast on every channel."""
+"""Tier routing (docs/agent-runtime.md#model-routing): greetings and thanks go fast on every channel."""
 
 from typing import TypedDict
 
@@ -16,7 +16,7 @@ class Models(TypedDict):
 MODELS: Models = {"default_model": "model-big", "fast_model": "model-small"}
 
 
-@pytest.mark.parametrize("text", ["what time is it", "thanks", "is it raining?"])
+@pytest.mark.parametrize("text", ["good morning", "thanks", "hey thea"])
 def test_short_voice_turns_go_fast(text: str) -> None:
     decision = route(text, ChannelKind.VOICE, **MODELS)
     assert (decision.tier, decision.model) == (Tier.FAST, "model-small")
@@ -33,10 +33,10 @@ def test_voice_turns_that_need_thought_go_default(text: str) -> None:
     assert route(text, ChannelKind.VOICE, **MODELS).tier is Tier.DEFAULT
 
 
-@pytest.mark.parametrize("text", ["thanks", "hey", "ok cool, talk later", "is it going to rain tomorrow?"])
+@pytest.mark.parametrize("text", ["thanks", "hey", "ok cool, talk later"])
 @pytest.mark.parametrize("channel", [ChannelKind.WEB, ChannelKind.PHONE, ChannelKind.DESKTOP])
 def test_quick_typed_turns_go_fast(text: str, channel: ChannelKind) -> None:
-    # Haiku's first token arrives ~3x sooner than Sonnet's; these don't need the big model.
+    # These don't need the big model.
     assert route(text, channel, **MODELS).tier is Tier.FAST
 
 
@@ -78,8 +78,8 @@ def test_banter_goes_to_the_model_that_is_good_at_it(text: str, channel: Channel
         "quick, what's 18 percent of 240",
     ],
 )
-def test_a_plain_question_goes_fast(text: str) -> None:
-    assert route(text, ChannelKind.VOICE, **MODELS).tier is Tier.FAST
+def test_a_question_goes_to_the_model_that_sticks_to_it(text: str) -> None:
+    assert route(text, ChannelKind.VOICE, **MODELS).tier is Tier.DEFAULT
 
 
 def test_short_follow_up_in_a_deep_thread_stays_default() -> None:

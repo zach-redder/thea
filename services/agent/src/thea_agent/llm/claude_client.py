@@ -1,13 +1,14 @@
 """The only module in the repo that calls Claude (ADR 0003).
 
 Takes a ClaudeRequest from runtime.context_builder (system blocks already carry the cache
-breakpoint) and streams the reply. Model, temperature and max_tokens come from thea.config via
-the caller, never from code. Retries and timeouts are the SDK's (max_retries, timeout); a
-failure that survives them surfaces as LLMUnavailable so the loop can answer plainly.
+breakpoint) and streams the reply. The model comes from thea.config via the caller, never from code.
+Retries and timeouts are the SDK's (max_retries, timeout); a failure that survives them surfaces as
+LLMUnavailable so the loop can answer plainly.
 
-SDK note: anthropic < 1.0 sends anthropic-version 2023-06-01, which still accepts
-`temperature` (thea.config.temperature). Version 2026-10-21 rejects sampling parameters, so
-moving the SDK to a release that sends it means dropping temperature first.
+These models always decide for themselves whether to think (ADR 0023). So:
+- `effort` says how hard; there is no temperature any more, and sending one is an error,
+- `max_tokens` is what the reply may take; the room for thinking is added here,
+- thinking blocks go back exactly as they came, and nothing already sent may be changed afterwards.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from __future__ import annotations
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 import anthropic
 import httpx
@@ -25,6 +26,13 @@ from thea_agent.runtime.context_builder import ClaudeRequest
 
 DEFAULT_TIMEOUT_S = 60.0
 DEFAULT_MAX_RETRIES = 2
+# Thinking counts towards max_tokens; without room for it a short reply comes back empty. Only what's used is paid.
+THINKING_ROOM = 6000
+# Sonnet's remarks between tool calls arrive as thinking blocks, empty unless asked for.
+NOTES_BETA = "thinking-display-updates-2026-08-18"
+# When a safety check declines something harmless, another model answers within the same call.
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+_INTERRUPTED = "This part of the response was interrupted before it finished."
 # The SDK drops idle connections after 5 s; a new one adds ~200 ms to the first reply after any pause.
 KEEP_OPEN = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=300)
 
@@ -66,6 +74,7 @@ class Done:
 
 
 StreamEvent = TextDelta | Done
+Effort = Literal["low", "medium", "high"]
 
 
 def make_anthropic(api_key: str) -> anthropic.AsyncAnthropic:
@@ -89,45 +98,96 @@ def _usage(raw: Any) -> Usage:
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
+def _params(request: ClaudeRequest, model: str, max_tokens: int, effort: Effort) -> dict[str, Any]:
+    params: dict[str, Any] = {
+        "model": model,
+        "max_tokens": max_tokens + THINKING_ROOM,
+        "system": request.system,
+        "messages": request.messages,
+        "output_config": {"effort": effort},
+    }
+    if "sonnet" in model:  # Haiku has neither
+        params["thinking"] = {"type": "adaptive", "display": "updates"}
+        params["fallbacks"] = "default"
+        params["betas"] = [NOTES_BETA, FALLBACK_BETA]
+    return params
+
+
+class _Said:
+    """What there is to say of a reply as it arrives: its text, and its notes in paragraphs of their own."""
+
+    def __init__(self) -> None:
+        self.text = ""
+        self._kind = ""
+        self._new_block = False
+        self._held = ""
+
+    def take(self, event: Any) -> str:
+        if event.type == "content_block_start":
+            self._new_block, self._held = True, ""
+            return ""
+        if event.type != "content_block_delta":
+            return ""
+        if event.delta.type == "text_delta":
+            kind, piece = "text", event.delta.text
+        elif event.delta.type == "thinking_delta":
+            kind, piece = "note", self._held + event.delta.thinking
+            if _INTERRUPTED.startswith(piece):  # the API's own notice, not her words
+                self._held = piece
+                return ""
+            self._held = ""
+        else:
+            return ""
+        if not piece:
+            return ""
+        if self.text and self._new_block and "note" in (kind, self._kind):
+            piece = "\n\n" + piece
+        self._kind, self._new_block = kind, False
+        self.text += piece
+        return str(piece)
+
+
 class ClaudeClient:
     def __init__(self, client: Any) -> None:
         # Typed loosely so tests can pass a fake; in production it's anthropic.AsyncAnthropic.
         self._client = client
 
     async def stream_reply(
-        self, request: ClaudeRequest, *, model: str, max_tokens: int, temperature: float | None
+        self, request: ClaudeRequest, *, model: str, max_tokens: int, effort: Effort = "low"
     ) -> AsyncIterator[StreamEvent]:
-        params: dict[str, Any] = {
-            "model": model,
-            "max_tokens": max_tokens,
-            "system": request.system,
-            "messages": request.messages,
-        }
-        if temperature is not None:
-            params["temperature"] = temperature
+        params = _params(request, model, max_tokens, effort)
         if request.tools:
             params["tools"] = request.tools
+        if request.messages and isinstance(request.messages[-1]["content"], list):
+            # In the middle of a job every step sends all the earlier ones again, screenshots included.
+            params["cache_control"] = {"type": "ephemeral"}
         started = time.monotonic()
+        said = _Said()
         try:
-            async with self._client.messages.stream(**params) as stream:
-                async for text in stream.text_stream:
-                    if text:
-                        yield TextDelta(text)
+            async with self._client.beta.messages.stream(**params) as stream:
+                async for event in stream:
+                    if piece := said.take(event):
+                        yield TextDelta(piece)
                 final = await stream.get_final_message()
         except anthropic.APIError as err:
             raise LLMUnavailable(type(err).__name__) from err
+        except ValueError as err:  # a tool's arguments that aren't JSON
+            raise LLMUnavailable("unreadable reply") from err
         content: list[dict[str, Any]] = []
         calls: list[ToolUse] = []
         for block in final.content:
             if block.type == "text":
-                content.append({"type": "text", "text": block.text})
+                if block.text.strip():  # an empty one is refused when it's sent back
+                    content.append({"type": "text", "text": block.text})
             elif block.type == "tool_use":
                 calls.append(ToolUse(id=block.id, name=block.name, input=dict(block.input or {})))
                 content.append(
                     {"type": "tool_use", "id": block.id, "name": block.name, "input": dict(block.input or {})}
                 )
+            else:
+                content.append(block.to_dict())
         yield Done(
-            text="".join(block.text for block in final.content if block.type == "text"),
+            text=said.text,
             model=final.model,
             stop_reason=final.stop_reason,
             usage=_usage(final.usage),
@@ -141,18 +201,14 @@ class ClaudeClient:
     ) -> ModelT:
         """One non-streaming call whose reply must validate against `output_format` (structured output)."""
         try:
-            message = await self._client.messages.parse(
-                model=model,
-                max_tokens=max_tokens,
-                system=request.system,
-                messages=request.messages,
-                output_format=output_format,
+            message = await self._client.beta.messages.parse(
+                **_params(request, model, max_tokens, "low"), output_format=output_format
             )
         except anthropic.APIError as err:
             raise LLMUnavailable(type(err).__name__) from err
         except ValueError as err:  # the SDK's parse/validation failures
             raise LLMUnavailable("invalid structured output") from err
         output = message.parsed_output
-        if message.stop_reason == "refusal" or not isinstance(output, output_format):
+        if message.stop_reason != "end_turn" or not isinstance(output, output_format):
             raise LLMUnavailable(f"no structured output (stop_reason={message.stop_reason})")
         return output

@@ -189,10 +189,7 @@ prefix test. Don't add retrieval yet; it's Phase 2.
   else to `default_model`. Continuity window = 2 h (`runtime/loop.py`).
   Prefix is ~1.5K tokens with today's data: it caches on Sonnet 4.6 (minimum
   1024) but not on Haiku 4.5 (minimum 4096); fine for cheap fast turns.
-  `thea.config` names `claude-sonnet-4-6` / `claude-haiku-4-5`; newer models
-  exist (`claude-sonnet-5-6` is cheaper than 4.6) and switching is a config
-  edit, but Haiku 4.5 -> 5.5 and Sonnet 5.x reject `temperature`, so clear it
-  in the same edit. The `anthropic` SDK is capped `<1` for the same reason.
+  (Models since replaced, see ADR 0023.)
   The live test (`pytest -m live`, ~1 cent) confirmed the cache hit.
 
 - *2026-12-23:* 1e done and checked end to end against the real API: SSE

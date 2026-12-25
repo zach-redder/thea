@@ -32,8 +32,6 @@ def test_get_config_reads_the_single_row(db_session: Session) -> None:
     config = config_repo.get_config(db_session)
     assert config is not None
     assert (config.name, config.default_model, config.fast_model) == ("THEA", "model-big", "model-small")
-    assert config.temperature == pytest.approx(0.6)
-    assert isinstance(config.temperature, float)
     assert config.max_context_tokens == 8000
 
 

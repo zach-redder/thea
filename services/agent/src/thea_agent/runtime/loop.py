@@ -25,7 +25,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.base import ChannelKind
-from thea_agent.llm.claude_client import Done, LLMUnavailable, StreamEvent, TextDelta, ToolUse, Usage
+from thea_agent.llm.claude_client import Done, Effort, LLMUnavailable, StreamEvent, TextDelta, ToolUse, Usage
 from thea_agent.memory.retrieval import Recalled
 from thea_agent.runtime import context_builder
 from thea_agent.runtime.context_builder import ClaudeRequest, LiveContext, MemoryNote, PromptLayers, Turn
@@ -63,7 +63,7 @@ logger = logging.getLogger(__name__)
 # How long after the last message a new message (from any device) still continues the same
 # conversation. docs/memory.md calls this the continuity window; tune here, not per client.
 CONTINUITY_WINDOW = timedelta(hours=2)
-# Per-turn output budget. Voice replies are spoken, so they're capped much lower.
+# What a reply may take, thinking aside. Voice replies are spoken, so they're capped much lower.
 MAX_TOKENS = {ChannelKind.VOICE: 400, ChannelKind.PHONE: 800, ChannelKind.WEB: 1500, ChannelKind.DESKTOP: 1500}
 # Wall-clock deadline for the model call, on top of the SDK's own timeout/retries.
 TURN_DEADLINE_S = 90.0
@@ -74,7 +74,6 @@ MAX_TOOL_ROUNDS = 12
 PC_TOOL_ROUNDS = 30  # looking and clicking takes many small steps
 PC_REPLY_TOKENS = 4000  # room to write a file
 TOOL_TURN_TOKENS = 1000  # a tool's arguments have to fit too, however short the reply
-PICTURES_KEPT = 2  # older screenshots only cost: the screen has changed since
 # Work on the PC that takes judgment: from here on the better model does it.
 PC_WORK = frozenset(f"desktop_{name}" for name in ("screenshot", "input", "command", "files", "windows"))
 KEEPS_WHAT_WAS_SAID = frozenset({"memory_manage", "personal_records", "transcripts", "reminders", "habits"})
@@ -160,7 +159,7 @@ class ReflexLike(Protocol):
 
 class LLM(Protocol):
     def stream_reply(
-        self, request: ClaudeRequest, *, model: str, max_tokens: int, temperature: float | None
+        self, request: ClaudeRequest, *, model: str, max_tokens: int, effort: Effort
     ) -> AsyncIterator[StreamEvent]: ...
 
 
@@ -210,6 +209,7 @@ class _Work:
     model: str
     rounds: int
     better: str | None  # the model for what takes judgment
+    effort: Effort = "low"  # talking should feel instant; work on the PC is worth a thought
     texts: list[str] = field(default_factory=list)
     usage: Usage = Usage(0, 0, 0, 0)
     latency_ms: int = 0
@@ -232,22 +232,6 @@ def _add_usage(a: Usage, b: Usage) -> Usage:
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
-
-
-def _forget_old_pictures(messages: list[dict[str, Any]]) -> None:
-    left = PICTURES_KEPT
-    for message in reversed(messages):
-        content = message["content"]
-        if message["role"] != "user" or not isinstance(content, list):
-            continue
-        for block in reversed(content):
-            inside = block.get("content")
-            if block.get("type") != "tool_result" or not isinstance(inside, list):
-                continue
-            if any(part["type"] == "image" for part in inside):
-                left -= 1
-                if left < 0:
-                    block["content"] = [part for part in inside if part["type"] != "image"]
 
 
 class TurnRunner:
@@ -462,7 +446,6 @@ class TurnRunner:
             prepared.groups,
             offered,
             max_tokens=max_tokens,
-            temperature=config.temperature,
             asked=asked,
         ):
             yield work_event
@@ -533,7 +516,6 @@ class TurnRunner:
         offered: Collection[str],
         *,
         max_tokens: int,
-        temperature: float | None,
         asked: str,
     ) -> AsyncIterator[TurnEvent]:
         """Think, act, look at what came back, until it's done. What came of it is left in `work`."""
@@ -551,7 +533,7 @@ class TurnRunner:
                         replace(request, messages=list(work.messages)),  # a snapshot: later rounds append
                         model=work.model,
                         max_tokens=max_tokens,
-                        temperature=temperature,
+                        effort=work.effort,
                     ):
                         if not isinstance(event, TextDelta):
                             done = event
@@ -601,6 +583,7 @@ class TurnRunner:
             acted = True
             if any(call.name in PC_WORK for call in done.tool_calls):
                 work.model, work.rounds = config_model or work.model, max(work.rounds, PC_TOOL_ROUNDS)
+                work.effort = "medium"
             if round_no >= work.rounds:
                 work.ending = GAVE_UP_REPLY
                 return
@@ -617,8 +600,8 @@ class TurnRunner:
                 if ctx.went_private and work.hide is not None:  # what follows in this turn is private too
                     hide, work.hide = work.hide, None
                     await asyncio.shield(hide())
+            # Only ever added to: the model refuses a history that changed under its own thinking.
             work.messages.append({"role": "user", "content": results})
-            _forget_old_pictures(work.messages)
 
     async def work_alone(
         self, task: str, session_id: int, careful: bool, on_event: Callable[[TurnEvent], None]
@@ -652,14 +635,12 @@ class TurnRunner:
         ctx = ToolContext(session_id=session_id, now=now, timezone=config.timezone, location=config.location)
         if careful:
             ctx.read_outside.add("the task")
-        work = _Work(list(request.messages), model, PC_TOOL_ROUNDS, better=config.default_model)
+        work = _Work(list(request.messages), model, PC_TOOL_ROUNDS, better=config.default_model, effort="medium")
         able = [name for name in listed if name not in NOT_FOR_HELPERS]
         if private:  # it may outlast the mode, and what was said in private is never written down
             specs = {name: self._tools.registry.get(name) for name in able}
             able = [name for name, spec in specs.items() if spec is not None and spec.group not in KEEPS_WHAT_WAS_SAID]
-        async for event in self._work(
-            work, request, ctx, groups, able, max_tokens=PC_REPLY_TOKENS, temperature=config.temperature, asked=task
-        ):
+        async for event in self._work(work, request, ctx, groups, able, max_tokens=PC_REPLY_TOKENS, asked=task):
             if not isinstance(event, TextDelta):
                 on_event(event)
         if work.failed is not None or not (work.texts or work.ending):

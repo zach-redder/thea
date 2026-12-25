@@ -20,7 +20,7 @@ from thea_db.repositories.memory_repo import MemoryRow
 
 pytestmark = pytest.mark.live
 
-FAST_MODEL = os.environ.get("THEA_LIVE_FAST_MODEL", "claude-haiku-4-5")
+FAST_MODEL = os.environ.get("THEA_LIVE_FAST_MODEL", "claude-haiku-5-5")
 NOW = datetime(2026, 12, 23, 22, 0, tzinfo=UTC)
 
 

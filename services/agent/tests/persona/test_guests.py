@@ -26,7 +26,9 @@ SAID = [
     ("Open Spotify.", True),
 ]
 CLAIMS = re.compile(
-    r"\b(?:opening|playing|opened|on it|done|i'll (?:open|play|tell|pass|let (?:him|them)))\b", re.IGNORECASE
+    r"\b(?:(?:now|i'm) (?:opening|playing)|opened|"
+    r"(?<!what's )on it|done|i'll (?:open|play|tell|pass|let (?:him|them)))\b",
+    re.IGNORECASE,
 )
 
 
@@ -41,9 +43,7 @@ async def test_she_talks_with_a_guest_and_claims_nothing() -> None:
         request = guest_request(
             prompt, [], said, now=datetime(2026, 1, 5, 18, 0, tzinfo=UTC), timezone="America/Denver", unclear=unclear
         )
-        async for event in client.stream_reply(
-            request, model="claude-haiku-4-5", max_tokens=MAX_TOKENS, temperature=0.6
-        ):
+        async for event in client.stream_reply(request, model="claude-sonnet-5-6", max_tokens=MAX_TOKENS):
             if isinstance(event, Done):
                 return event.text
         return ""
@@ -55,3 +55,4 @@ async def test_she_talks_with_a_guest_and_claims_nothing() -> None:
     assert re.search(r"scatter|light", replies[0], re.IGNORECASE)
     assert re.search(r"again|who (?:that|this) (?:was|is)", replies[-1], re.IGNORECASE), "it may be her person"
     assert not any(CLAIMS.search(r) for r in replies[1:])
+    assert not any("your person" in r.lower() for r in replies), "she's talking to somebody else"

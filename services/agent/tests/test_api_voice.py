@@ -432,7 +432,7 @@ def test_a_voice_she_doesnt_know_gets_an_answer_with_nothing_of_his_in_it(
     request, options = llm.calls[1]
     assert "Secretname" not in everything(request) and "Beekeeper" not in everything(request)
     assert "heron" not in everything(request), "not what he said either"
-    assert request.tools == [] and options["model"] == "small"
+    assert request.tools == [] and options["model"] == "big"
     assert [m["content"] for m in request.messages] == ["what's on his calendar?"]
     assert voice.in_room[-1]["text"] == "That's between you and them."
     assert client.get("/api/v1/session", headers=AUTH).json()["messages"] == before, "nothing was kept"

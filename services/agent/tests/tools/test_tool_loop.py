@@ -494,23 +494,28 @@ def pc_specs(*names: str) -> list[ToolSpec]:
     return [ToolSpec(n, "writing", "Look.", SCHEMA, look, writes=True, asks_elsewhere=True) for n in names]
 
 
-async def test_a_job_on_the_pc_gets_more_steps_a_better_model_and_only_recent_pictures(
+async def test_a_job_on_the_pc_gets_more_steps_a_better_model_and_more_thought(
     config_row: None, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
 ) -> None:
     llm = ScriptedLLM(*[[("desktop_screenshot", {"q": "x"})]] * 12, "All set.")
     r, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry(pc_specs("desktop_screenshot")))
     models: list[str] = []
+    efforts: list[str] = []
     original = llm.stream_reply
 
     async def noting(request: ClaudeRequest, **kwargs: Any) -> AsyncIterator[StreamEvent]:
         models.append(kwargs["model"])
+        efforts.append(kwargs["effort"])
         async for event in original(request, **kwargs):
             yield event
 
     llm.stream_reply = noting  # type: ignore[method-assign]
-    events = [e async for e in r.run("Is it there?", channel=ChannelKind.VOICE)]
+    events = [e async for e in r.run("Ok thanks", channel=ChannelKind.VOICE)]
     assert events[-1].reply == "All set."  # type: ignore[union-attr]
     assert models[0] == "model-small" and set(models[1:]) == {"model-big"}
+    assert efforts[0] == "low" and set(efforts[1:]) == {"medium"}
+    for earlier, later in itertools.pairwise(llm.calls):  # changing what was sent makes its thinking invalid
+        assert later.messages[: len(earlier.messages)] == earlier.messages
     pictures = [
         part["source"]["data"]
         for m in llm.calls[-1].messages
@@ -520,7 +525,7 @@ async def test_a_job_on_the_pc_gets_more_steps_a_better_model_and_only_recent_pi
         for part in block["content"]
         if part["type"] == "image"
     ]
-    assert pictures == ["picture11", "picture12"]
+    assert pictures == [f"picture{n}" for n in range(1, 13)]
 
 
 async def test_a_tool_that_becomes_available_is_offered_at_once(

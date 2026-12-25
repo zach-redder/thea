@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import time
-from typing import Any, cast
+from typing import cast
 
 from sqlalchemy import Table, select, update
 from sqlalchemy.orm import Session
@@ -23,7 +23,6 @@ class ConfigSnapshot:
     name: str | None
     default_model: str | None
     fast_model: str | None
-    temperature: float | None
     max_context_tokens: int | None
     max_response_length: int | None
     response_style: str | None
@@ -42,10 +41,6 @@ class ConfigSnapshot:
     do_not_disturb_end: time | None = None
 
 
-def _float(value: Any) -> float | None:
-    return None if value is None else float(value)
-
-
 def get_config(session: Session) -> ConfigSnapshot | None:
     row = session.execute(select(_config).order_by(_config.c.id).limit(1)).mappings().first()
     if row is None:
@@ -60,7 +55,6 @@ def get_config(session: Session) -> ConfigSnapshot | None:
         name=row["name"],
         default_model=row["default_model"],
         fast_model=row["fast_model"],
-        temperature=_float(row["temperature"]),
         max_context_tokens=row["max_context_tokens"],
         max_response_length=row["max_response_length"],
         response_style=row["response_style"],
