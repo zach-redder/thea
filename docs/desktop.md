@@ -71,7 +71,10 @@ something for 20 seconds, she may say one thing about it, and usually doesn't
 - **Kept on the PC:** private browser windows, sign-in and password pages, password
   managers, anything with "bank" in its title. This goes by the title, and a browser
   may not give a private window away there.
-- Titles go to Claude with that one question. They aren't stored or logged.
+- Titles go to Claude with that one question. They aren't stored or logged, and what was
+  open during private, asleep or off is never told afterwards.
+- After a remark, using the PC in that conversation asks as it does once she has read the
+  screen: a title someone else wrote may have led to it.
 - **Off:** Settings, "Speaks up by herself".
 
 | Tool | Notes |

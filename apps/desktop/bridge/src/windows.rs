@@ -128,6 +128,11 @@ pub fn runs_words_in_front() -> bool {
     runs_words(&system::front().1, &system::front_program())
 }
 
+/// Which window is in front, to tell it from others.
+pub fn front_id() -> isize {
+    system::front_id()
+}
+
 fn runs_words(class: &str, program: &str) -> bool {
     // Places to write or browse. Chat and mail programs aren't here: Enter sends there.
     const SAFE: [&str; 15] = [
@@ -185,6 +190,11 @@ mod system {
         let window = unsafe { GetForegroundWindow() };
         let length = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
         (title(window), String::from_utf16_lossy(&class[..length.max(0) as usize]))
+    }
+
+    pub fn front_id() -> isize {
+        // SAFETY: takes nothing and may return null, which is only compared.
+        unsafe { GetForegroundWindow() as isize }
     }
 
     /// How long the mouse and keyboard have been still.
@@ -286,6 +296,9 @@ mod system {
     }
     pub fn front_program() -> String {
         String::new()
+    }
+    pub fn front_id() -> isize {
+        0
     }
     pub fn idle_ms() -> u32 {
         0

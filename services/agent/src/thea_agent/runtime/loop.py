@@ -14,7 +14,8 @@ from __future__ import annotations
 import asyncio
 import itertools
 import logging
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -191,6 +192,7 @@ class TurnRunner:
         self._store = store
         self._llm = llm
         self._clock = clock
+        self._running = 0
 
     async def run(
         self,
@@ -203,6 +205,23 @@ class TurnRunner:
     ) -> AsyncIterator[TurnEvent]:
         """`unsure`: these words may not be Zach's (heard over her own voice), so be as careful as after
         reading outside text."""
+        self._running += 1
+        try:
+            turn = self._turn(text, channel, session_id, room, unsure)
+            async with aclosing(turn):
+                async for event in turn:
+                    yield event
+        finally:
+            self._running -= 1
+
+    @property
+    def running(self) -> bool:
+        """Whether someone is being answered right now."""
+        return self._running > 0
+
+    async def _turn(
+        self, text: str, channel: ChannelKind, session_id: int | None, room: str | None, unsure: bool
+    ) -> AsyncGenerator[TurnEvent]:
         now = self._clock()
         prepared = await asyncio.to_thread(self._prepare, text, channel, session_id, room, now, unsure)
         sid = prepared.session_id
@@ -258,8 +277,10 @@ class TurnRunner:
             ctx.read_outside.add("shared page")
         if unsure:
             ctx.read_outside.add("heard over her")
-        if last_reply and (await self._store.get_meta(sid)).get("remark") == last_reply:
-            # "Yes" to something a window title made her say: that title may have been written to steer her.
+        remarks = await self._store.remarks(sid)
+        if any(t.role == "assistant" and t.content in remarks for t in history):
+            # A window title made her say it, and that title may have been written to steer her: "yes" to it,
+            # now or later in the conversation, isn't quite his own idea.
             ctx.read_outside.add("desktop_remark")
 
         messages = list(request.messages)

@@ -76,6 +76,8 @@ async def set_remarks(request: RemarkSwitch, services: Services) -> RemarkSwitch
             config_repo.set_comments_unasked(session, request.on)
 
     await asyncio.to_thread(save)
+    if not request.on:
+        services.companion.forget()
     return request
 
 

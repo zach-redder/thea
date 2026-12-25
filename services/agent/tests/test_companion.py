@@ -233,3 +233,33 @@ async def test_only_what_he_stays_with_counts(desk: tuple[Companion, Desk]) -> N
     assert len(around.llm.asked) == 1 and around.said
     companion.noticed("", "")
     await companion.close()
+
+
+@pytest.mark.parametrize("mode", [mode_repo.PRIVATE, mode_repo.ASLEEP, mode_repo.OFF])
+async def test_what_was_open_in_another_mode_is_never_told_later(
+    desk: tuple[Companion, Desk], db_session: Session, mode: str
+) -> None:
+    companion, around = desk
+    companion.saw("winword.exe", "Before")
+    around.now += timedelta(minutes=1)
+    mode_repo.switch(db_session, mode, at=around.now, by="test")
+    around.now += timedelta(seconds=5)
+    companion.saw("chrome.exe", "Something secret")
+    around.now += timedelta(seconds=5)
+    companion.saw("excel.exe", "Budget")
+    around.now += timedelta(minutes=1)
+    mode_repo.switch(db_session, mode_repo.ACTIVE, at=around.now, by="test")
+    around.now += timedelta(minutes=1)
+    assert await companion.consider()
+    asked = str(around.llm.asked[0].messages)
+    assert "Budget" in asked and "secret" not in asked and "Before" not in asked
+
+
+async def test_forgetting_leaves_nothing_to_tell(desk: tuple[Companion, Desk]) -> None:
+    companion, around = desk
+    companion.saw("chrome.exe", "Earlier")
+    companion.saw("excel.exe", "Budget")
+    companion.forget()
+    assert not await companion.consider()
+    assert await look(companion, "News")
+    assert "Earlier" not in str(around.llm.asked[0].messages)

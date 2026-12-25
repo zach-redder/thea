@@ -1,7 +1,7 @@
 """The desktop bridge, agent side: asked over the app's own socket, confirmed there, gone when it closes."""
 
 import asyncio
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from thea_agent.channels.desktop import DesktopLink
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import _NoKeyLLM, assemble_services
-from thea_agent.llm.claude_client import ToolUse
+from thea_agent.llm.claude_client import LLMUnavailable, ToolUse
 from thea_agent.main import create_app
 from thea_agent.tools.desktop import desktop_tools
 from thea_agent.tools.executor import ToolExecutor, ToolFinished, ToolOutcome
@@ -391,6 +391,7 @@ def test_the_app_says_what_he_is_in_only_while_it_gives_access(make_client: Call
     services = client.app.state.services  # type: ignore[attr-defined]
     seen: list[tuple[str, str]] = []
     services.companion.noticed = lambda app, title: seen.append((app, title))
+    services.companion.forget = lambda: seen.append(("", ""))
     focus = {"kind": "desktop_focus", "app": "excel.exe", "title": "Budget"}
     with client.websocket_connect("/api/v1/desktop") as ws:
         ws.send_json({"type": "auth", "token": TOKEN})
@@ -402,3 +403,19 @@ def test_the_app_says_what_he_is_in_only_while_it_gives_access(make_client: Call
         ws.send_json({"kind": "desktop_hello", "computer": "test-pc", "actions": []})
         ws.receive_json()
     assert seen == [("", ""), ("excel.exe", "Budget"), ("", "")]  # taking the access away ends it
+
+
+def test_she_makes_no_remarks_while_something_typed_is_being_answered(make_client: Callable[..., TestClient]) -> None:
+    during: list[bool] = []
+
+    class Answering(_NoKeyLLM):
+        async def stream_reply(self, *_: Any, **__: Any) -> AsyncIterator[Any]:
+            during.append(await services.companion._busy())
+            raise LLMUnavailable("test")
+            yield
+
+    client = make_client(Answering())
+    services = client.app.state.services  # type: ignore[attr-defined]
+    client.post("/api/v1/chat", json={"message": "Hi"}, headers={"Authorization": f"Bearer {TOKEN}"})
+    assert during == [True]
+    assert not client.portal.call(services.companion._busy)  # type: ignore[union-attr]

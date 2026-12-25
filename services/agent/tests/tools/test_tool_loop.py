@@ -552,10 +552,23 @@ async def test_a_reply_to_something_the_screen_made_her_say_is_careful_on_the_pc
     conversation_repo.append_message(
         db_session, convo.id, role="assistant", content="Want that open?", channel="desktop", created_at=NOW
     )
-    await SessionStore(redis_async).set_remark(convo.id, "Want that open?")
-    llm = ScriptedLLM([("desktop_open", {"q": "x"})], "Done.", [("desktop_open", {"q": "x"})], "Done.")
+    await SessionStore(redis_async).add_remark(convo.id, "Want that open?")
+    replies: list[str | list[tuple[str, dict[str, Any]]]] = [[("desktop_open", {"q": "x"})], "Done."]
+    llm = ScriptedLLM(*replies * 4)
     r, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry([spec]))
-    for words in ("yes", "and again"):
+    for words in ("yes", "and again", "again", "once more"):  # it's in what she reads each time
         _ = [e async for e in r.run(words, channel=ChannelKind.DESKTOP)]
-    assert read == [{"desktop_remark"}, set()]
+    assert read == [{"desktop_remark"}] * 4
     assert "Want that open?" in str(llm.calls[0].messages)
+
+
+async def test_it_shows_while_a_turn_is_running(
+    config_row: None, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    r, _ = make_runner(db_session_factory, redis_async, ScriptedLLM("Hey."), ToolRegistry([]))
+    during = [r.running async for _ in r.run("Hi", channel=ChannelKind.WEB)]
+    assert all(during) and during and not r.running
+    turn = r.run("Hi", channel=ChannelKind.WEB)
+    await anext(turn)
+    await turn.aclose()  # type: ignore[attr-defined]
+    assert not r.running

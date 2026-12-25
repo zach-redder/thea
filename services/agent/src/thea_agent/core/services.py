@@ -235,8 +235,19 @@ def assemble_services(
     voice = voice or VoiceClient(DEFAULT_VOICE_URL, None)
     live, room_turn = LiveFeed(), asyncio.Lock()
 
+    runner = TurnRunner(
+        session_factory=session_factory,
+        store=store,
+        llm=llm,
+        retriever=retriever,
+        tools=tools,
+        awareness=awareness,
+        phone=phone,
+        reflexes=Reflexes(home, whereabouts),
+    )
+
     async def in_the_middle_of_something() -> bool:
-        return room_turn.locked() or await transcripts.started() is not None
+        return runner.running or room_turn.locked() or await transcripts.started() is not None
 
     def her_voice() -> str | None:
         with transaction(session_factory) as session:
@@ -275,16 +286,7 @@ def assemble_services(
         session_factory=session_factory,
         redis=redis,
         store=store,
-        runner=TurnRunner(
-            session_factory=session_factory,
-            store=store,
-            llm=llm,
-            retriever=retriever,
-            tools=tools,
-            awareness=awareness,
-            phone=phone,
-            reflexes=Reflexes(home, whereabouts),
-        ),
+        runner=runner,
         closer=SessionCloser(
             session_factory=session_factory,
             store=store,

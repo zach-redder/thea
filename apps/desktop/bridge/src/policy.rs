@@ -102,8 +102,7 @@ impl Plan {
             Plan::Input(steps) => {
                 outside
                     || steps.iter().any(|s| s.asks(wary))
-                    || all_typed(steps)
-                        .any(|w| FINAL.is_match(&w) || (wary && (STARTS_PROGRAMS.is_match(&w) || leads_somewhere(&w))))
+                    || types_something_risky(steps, wary)
                     || edits_in_between(steps)
             }
             Plan::Files(FileJob::Trash(_)) => true,
@@ -111,6 +110,20 @@ impl Plan {
             Plan::Files(FileJob::Move { to, .. } | FileJob::Copy { to, .. }) => outside || (wary && runs(to)),
             Plan::Files(_) | Plan::Windows(_) => outside,
         }
+    }
+
+    /// The same, knowing what was typed just before (`act::typed_before`): words split over several requests
+    /// are judged as what they add up to.
+    pub fn asks_after(&self, before: &[Step], caution: Caution) -> bool {
+        let Plan::Input(steps) = self else { return self.asks(caution) };
+        let writes = |s: &Step| matches!(s, Step::Type { .. } | Step::Press { .. });
+        if before.is_empty() || !steps.iter().any(writes) {
+            return self.asks(caution);
+        }
+        let all: Vec<Step> = before.iter().chain(steps).cloned().collect();
+        let refused = all_typed(&all).any(|w| SECRETS.is_match(&w) || DESTRUCTIVE.is_match(&w));
+        let edited = caution != Caution::None && edits_in_between(&all);
+        self.asks(caution) || refused || edited || types_something_risky(&all, caution != Caution::None)
     }
 
     /// Whether it uses the keyboard, so that where the keys land matters.
@@ -274,23 +287,49 @@ fn edits_in_between(steps: &[Step]) -> bool {
     matches!((first, last), (Some(first), Some(last)) if steps[first..last].iter().any(edits))
 }
 
-/// Whether a browser would take a typed line as an address, and one that she may not open unasked.
+fn types_something_risky(steps: &[Step], wary: bool) -> bool {
+    all_typed(steps).any(|w| FINAL.is_match(&w) || (wary && (STARTS_PROGRAMS.is_match(&w) || leads_somewhere(&w))))
+}
+
+/// Whether a browser might take a typed line as an address, and one that she may not open unasked.
+/// Browsers are generous about what an address is, so this is too: some ordinary words ask as well.
 fn leads_somewhere(typed: &str) -> bool {
     typed
         .lines()
         .map(str::trim)
-        .filter(|line| ADDRESS.is_match(line))
-        .any(|line| !harmless_page(line) && (line.contains("://") || !harmless_page(&format!("https://{line}"))))
+        .filter(|line| like_an_address(line))
+        .any(|line| !harmless_page(line) && (SCHEME.is_match(line) || !harmless_page(&format!("https://{line}"))))
 }
 
-static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
-        r"(?i)^([a-z][a-z0-9+.-]*://",
-        r"|([^\s/@]+@)?([\w-]+\.)+[a-z][\w-]+(:\d+)?([/?#\s]|$)",
-        r"|([^\s/@]+@)?(\d+(\.\d+){3}|localhost|\[[0-9a-f:.]+\])(:\d+)?([/?#\s]|$)|[\w.-]+:\d+([/?#]|$))",
-    ))
-    .expect("a valid pattern")
+fn like_an_address(line: &str) -> bool {
+    // Browsers read these as the plain character.
+    let plain: String = line
+        .chars()
+        .map(|c| match c {
+            '\u{3002}' | '\u{ff0e}' | '\u{ff61}' => '.',
+            '\u{ff0f}' | '\\' => '/',
+            '\u{ff1a}' => ':',
+            c => c,
+        })
+        .collect();
+    let first = plain.split_whitespace().next().unwrap_or_default();
+    let alone = first.len() == plain.len();
+    let dotted = first.trim_end_matches('.').trim_start_matches('.').contains('.');
+    SCHEME.is_match(&plain)
+        || dotted
+        || first.contains('/')
+        || ESCAPED.is_match(first)
+        || first.starts_with('[') && first.contains(':')
+        || alone && (PORT.is_match(first) || first.trim_end_matches('.').eq_ignore_ascii_case("localhost"))
+}
+
+/// "word:something", and the usual ones even with a space after the colon.
+static SCHEME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^([a-z][a-z0-9+.-]*:\S|(https?|ftp|file|javascript|data|view-source|about|chrome|edge):)")
+        .expect("a valid pattern")
 });
+static ESCAPED: LazyLock<Regex> = LazyLock::new(|| Regex::new("(?i)%[0-9a-f]{2}").expect("a valid pattern"));
+static PORT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[^:]+:\d+$").expect("a valid pattern"));
 
 /// What to look for patterns in: each piece on its own, and all of them together.
 fn all_typed(steps: &[Step]) -> impl Iterator<Item = String> + '_ {
@@ -832,15 +871,31 @@ mod tests {
             "192.168.1.1/setup",
             "localhost:8000",
             "evil.example:8443/x",
+            "evil\u{3002}example",
+            "https:evil.example",
+            "https:\\\\evil.example",
+            "evil.example.",
+            "0x7f.1/x",
+            "intranet/x",
         ] {
             assert!(typed(address).asks(Caution::Screen), "{address}");
             assert!(!typed(address).asks(Caution::None), "{address}");
         }
         assert!(Plan::Input(steps_of(&["evil.exa", "mple/x"])).asks(Caution::Screen));
         assert!(press("ctrl+enter").asks(Caution::Screen));
-        for words in ["what is the capital of peru", "Done. See you there.", "3.5 and 4.25", "e.g. this"] {
+        for words in ["what is the capital of peru", "Done. See you there.", "https://www.google.com/search?q=peru"] {
             assert!(!typed(words).asks(Caution::Screen), "{words}");
         }
+    }
+
+    #[test]
+    fn words_typed_over_several_requests_are_read_as_one() {
+        let ask = |before: &[&str], now: &[&str], c| Plan::Input(steps_of(now)).asks_after(&steps_of(before), c);
+        assert!(ask(&["evil.exa"], &["mple/x"], Caution::Screen));
+        assert!(ask(&["power"], &["shell", "+enter"], Caution::Screen));
+        assert!(ask(&["format "], &["c:"], Caution::None), "what would be refused whole");
+        assert!(!ask(&["hello "], &["there", "+enter"], Caution::Screen));
+        assert!(!run("dir").asks_after(&steps_of(&["power"]), Caution::None));
     }
 
     #[test]

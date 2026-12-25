@@ -80,6 +80,7 @@ class _Situation:
     config: ConfigSnapshot
     layers: PromptLayers
     turns: list[Turn]
+    active_since: datetime | None = None
 
 
 def _utc_now() -> datetime:
@@ -142,6 +143,15 @@ class Companion:
             self._waiting.cancel()
         self._waiting = asyncio.create_task(self._stay_with_it()) if self._now is not None else None
 
+    def forget(self) -> None:
+        """The app is gone, its access was taken away, or remarks were switched off."""
+        if self._waiting is not None:
+            self._waiting.cancel()
+            self._waiting = None
+        self._now = None
+        self._trail.clear()
+        self._considered.clear()
+
     async def close(self) -> None:
         if self._waiting is not None:
             self._waiting.cancel()
@@ -183,7 +193,7 @@ class Companion:
         if await self._store.get_turns(session_id) is not None:
             await self._store.append_turn(session_id, StoredTurn("assistant", text))
         await self._store.set_current(session_id, channel=ChannelKind.DESKTOP.value)
-        await self._store.set_remark(session_id, text)
+        await self._store.add_remark(session_id, text)
         self._live.publish(LiveRemark(session_id=session_id, text=text))
         if not await self._speak(text, situation.config, now):
             await self._note("THEA", text)
@@ -200,7 +210,7 @@ class Companion:
             if rows and now - rows[-1].created_at < AFTER_TALKING:
                 return None
             layers = load_layers(session, ["proactive"])
-            return _Situation(config, layers, [Turn(m.role, m.content) for m in rows])
+            return _Situation(config, layers, [Turn(m.role, m.content) for m in rows], mode_repo.since(session))
 
     async def _may_ask(self, config: ConfigSnapshot, now: datetime) -> bool:
         if self._last_said is not None and now - self._last_said < BETWEEN_REMARKS:
@@ -248,7 +258,8 @@ class Companion:
             return f"- {name} ({minutes} min)" if minutes else f"- {name}"
 
         ends = [*(s.since for s in list(self._trail)[1:]), seen.since]
-        before = [line(s, end) for s, end in zip(self._trail, ends, strict=False)]
+        fresh = situation.active_since  # what was open in private stays there, even once that's over
+        before = [line(s, end) for s, end in zip(self._trail, ends, strict=False) if fresh is None or s.since >= fresh]
         talk = [
             f"- {'You' if t.role == 'assistant' else 'Them'}: {clean_awareness_text(t.content)}"
             for t in situation.turns

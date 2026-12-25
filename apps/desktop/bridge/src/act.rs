@@ -1,10 +1,11 @@
 //! Doing what was agreed to. Every function here is called after a yes, never before.
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use base64::prelude::{Engine, BASE64_STANDARD};
@@ -38,6 +39,47 @@ struct View {
 static VIEW: Mutex<Option<View>> = Mutex::new(None);
 /// Held while the mouse and keyboard are hers.
 static HANDS: Mutex<()> = Mutex::new(());
+
+/// What she typed in each window since the last Enter there, so words can't be split over requests to pass.
+#[derive(Default)]
+struct Before(HashMap<isize, Vec<Step>>);
+
+static BEFORE: LazyLock<Mutex<Before>> = LazyLock::new(Mutex::default);
+
+impl Before {
+    /// Typed while `from` was in front, and `to` afterwards: with a click in between it may be in either.
+    fn add(&mut self, steps: &[Step], from: isize, to: isize) {
+        let enter = steps.iter().rposition(|s| matches!(s, Step::Press { keys } if keys == "enter"));
+        for window in if from == to { vec![from] } else { vec![from, to] } {
+            let typed = self.0.entry(window).or_default();
+            if enter.is_some() {
+                typed.clear();
+            }
+            let kept = &steps[enter.map_or(0, |at| at + 1)..];
+            typed.extend(kept.iter().filter(|s| matches!(s, Step::Type { .. } | Step::Press { .. })).cloned());
+        }
+    }
+
+    fn steps(&self, window: isize) -> Vec<Step> {
+        self.0.get(&window).cloned().unwrap_or_default()
+    }
+}
+
+/// What `steps` may be adding to: the window in front, or any of them when something else could come to the
+/// front before the typing starts.
+pub fn typed_before(steps: &[Step]) -> Vec<Vec<Step>> {
+    let before = BEFORE.lock().unwrap_or_else(|e| e.into_inner());
+    let moves = |s: &Step| match s {
+        Step::Type { .. } | Step::Scroll { .. } | Step::Move { .. } => false,
+        Step::Press { keys } => keys.contains("alt") || keys.contains("win"),
+        _ => true,
+    };
+    if steps.iter().any(moves) {
+        before.0.values().cloned().collect()
+    } else {
+        vec![before.steps(windows::front_id())]
+    }
+}
 
 impl View {
     fn place(&self, x: i32, y: i32) -> Result<(i32, i32), String> {
@@ -141,12 +183,16 @@ pub fn input(steps: &[Step], stop: &AtomicBool, terminals: bool) -> Result<(), S
     let view = VIEW.lock().unwrap_or_else(|e| e.into_inner()).ok_or("Take a screenshot first.")?;
     let failed = "The mouse or keyboard didn't respond";
     let mut hands = Enigo::new(&Settings::default()).map_err(said(failed))?;
-    each_step(steps, view, stop, |step| {
+    let from = windows::front_id();
+    let result = each_step(steps, view, stop, |step| {
         if !terminals && matches!(step, Step::Type { .. } | Step::Press { .. }) && windows::runs_words_in_front() {
             return Err(RUNS_WORDS.into());
         }
         perform(&mut hands, step, view).map_err(|err| format!("{failed} ({err})."))
-    })
+    });
+    // Also when it stopped halfway: some of it may be there.
+    BEFORE.lock().unwrap_or_else(|e| e.into_inner()).add(steps, from, windows::front_id());
+    result
 }
 
 fn each_step(
@@ -496,6 +542,21 @@ mod tests {
         let text = format!("start{}end", "x".repeat(20_000));
         let short = shorten(&text);
         assert!(short.starts_with("start") && short.ends_with("end") && short.chars().count() < 8100);
+    }
+
+    #[test]
+    fn what_was_typed_counts_until_enter_or_another_window() {
+        let typed = |t: &str| Step::Type { text: t.into() };
+        let enter = || Step::Press { keys: "enter".into() };
+        let mut before = Before::default();
+        before.add(&[typed("a")], 1, 1);
+        before.add(&[typed("b")], 1, 1);
+        assert_eq!(before.steps(1), [typed("a"), typed("b")]);
+        assert!(before.steps(2).is_empty(), "another window");
+        before.add(&[enter(), typed("c")], 1, 1);
+        assert_eq!(before.steps(1), [typed("c")]);
+        before.add(&[typed("d")], 2, 2);
+        assert_eq!(before.steps(2), [typed("d")]);
     }
 
     #[test]
