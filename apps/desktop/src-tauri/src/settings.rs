@@ -16,6 +16,8 @@ pub struct Settings {
     pub api: String, // the agent
     #[serde(default = "on")]
     pub access: bool, // whether THEA may ask to use this PC at all
+    #[serde(default = "on")]
+    pub free: bool, // whether harmless things happen without a question (policy::Plan::harmless)
 }
 
 fn on() -> bool {
@@ -24,8 +26,8 @@ fn on() -> bool {
 
 impl Settings {
     /// Plain http only on this computer: anywhere else the token would travel readable.
-    pub fn new(web: &str, api: &str, access: bool) -> Result<Self, String> {
-        Ok(Self { web: address(web)?, api: address(api)?, access })
+    pub fn new(web: &str, api: &str, access: bool, free: bool) -> Result<Self, String> {
+        Ok(Self { web: address(web)?, api: address(api)?, access, free })
     }
 
     pub fn socket(&self) -> String {
@@ -51,7 +53,7 @@ fn file(app: &AppHandle) -> Result<PathBuf, String> {
 
 pub fn load(app: &AppHandle) -> Option<Settings> {
     let raw: Settings = serde_json::from_slice(&std::fs::read(file(app).ok()?).ok()?).ok()?;
-    Settings::new(&raw.web, &raw.api, raw.access).ok() // checked again: the file can be edited by hand
+    Settings::new(&raw.web, &raw.api, raw.access, raw.free).ok() // checked again: the file can be edited by hand
 }
 
 pub fn save(app: &AppHandle, settings: &Settings) -> Result<(), String> {
@@ -81,17 +83,17 @@ mod tests {
 
     #[test]
     fn addresses_are_https_unless_they_are_this_computer() {
-        let ok = Settings::new("https://thea.example.ts.net/", "https://thea.example.ts.net:8443", true).unwrap();
+        let ok = Settings::new("https://thea.example.ts.net/", "https://thea.example.ts.net:8443", true, true).unwrap();
         assert_eq!(ok.web, "https://thea.example.ts.net");
         assert_eq!(ok.socket(), "wss://thea.example.ts.net:8443/api/v1/desktop");
         assert_eq!(
-            Settings::new("http://localhost:3000", "http://localhost:8000", true).unwrap().socket(),
+            Settings::new("http://localhost:3000", "http://localhost:8000", true, true).unwrap().socket(),
             "ws://localhost:8000/api/v1/desktop"
         );
         for bad in
             ["http://thea.example.com", "https://a:b@example.com", "javascript:1", "", "http://localhost.evil.com"]
         {
-            assert!(Settings::new(bad, "https://example.com", true).is_err(), "{bad}");
+            assert!(Settings::new(bad, "https://example.com", true, true).is_err(), "{bad}");
         }
     }
 }

@@ -88,8 +88,10 @@ class FakeApp:
         self.link.attach(self, DesktopHello(computer="test-pc", actions=actions))
 
 
-def says(status: Any, output: str = "", image: str | None = None) -> Callable[[DesktopRequest], DesktopResult]:
-    return lambda r: DesktopResult(request_id=r.id, status=status, output=output, image=image)
+def says(
+    status: Any, output: str = "", image: str | None = None, asked: bool = True
+) -> Callable[[DesktopRequest], DesktopResult]:
+    return lambda r: DesktopResult(request_id=r.id, status=status, output=output, image=image, asked=asked)
 
 
 def context() -> ToolContext:
@@ -134,6 +136,21 @@ async def test_a_request_carries_exactly_what_was_asked(link: DesktopLink) -> No
     result = await tool(link, "desktop_open").handler({"kind": "file", "target": "C:/x/lease.pdf"}, context())
     assert result == "Opened."
     assert app.got[0].action == "open" and app.got[0].arguments == {"kind": "file", "target": "C:/x/lease.pdf"}
+
+
+async def test_the_app_is_told_when_outside_text_was_read(link: DesktopLink) -> None:
+    app = FakeApp(link, says("done", "Opened."))
+    app.attach()
+    ctx = context()
+    await tool(link, "desktop_open").handler({"kind": "app", "target": "Spotify"}, ctx)
+    ctx.read_outside.add("email_read")
+    await tool(link, "desktop_open").handler({"kind": "app", "target": "Spotify"}, ctx)
+    assert [r.careful for r in app.got] == [False, True]
+
+
+async def test_what_is_on_the_screen_counts_as_outside_text(link: DesktopLink) -> None:
+    outside = {t.name for t in desktop_tools(link) if t.outside}
+    assert outside == {"desktop_read", "desktop_screenshot", "desktop_command", "desktop_input", "desktop_jobs"}
 
 
 async def test_a_screenshot_comes_back_as_a_picture(link: DesktopLink) -> None:
@@ -207,13 +224,17 @@ async def test_a_finished_coding_session_is_told_and_can_be_read(link: DesktopLi
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(("status", "logged", "by"), [("done", "done", "zach"), ("denied", "denied", "zach")])
+@pytest.mark.parametrize(
+    ("status", "asked", "logged", "by"),
+    [("done", True, "done", "zach"), ("done", False, "done", "policy"), ("denied", True, "denied", "zach")],
+)
 async def test_the_audit_log_shows_who_said_yes_or_no(
     db_session: Session,
     db_session_factory: sessionmaker[Session],
     redis_url: str,
     redis_client: Any,
     status: str,
+    asked: bool,
     logged: str,
     by: str,
 ) -> None:
@@ -224,7 +245,7 @@ async def test_the_audit_log_shows_who_said_yes_or_no(
     )
     assert sid is not None
     link = DesktopLink(NoStop(), poll_s=0.01)
-    FakeApp(link, says(status, "secret clipboard")).attach()
+    FakeApp(link, says(status, "secret clipboard", asked=asked)).attach()
     redis = Redis.from_url(redis_url, decode_responses=True)
     executor = ToolExecutor(
         ToolRegistry(desktop_tools(link)), db_session_factory, ControlStore(redis), clock=lambda: datetime.now(UTC)

@@ -334,6 +334,7 @@ def calendar_tools(calendar: GoogleCalendar) -> list[ToolSpec]:
     return [
         ToolSpec(
             name="calendar_events",
+            outside=True,
             group=GROUP,
             description=(
                 "What's on Zach's Google Calendar for a day or range of days. Use it for anything about his "
@@ -348,12 +349,13 @@ def calendar_tools(calendar: GoogleCalendar) -> list[ToolSpec]:
             name="calendar_create_event",
             group=GROUP,
             description=(
-                "Add an event to Zach's own calendar (it can't invite people). He sees the details and approves "
-                "before it's added."
+                "Add an event to Zach's own calendar (it can't invite people). Tell him the day and time you added."
             ),
             input_schema=CREATE_SCHEMA,
             handler=create,
             writes=True,
+            act_then_tell=True,
+            wary=True,
             activity="Adding to your calendar",
             summarize=_summary,
             needs_connection=True,

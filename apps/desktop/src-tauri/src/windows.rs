@@ -123,8 +123,8 @@ pub async fn save_settings(
     api: String,
     token: String,
 ) -> Result<(), String> {
-    let access = settings::load(&app).is_none_or(|s| s.access);
-    let new = Settings::new(&web, &api, access)?;
+    let (access, free) = settings::load(&app).map_or((true, true), |s| (s.access, s.free));
+    let new = Settings::new(&web, &api, access, free)?;
     let token = token.trim();
     if !token.is_empty() {
         settings::save_token(token)?;

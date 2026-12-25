@@ -17,6 +17,10 @@ pub enum Action {
 pub const EVERY_ACTION: [Action; 6] =
     [Action::Open, Action::Read, Action::Screenshot, Action::Command, Action::Input, Action::Code];
 
+fn yes() -> bool {
+    true
+}
+
 /// Agent -> app.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -26,6 +30,9 @@ pub enum FromAgent {
         action: Action,
         #[serde(default)]
         arguments: Value,
+        /// She has read text other people wrote, so nothing counts as harmless.
+        #[serde(default = "yes")]
+        careful: bool,
     },
     DesktopCancel {
         request_id: String,
@@ -56,6 +63,7 @@ pub enum ToAgent {
     DesktopResult {
         request_id: String,
         status: Status,
+        asked: bool,
         output: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         image: Option<String>,
@@ -76,10 +84,11 @@ mod tests {
     fn reads_what_the_agent_sends_extra_fields_included() {
         let raw = json!({"id": "a1", "created_at": "2026-12-24T00:00:00Z", "kind": "desktop_request",
                          "action": "open", "arguments": {"kind": "url", "target": "https://example.com"}});
-        let FromAgent::DesktopRequest { id, action, .. } = serde_json::from_value(raw).unwrap() else {
+        let FromAgent::DesktopRequest { id, action, careful, .. } = serde_json::from_value(raw).unwrap() else {
             panic!("not a request")
         };
         assert_eq!((id.as_str(), action), ("a1", Action::Open));
+        assert!(careful, "an agent that doesn't say counts as careful");
     }
 
     #[test]
@@ -90,11 +99,16 @@ mod tests {
 
     #[test]
     fn writes_what_the_contract_expects() {
-        let result =
-            ToAgent::DesktopResult { request_id: "a1".into(), status: Status::Done, output: "ok".into(), image: None };
+        let result = ToAgent::DesktopResult {
+            request_id: "a1".into(),
+            status: Status::Done,
+            asked: true,
+            output: "ok".into(),
+            image: None,
+        };
         assert_eq!(
             serde_json::to_value(result).unwrap(),
-            json!({"kind": "desktop_result", "request_id": "a1", "status": "done", "output": "ok"})
+            json!({"kind": "desktop_result", "request_id": "a1", "status": "done", "asked": true, "output": "ok"})
         );
     }
 }

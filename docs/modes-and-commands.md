@@ -1,0 +1,88 @@
+# Modes, phrases, transcripts and what she does unasked
+
+The design for the features Zach listed on 2026-12-24 that weren't built yet. What was left out, and why,
+is at the end.
+
+## What she does without asking
+
+She does harmless, reversible things and tells you afterwards ([ADR 0017](decisions/0017-acting-without-asking.md)).
+
+| Without asking | Always asks |
+|---|---|
+| Lights, plugs, climate, scenes, music | Locks, garage and other covers, scenes that touch them |
+| Reminders, habits, goals, belongings, memories | Deleting files or records |
+| Events on your own calendar (it can't invite anyone) | Sending an email, message, post or comment |
+| New Notion pages, new Drive files, email drafts | Money |
+| On the PC: open an app, a document, a well-known page; read the title of the front window | On the PC: commands, mouse and keyboard, screenshots, the clipboard, Claude Code, any other web address |
+
+**Once she has read something other people wrote** (an email, a web page, a PR, a shared document) in a turn, the
+writes that could be steered by it ask again for the rest of that turn. Lights, music and reminders don't.
+
+## Modes
+
+One mode at a time, in `thea.mode_changes`: one row per stretch, the open row is now.
+
+| Mode | Microphones | Answers | Remembers | Speaks up herself |
+|---|---|---|---|---|
+| `active` | on, if the switch is on | yes | yes | yes |
+| `private` | on, if the switch is on | yes | nothing: no memories, no account events, no phone context | yes |
+| `asleep` | on, but only "Hey THEA, wake up" counts | in the app | yes | only reminders |
+| `off` | closed | no, says she's off | no | no; reminders wait |
+
+"Crashed" can't be chosen. The dashboard shows it when the agent doesn't answer, or when the database, the
+short-term store or a microphone that should be open doesn't work.
+
+- Switch by voice or text ("go to sleep", "wake up", "private mode", "back to normal", "shut down") or in the
+  dashboard. This is matched in code, so it works without the model and costs nothing.
+- From `off` only the dashboard or typing brings her back: with the microphones closed she can't hear it.
+- "Stop listening" is still the microphone switch. It isn't a mode.
+- `thea.config.privacy_mode` follows the mode in the same transaction. A finished day that overlaps a private
+  stretch is never turned into a memory (`memory/events.py`).
+
+## Phrases
+
+`thea.phrases`: words that stand for a request ("movie time" → "dim the living room to 20% and play my film
+playlist").
+
+- They count only when they're **the whole sentence**, never inside one.
+- In a room, without her name, they also need **4 quiet seconds before**, and she mustn't be in the middle of a
+  conversation. With her name, or typed, they always count.
+- A phrase stands for a request, not a permission: whatever would ask still asks.
+- One phrase can be the phone's Action button (`POST /api/v1/phone/action`).
+
+## Transcripts
+
+"Hey THEA, start a transcript" / "stop the transcript", or the buttons on the Transcripts page.
+
+- While one runs, the room's words go to the agent as text, line by line. No audio leaves the voice service or
+  touches a disk. She only answers when called by name.
+- On stop, she writes a summary and saves both as one Markdown file in `TRANSCRIPTS_DIR` (default
+  `Documents/THEA/Transcripts` on the machine the agent runs on).
+- The dashboard's status light shows it for as long as it runs. It ends by itself after 3 hours, or when the
+  microphones close.
+- Nothing from a transcript becomes a memory. Other people's words need their agreement: tell them.
+
+## Memory and personal records
+
+- Memory page: add and edit, beside forget and delete. An edit is a correction: the old wording stays as
+  history until deleted.
+- By voice: `memory_save`, `memory_search`, `memory_forget`.
+- `records_search` and `record_save` cover goals, projects, belongings, wardrobe, devices, documents, skills,
+  interests and routines. Finances and health aren't in it.
+
+## Timings
+
+Each turn leaves its times (never its words) in Redis: understanding, first words, each tool, done, first sound.
+The Speed page shows the last 50.
+
+## Left out
+
+| Idea | Why |
+|---|---|
+| ChromaDB | pgvector does this in the database she already has |
+| PyAutoGUI | The desktop app does it, and shows what it's about to do |
+| ntfy | Web Push reaches the phone without another service |
+| MQTT | Home Assistant already speaks it to the devices |
+| Snapcast, room mics, cameras, a physical status light | Need hardware ([hardware.md](hardware.md)) |
+| Speaker recognition | Next: Phase 8. It needs a recorded sample of Zach's voice |
+| Self-tuning language | Phase 8, with preferences. It needs weeks of real conversations to learn from |

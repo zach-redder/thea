@@ -89,6 +89,7 @@ def discord_tools(discord: Discord) -> list[ToolSpec]:
     return [
         ToolSpec(
             name="discord_channels",
+            outside=True,
             group=GROUP,
             description="The Discord channels THEA's bot can see, as Server/#channel.",
             input_schema={"type": "object", "properties": {}},
@@ -98,6 +99,7 @@ def discord_tools(discord: Discord) -> list[ToolSpec]:
         ),
         ToolSpec(
             name="discord_messages",
+            outside=True,
             group=GROUP,
             description="Recent messages in one Discord channel. Zach's direct messages aren't available.",
             input_schema={

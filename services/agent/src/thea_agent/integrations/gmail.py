@@ -176,6 +176,7 @@ def gmail_tools(tokens: Tokens, http: httpx.AsyncClient) -> list[ToolSpec]:
     return [
         ToolSpec(
             name="email_search",
+            outside=True,
             group=GROUP,
             description="Search Zach's Gmail. Returns ids for email_read.",
             input_schema={
@@ -196,6 +197,7 @@ def gmail_tools(tokens: Tokens, http: httpx.AsyncClient) -> list[ToolSpec]:
         ),
         ToolSpec(
             name="email_read",
+            outside=True,
             group=GROUP,
             description="Read one email from Zach's Gmail.",
             input_schema={"type": "object", "properties": {"message_id": message_id}, "required": ["message_id"]},
@@ -205,6 +207,7 @@ def gmail_tools(tokens: Tokens, http: httpx.AsyncClient) -> list[ToolSpec]:
         ),
         ToolSpec(
             name="track_packages",
+            outside=True,
             group=GROUP,
             description="Zach's orders and packages, from shipping emails in Gmail (Amazon included).",
             input_schema={
@@ -230,6 +233,7 @@ def gmail_tools(tokens: Tokens, http: httpx.AsyncClient) -> list[ToolSpec]:
             input_schema=compose,
             handler=draft,
             writes=True,
+            wary=True,
             act_then_tell=True,
             activity="Drafting an email",
             summarize=lambda a: describe("Draft", a),

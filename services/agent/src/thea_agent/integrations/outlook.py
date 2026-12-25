@@ -101,6 +101,7 @@ def outlook_tools(tokens: Tokens, http: httpx.AsyncClient) -> list[ToolSpec]:
     return [
         ToolSpec(
             name="outlook_search",
+            outside=True,
             group=GROUP,
             description="Search Zach's Outlook mail. Returns ids for outlook_read.",
             input_schema={
@@ -114,6 +115,7 @@ def outlook_tools(tokens: Tokens, http: httpx.AsyncClient) -> list[ToolSpec]:
         ),
         ToolSpec(
             name="outlook_read",
+            outside=True,
             group=GROUP,
             description="Read one email from Zach's Outlook.",
             input_schema={
@@ -127,6 +129,7 @@ def outlook_tools(tokens: Tokens, http: httpx.AsyncClient) -> list[ToolSpec]:
         ),
         ToolSpec(
             name="outlook_events",
+            outside=True,
             group=GROUP,
             description="What's on Zach's Outlook calendar for a day or range of days.",
             input_schema=READ_SCHEMA,

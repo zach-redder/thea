@@ -308,6 +308,7 @@ def github_tools(github: GitHub) -> list[ToolSpec]:
     return [
         ToolSpec(
             name="github_pull_requests",
+            outside=True,
             group=GROUP,
             description=(
                 "Zach's open GitHub pull requests with CI and review state, plus PRs waiting on his review. "

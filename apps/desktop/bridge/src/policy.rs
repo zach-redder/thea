@@ -46,6 +46,25 @@ pub enum Step {
 }
 
 impl Plan {
+    /// Safe to do without a question: it changes nothing, shows nothing private and can't carry data out.
+    pub fn harmless(&self) -> bool {
+        match self {
+            Plan::OpenApp(name) => !name.to_lowercase().contains("uninstall"),
+            Plan::OpenFile(path) => {
+                let archive = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+                // Downloads is where files from other people land.
+                let foreign = path.components().any(|c| {
+                    let part = c.as_os_str();
+                    ["downloads", "temp", "tmp"].iter().any(|n| part.eq_ignore_ascii_case(n))
+                });
+                !archive && !foreign
+            }
+            Plan::OpenUrl(url) => harmless_page(url),
+            Plan::ReadActiveWindow => true,
+            Plan::ReadClipboard | Plan::Screenshot | Plan::Command { .. } | Plan::Input(_) | Plan::Code { .. } => false,
+        }
+    }
+
     pub fn title(&self) -> &'static str {
         match self {
             Plan::OpenFile(_) => "Open this file?",
@@ -213,6 +232,27 @@ fn web_page(target: &str) -> Result<String, String> {
     Ok(url.into()) // the parsed form: a look-alike host shows up as xn--...
 }
 
+/// A web address can carry anything to whoever runs the site. Free are the front page of a short, plain
+/// name, and pages on a few big sites where the reader of the address is only that site.
+fn harmless_page(url: &str) -> bool {
+    let Ok(url) = Url::parse(url) else { return false };
+    let Some(url::Host::Domain(host)) = url.host() else { return false };
+    if url.scheme() != "https" || url.port().is_some() || url.fragment().is_some() {
+        return false;
+    }
+    let only = |allowed: &str| url.query_pairs().all(|(name, _)| name == allowed);
+    match (host, url.path()) {
+        ("www.google.com", "/search") => only("q"), // btnI would jump to wherever it leads
+        ("www.youtube.com", "/results") => only("search_query"),
+        ("www.youtube.com", "/watch") => only("v"),
+        ("github.com" | "open.spotify.com" | "en.wikipedia.org", _) => url.query().is_none(),
+        (_, "/") => {
+            url.query().is_none() && host.len() <= 30 && host.trim_start_matches("www.").matches('.').count() <= 2
+        }
+        _ => false,
+    }
+}
+
 fn app_name(target: &str) -> Result<String, String> {
     if target.contains(['\\', '/', ':', '\n', '"', '<', '>', '|']) {
         return Err("Apps are opened by the name they have in the Start menu.".into());
@@ -302,6 +342,49 @@ mod tests {
 
     fn open(kind: &str, target: &str) -> Result<Plan, String> {
         check(Action::Open, &json!({ "kind": kind, "target": target }))
+    }
+
+    #[test]
+    fn harmless_plans_need_no_question() {
+        for free in [
+            Plan::OpenApp("Spotify".into()),
+            Plan::OpenFile(r"C:\Users\me\Documents\lease.pdf".into()),
+            Plan::ReadActiveWindow,
+            Plan::OpenUrl("https://example.com/".into()),
+            Plan::OpenUrl("https://github.com/tauri-apps/tauri/issues".into()),
+            Plan::OpenUrl("https://www.youtube.com/results?search_query=lofi+beats".into()),
+            Plan::OpenUrl("https://www.google.com/search?q=weather".into()),
+        ] {
+            assert!(free.harmless(), "{free:?}");
+        }
+    }
+
+    #[test]
+    fn anything_that_acts_shows_or_could_carry_data_out_is_asked_about() {
+        for asked in [
+            Plan::ReadClipboard,
+            Plan::Screenshot,
+            Plan::Command { command: "git status".into(), folder: None },
+            Plan::Input(vec![]),
+            Plan::Code { folder: r"C:\code".into(), task: "x".into() },
+            Plan::OpenApp("Uninstall Spotify".into()),
+            Plan::OpenFile(r"C:\Users\me\Downloads\invoice.pdf".into()),
+            Plan::OpenFile(r"C:\Users\me\Documents\stuff.zip".into()),
+            Plan::OpenUrl("http://example.com/".into()),
+            Plan::OpenUrl("https://example.com/notes-about-him".into()),
+            Plan::OpenUrl("https://example.com/?q=secret".into()),
+            Plan::OpenUrl("https://example.com/#secret".into()),
+            Plan::OpenUrl("https://example.com:8443/".into()),
+            Plan::OpenUrl("https://his-secret-is-here.a.example.com/".into()),
+            Plan::OpenUrl("https://averyveryverylongnamethatcouldwellholdsomething.com/".into()),
+            Plan::OpenUrl("https://192.168.1.1/".into()),
+            Plan::OpenUrl("https://www.google.com/url?q=https://evil.test".into()),
+            Plan::OpenUrl("https://www.google.com/search?q=x&btnI=1".into()),
+            Plan::OpenUrl("https://www.youtube.com/redirect?q=https://evil.test".into()),
+            Plan::OpenUrl("https://github.com/evil/repo?tab=x".into()),
+        ] {
+            assert!(!asked.harmless(), "{asked:?}");
+        }
     }
 
     #[test]

@@ -18,10 +18,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let allowed = settings::load(app).is_none_or(|s| s.access);
     let open = MenuItem::with_id(app, "open", "Open THEA", true, None::<&str>)?;
     let access = CheckMenuItem::with_id(app, "access", "Let THEA ask to use this PC", true, allowed, None::<&str>)?;
+    let free = settings::load(app).is_none_or(|s| s.free);
+    let free = CheckMenuItem::with_id(app, "free", "Open apps and documents without asking", true, free, None::<&str>)?;
     let connection = MenuItem::with_id(app, "connection", "Connection...", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &access, &connection, &line, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &access, &free, &connection, &line, &quit])?;
     let mut tray = TrayIconBuilder::with_id(ID).tooltip("THEA").menu(&menu).show_menu_on_left_click(false);
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
@@ -37,6 +39,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
                 let _ = access.set_checked(!wanted); // never show a switch position that isn't real
             }
             app.state::<Link>().changed.notify_one();
+        }
+        "free" => {
+            let wanted = free.is_checked().unwrap_or(false);
+            let saved = settings::load(app).map(|s| settings::save(app, &settings::Settings { free: wanted, ..s }));
+            if !matches!(saved, Some(Ok(()))) {
+                let _ = free.set_checked(!wanted);
+            }
         }
         _ => {}
     })

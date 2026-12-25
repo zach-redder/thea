@@ -6,15 +6,16 @@ is offered only when its row and its integration are enabled. Tools for unconfig
 never reach the model (every offered tool costs tokens on every call).
 
 Confirmation (ADR 0013): a tool that changes anything outside THEA requires Zach's approval. The
-only exception is a write marked `act_then_tell` (low-risk, reversible: a timer, the lights) whose
-group row has requires_confirm turned off. Reads never ask. Desktop tools (`asks_elsewhere`) are
-always confirmed too, but by the app on the PC itself.
+only exception is a write marked `act_then_tell` (harmless, reversible: a timer, the lights) whose
+group row has requires_confirm turned off, and even that asks if it's `wary` and the turn has read
+something other people wrote (ADR 0017). Reads never ask. For desktop tools (`asks_elsewhere`) the app
+on the PC decides and asks.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
@@ -27,6 +28,8 @@ class ToolContext:
     now: datetime
     timezone: str | None
     location: str | None
+    # `outside` tools that have run in this turn; the executor adds to it.
+    read_outside: set[str] = field(default_factory=set)
 
 
 class ToolFailure(RuntimeError):
@@ -45,10 +48,11 @@ class ToolOutput(str):
     """What a tool says, with a picture for the model to look at (base64 JPEG)."""
 
     image: str | None
+    asked: bool  # for `asks_elsewhere` tools: whether Zach was really asked
 
-    def __new__(cls, text: str, image: str | None = None) -> ToolOutput:
+    def __new__(cls, text: str, image: str | None = None, *, asked: bool = True) -> ToolOutput:
         output = super().__new__(cls, text)
-        output.image = image
+        output.image, output.asked = image, asked
         return output
 
 
@@ -72,6 +76,8 @@ class ToolSpec:
     handler: ToolHandler
     writes: bool = False
     act_then_tell: bool = False
+    outside: bool = False  # what it returns may be written by other people, so it may try to steer her
+    wary: bool = False  # an act_then_tell write that asks anyway once such text was read this turn
     activity: str = "Working on it"  # shown while it runs ("Checking the weather")
     summarize: Callable[[dict[str, Any]], str] = _default_summary  # the approval card's one line
     is_available: Callable[[], bool] = _always_available
@@ -80,9 +86,11 @@ class ToolSpec:
     timeout_s: float | None = None  # None: the executor's usual limit
     needs_connection: bool = False  # offered only while its integration's account is signed in
 
-    def requires_confirm(self, group: ToolGroup | None) -> bool:
+    def requires_confirm(self, group: ToolGroup | None, *, read_outside: bool = False) -> bool:
         if not self.writes or self.asks_elsewhere:
             return False
+        if self.wary and read_outside:
+            return True
         if self.act_then_tell and group is not None and not group.requires_confirm:
             return False
         return True

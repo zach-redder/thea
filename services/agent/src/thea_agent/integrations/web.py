@@ -289,6 +289,7 @@ def web_tools(search: WebSearch, reader: PageReader, links: Links) -> list[ToolS
     return [
         ToolSpec(
             name="web_search",
+            outside=True,
             group=GROUP,
             description=(
                 "Search the web. Use for anything current or outside what you know: news, prices, opening hours, "
@@ -301,6 +302,7 @@ def web_tools(search: WebSearch, reader: PageReader, links: Links) -> list[ToolS
         ),
         ToolSpec(
             name="read_web_page",
+            outside=True,
             group=GROUP,
             description="Read a web page as text: one from your search results, or a link Zach sent.",
             input_schema=READ_SCHEMA,

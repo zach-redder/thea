@@ -98,6 +98,7 @@ def drive_tools(tokens: Tokens, http: httpx.AsyncClient) -> list[ToolSpec]:
     return [
         ToolSpec(
             name="drive_search",
+            outside=True,
             group=GROUP,
             description="Find files in Zach's Google Drive by name or content. Returns ids for drive_read.",
             input_schema={
@@ -111,6 +112,7 @@ def drive_tools(tokens: Tokens, http: httpx.AsyncClient) -> list[ToolSpec]:
         ),
         ToolSpec(
             name="drive_read",
+            outside=True,
             group=GROUP,
             description="Read a Google Doc, Sheet, Slides or text file from Zach's Drive. Not PDFs or Office files.",
             input_schema={
@@ -125,7 +127,7 @@ def drive_tools(tokens: Tokens, http: httpx.AsyncClient) -> list[ToolSpec]:
         ToolSpec(
             name="drive_create_file",
             group=GROUP,
-            description="Create a new Google Doc or Sheet in Zach's Drive. He sees the content and approves it first.",
+            description="Create a new Google Doc or Sheet in Zach's Drive, then tell him its name.",
             input_schema={
                 "type": "object",
                 "properties": {
@@ -137,6 +139,8 @@ def drive_tools(tokens: Tokens, http: httpx.AsyncClient) -> list[ToolSpec]:
             },
             handler=create,
             writes=True,
+            act_then_tell=True,
+            wary=True,
             activity="Creating a file",
             summarize=lambda a: f'Create the {CREATE[a["kind"]][0]} "{a["name"]}"',
             needs_connection=True,

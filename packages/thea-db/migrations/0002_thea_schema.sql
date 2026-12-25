@@ -20,7 +20,8 @@ CREATE TABLE thea.config (
     do_not_disturb_start TIME,
     do_not_disturb_end TIME,
     notes TEXT,
-    updated_at TIMESTAMPTZ
+    updated_at TIMESTAMPTZ,
+    morning_brief_at TIME
 );
 
 -- System prompts per context that define how THEA thinks and responds
@@ -153,5 +154,23 @@ CREATE TABLE thea.reminders (
     due_at TIMESTAMPTZ NOT NULL,
     notify_at TIMESTAMPTZ,
     done_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL
+);
+
+-- Which mode she was in and when: one row per stretch, the open one is now
+CREATE TABLE thea.mode_changes (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    mode TEXT NOT NULL,
+    started_at TIMESTAMPTZ NOT NULL,
+    ended_at TIMESTAMPTZ,
+    changed_by TEXT
+);
+
+-- Phrases that stand for a request when they are all that is said
+CREATE TABLE thea.phrases (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    phrase TEXT NOT NULL,
+    request TEXT NOT NULL,
+    on_button BOOLEAN,
     created_at TIMESTAMPTZ NOT NULL
 );

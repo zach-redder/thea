@@ -32,6 +32,7 @@ class Config(Base):
     do_not_disturb_end = Column(Time)
     notes = Column(Text)
     updated_at = Column(DateTime(timezone=True))
+    morning_brief_at = Column(Time)
 
 
 class Prompts(Base):
@@ -178,4 +179,26 @@ class Reminders(Base):
     due_at = Column(DateTime(timezone=True), nullable=False)
     notify_at = Column(DateTime(timezone=True))
     done_at = Column(DateTime(timezone=True))
+    created_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class ModeChanges(Base):
+    __tablename__ = "mode_changes"
+    __table_args__ = {"schema": "thea"}
+
+    id = Column(Integer, primary_key=True)
+    mode = Column(Text, nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=False)
+    ended_at = Column(DateTime(timezone=True))
+    changed_by = Column(Text)
+
+
+class Phrases(Base):
+    __tablename__ = "phrases"
+    __table_args__ = {"schema": "thea"}
+
+    id = Column(Integer, primary_key=True)
+    phrase = Column(Text, nullable=False)
+    request = Column(Text, nullable=False)
+    on_button = Column(Boolean)
     created_at = Column(DateTime(timezone=True), nullable=False)

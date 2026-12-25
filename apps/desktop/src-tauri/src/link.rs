@@ -77,13 +77,13 @@ async fn session(app: &AppHandle, settings: &settings::Settings, token: &str) ->
     let _ = send.send(ToAgent::DesktopHello { computer, actions });
     tray::say(app, if settings.access { "THEA: connected" } else { "THEA: connected, no access to this PC" });
 
-    let (work, mut jobs) = mpsc::unbounded_channel::<(String, Action, Value)>();
+    let (work, mut jobs) = mpsc::unbounded_channel::<(String, Action, Value, bool)>();
     let cancelled = Cancelled::default();
     let access = settings.access;
     let handling = async {
-        while let Some((id, action, arguments)) = jobs.recv().await {
+        while let Some((id, action, arguments, careful)) = jobs.recv().await {
             let answer = tokio::select! {
-                answer = handle(app, &id, action, &arguments, access, &send) => answer,
+                answer = handle(app, &id, (action, &arguments), careful, access, &send) => answer,
                 () = cancelled.wait_for(&id) => continue, // the agent has moved on; dropping it ends it
             };
             let _ = send.send(answer);
@@ -109,8 +109,8 @@ async fn session(app: &AppHandle, settings: &settings::Settings, token: &str) ->
         while let Ok(Some(Ok(message))) = tokio::time::timeout(ALIVE_EVERY * 3, read.next()).await {
             let Message::Text(text) = message else { continue };
             match serde_json::from_str::<FromAgent>(&text) {
-                Ok(FromAgent::DesktopRequest { id, action, arguments }) => {
-                    let _ = work.send((id, action, arguments));
+                Ok(FromAgent::DesktopRequest { id, action, arguments, careful }) => {
+                    let _ = work.send((id, action, arguments, careful));
                 }
                 Ok(FromAgent::DesktopCancel { request_id }) => cancelled.add(request_id),
                 Ok(FromAgent::DesktopNote { title, body }) => {
@@ -153,12 +153,18 @@ impl Cancelled {
 async fn handle(
     app: &AppHandle,
     id: &str,
-    action: Action,
-    arguments: &Value,
+    (action, arguments): (Action, &Value),
+    careful: bool,
     access: bool,
     send: &mpsc::UnboundedSender<ToAgent>,
 ) -> ToAgent {
-    let end = |status, output: String, image| ToAgent::DesktopResult { request_id: id.into(), status, output, image };
+    let end = |status, output: String, image| ToAgent::DesktopResult {
+        request_id: id.into(),
+        status,
+        asked: true,
+        output,
+        image,
+    };
     if !access {
         return end(Status::Error, "Access to this PC is switched off.".into(), None);
     }
@@ -179,13 +185,19 @@ async fn handle(
     while act::hands_busy() {
         tokio::time::sleep(Duration::from_millis(20)).await; // a stopped one finishing its last step
     }
-    match ask::ask(app, id, &plan).await {
-        Some(true) => {}
-        Some(false) => return end(Status::Denied, String::new(), None),
-        None => return end(Status::Timeout, String::new(), None),
+    // Read now, not when it connected: the tray switch counts from the next request on.
+    let free = !careful && plan.harmless() && settings::load(app).is_some_and(|s| s.free);
+    if !free {
+        match ask::ask(app, id, &plan).await {
+            Some(true) => {}
+            Some(false) => return end(Status::Denied, String::new(), None),
+            None => return end(Status::Timeout, String::new(), None),
+        }
     }
     match perform(app, id, plan, entry, send).await {
-        Ok((output, image)) => end(Status::Done, output, image),
+        Ok((output, image)) => {
+            ToAgent::DesktopResult { request_id: id.into(), status: Status::Done, asked: !free, output, image }
+        }
         Err(why) => end(Status::Error, why, None),
     }
 }

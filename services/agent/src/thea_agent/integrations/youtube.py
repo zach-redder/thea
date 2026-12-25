@@ -45,6 +45,7 @@ def youtube_tool(tokens: Tokens, http: httpx.AsyncClient) -> ToolSpec:
 
     return ToolSpec(
         name="youtube_channel",
+        outside=True,
         group="youtube_channel",
         description="Zach's YouTube channel: subscribers, views and how his latest videos are doing.",
         input_schema={"type": "object", "properties": {}},

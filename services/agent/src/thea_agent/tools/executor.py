@@ -158,7 +158,7 @@ class ToolExecutor:
         call_row = await asyncio.to_thread(self._log, ctx.session_id, group.id, spec.name, call.input)
 
         approved_by = "policy"
-        if spec.requires_confirm(group):
+        if spec.requires_confirm(group, read_outside=bool(ctx.read_outside)):
             approval = PendingApproval(
                 id=uuid.uuid4().hex,
                 session_id=ctx.session_id,
@@ -186,6 +186,8 @@ class ToolExecutor:
                 yield ToolOutcome(call.id, DECLINED["stopped"], is_error=True)
                 return
 
+        if spec.outside:
+            ctx.read_outside.add(spec.name)
         try:
             status, text = await self._execute(spec, call.input, ctx)
         except ToolDeclined as err:
@@ -196,7 +198,7 @@ class ToolExecutor:
             yield ToolOutcome(call.id, DECLINED[decision], is_error=True)
             return
         image = text.image if isinstance(text, ToolOutput) else None
-        if spec.asks_elsewhere and status == "done":
+        if spec.asks_elsewhere and status == "done" and (not isinstance(text, ToolOutput) or text.asked):
             approved_by = "zach"
         await asyncio.to_thread(self._finish, call_row, status, approved_by, text if spec.keep_output else None)
         yield ToolFinished(ctx.session_id, call.id, spec.name, status)

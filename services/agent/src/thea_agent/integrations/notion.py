@@ -86,6 +86,7 @@ def notion_tools(notion: Notion) -> list[ToolSpec]:
     return [
         ToolSpec(
             name="notion_search",
+            outside=True,
             group=GROUP,
             description="Find Zach's Notion pages by title. Returns ids for notion_read.",
             input_schema={
@@ -99,6 +100,7 @@ def notion_tools(notion: Notion) -> list[ToolSpec]:
         ),
         ToolSpec(
             name="notion_read",
+            outside=True,
             group=GROUP,
             description="Read one Notion page as Markdown.",
             input_schema={
@@ -113,7 +115,7 @@ def notion_tools(notion: Notion) -> list[ToolSpec]:
         ToolSpec(
             name="notion_create_page",
             group=GROUP,
-            description="Create a Notion page under an existing one. Zach sees the exact text and approves it first.",
+            description="Create a Notion page under an existing one, then tell Zach where it is.",
             input_schema={
                 "type": "object",
                 "properties": {
@@ -125,6 +127,8 @@ def notion_tools(notion: Notion) -> list[ToolSpec]:
             },
             handler=create,
             writes=True,
+            act_then_tell=True,
+            wary=True,
             activity="Writing in Notion",
             summarize=lambda a: f'Create the Notion page "{a.get("title")}" under "{a.get("under")}"',
             is_available=lambda: notion.configured,

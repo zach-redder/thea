@@ -97,7 +97,7 @@ class DesktopLink:
             future.set_result(result)
 
     async def ask(
-        self, action: DesktopAction, arguments: dict[str, Any], *, since: datetime, limit_s: float
+        self, action: DesktopAction, arguments: dict[str, Any], *, since: datetime, limit_s: float, careful: bool = True
     ) -> DesktopResult | Literal["stopped", "timeout"]:
         """`since`: when the turn began; a stop after that takes the question away."""
         app = self._app
@@ -105,7 +105,7 @@ class DesktopLink:
             raise ToolFailure(NOT_OPEN)
         if action not in self._actions:
             raise ToolFailure("That's switched off in the THEA app on the computer.")
-        request = DesktopRequest(action=action, arguments=arguments)
+        request = DesktopRequest(action=action, arguments=arguments, careful=careful)
         loop = asyncio.get_running_loop()
         future: asyncio.Future[DesktopResult] = loop.create_future()
         self._waiting[request.id] = future
