@@ -9,17 +9,10 @@ from fastapi.responses import StreamingResponse
 from thea_agent.api.v1.schemas import ChatRequest, ChatResponse
 from thea_agent.api.v1.spoken import speak_along
 from thea_agent.api.v1.turns import run_turn, stream_turn
-from thea_agent.core.services import AppServices, Services
-from thea_db.db import transaction
-from thea_db.repositories import config_repo
+from thea_agent.api.v1.voice import chosen_voice
+from thea_agent.core.services import Services
 
 router = APIRouter(prefix="/chat", tags=["chat"])
-
-
-def _voice_id(services: AppServices) -> str | None:
-    with transaction(services.session_factory) as session:
-        config = config_repo.get_config(session)
-        return config.voice if config else None
 
 
 @router.post("")
@@ -35,7 +28,7 @@ async def chat_stream(request: ChatRequest, services: Services) -> StreamingResp
     """
     turn = stream_turn(services.runner, request)
     if request.speak:
-        turn = speak_along(turn, services.voice, await asyncio.to_thread(_voice_id, services))
+        turn = speak_along(turn, services.voice, await asyncio.to_thread(chosen_voice, services))
 
     async def events() -> AsyncIterator[str]:
         async for event in turn:

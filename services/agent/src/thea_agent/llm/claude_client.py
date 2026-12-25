@@ -18,12 +18,15 @@ from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
 import anthropic
+import httpx
 from pydantic import BaseModel
 
 from thea_agent.runtime.context_builder import ClaudeRequest
 
 DEFAULT_TIMEOUT_S = 60.0
 DEFAULT_MAX_RETRIES = 2
+# The SDK drops idle connections after 5 s; a new one adds ~200 ms to the first reply after any pause.
+KEEP_OPEN = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=300)
 
 
 class LLMUnavailable(RuntimeError):
@@ -66,7 +69,12 @@ StreamEvent = TextDelta | Done
 
 
 def make_anthropic(api_key: str) -> anthropic.AsyncAnthropic:
-    return anthropic.AsyncAnthropic(api_key=api_key, timeout=DEFAULT_TIMEOUT_S, max_retries=DEFAULT_MAX_RETRIES)
+    return anthropic.AsyncAnthropic(
+        api_key=api_key,
+        timeout=DEFAULT_TIMEOUT_S,
+        max_retries=DEFAULT_MAX_RETRIES,
+        http_client=anthropic.DefaultAsyncHttpxClient(limits=KEEP_OPEN, timeout=DEFAULT_TIMEOUT_S),
+    )
 
 
 def _usage(raw: Any) -> Usage:

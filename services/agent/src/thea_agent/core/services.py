@@ -6,8 +6,9 @@ Creating them doesn't connect anywhere; the first query or command does.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Annotated, Protocol
 
@@ -52,6 +53,7 @@ from thea_db.db import make_engine, make_session_factory
 from thea_db.link_store import LinkStore
 from thea_db.oauth_state_store import OAuthStateStore
 from thea_db.phone_store import PhoneStore
+from thea_db.presence_store import PresenceStore
 from thea_db.session_store import SessionStore
 
 
@@ -79,7 +81,10 @@ class AppServices:
     notifier: Notifier
     reminders: ReminderBook
     voice: VoiceClient
+    presence: PresenceStore
     syncs: list[Sync]  # background awareness jobs, one per connected integration
+    room_turn: asyncio.Lock = field(default_factory=asyncio.Lock)
+    background: set[asyncio.Task[None]] = field(default_factory=set)  # answers being given in a room
 
 
 HTTP_TIMEOUT_S = 10.0
@@ -195,6 +200,7 @@ def assemble_services(
         notifier=notifier,
         reminders=reminders,
         voice=voice or VoiceClient(DEFAULT_VOICE_URL, None),
+        presence=PresenceStore(redis),
         syncs=[
             GitHubSync(github, awareness, session_factory),
             CalendarSync(calendar, awareness, session_factory),
@@ -236,6 +242,9 @@ def build_services(settings: Settings) -> AppServices:
 
 
 async def close_services(services: AppServices) -> None:
+    for task in services.background:
+        task.cancel()
+    await asyncio.gather(*services.background, return_exceptions=True)
     await services.http.aclose()
     await services.voice.aclose()
     await services.redis.aclose()

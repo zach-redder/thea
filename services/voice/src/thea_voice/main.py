@@ -1,6 +1,7 @@
 """Voice service: turns text into speech and recordings into text, for the agent only."""
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from importlib.metadata import version
@@ -10,10 +11,12 @@ import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from thea_contracts import MAX_RECORDING_BYTES, SpeakCommand, SynthesizeCommand, Transcript
+from thea_contracts import MAX_RECORDING_BYTES, RoomStatus, SpeakCommand, SynthesizeCommand, Transcript
 from thea_voice.config import get_settings
 from thea_voice.input.stt import Ears, HearingUnavailable, UnreadableAudio, Whisper
+from thea_voice.output.speakers import Interrupted, RoomSpeaker
 from thea_voice.output.tts import ElevenLabs, SpeechUnavailable
+from thea_voice.room import Room, make_room
 from thea_voice.security import require_token
 
 SERVICE = "thea-voice"
@@ -23,20 +26,52 @@ TTS_TIMEOUT_S = 20.0
 KEEP_OPEN = httpx.Limits(keepalive_expiry=300)
 
 
-def create_app(mouth: ElevenLabs | None = None, ears: Ears | None = None) -> FastAPI:
-    hearing: Ears = ears or Whisper()
+def _log_plainly() -> None:
+    """Our own INFO lines (timings, devices). Libraries stay quiet: Whisper's INFO describes every recording."""
+    ours = logging.getLogger("thea_voice")
+    if not ours.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+        ours.addHandler(handler)
+        ours.setLevel(logging.INFO)
+
+
+def create_app(
+    mouth: ElevenLabs | None = None, ears: Ears | None = None, speaker: RoomSpeaker | None = None
+) -> FastAPI:
+    _log_plainly()
+    whisper = Whisper()
+    hearing: Ears = ears or whisper
+    room: Room | None = None
     http: httpx.AsyncClient | None = None
     if mouth is None:
         key = get_settings().elevenlabs_api_key
         http = httpx.AsyncClient(timeout=TTS_TIMEOUT_S, limits=KEEP_OPEN)
         mouth = ElevenLabs(key.get_secret_value() if key else None, http)
+        settings = get_settings()
+        if settings.voice_room and speaker is None:
+            speaker = RoomSpeaker(settings.voice_speaker or None)
+            room = make_room(
+                settings.voice_room,
+                agent_url=settings.agent_url,
+                token=settings.thea_api_token.get_secret_value() if settings.thea_api_token else None,
+                http=http,
+                speaker=speaker,
+                transcribe=whisper.transcribe_samples,
+                microphone=settings.voice_microphone or None,
+            )
     speaking = mouth
+    one_at_a_time = asyncio.Lock()  # sentences play in the order they were sent
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         warming = asyncio.create_task(asyncio.to_thread(hearing.warm_up))
+        listening = asyncio.create_task(room.run()) if room else None
         yield
         warming.cancel()
+        if listening:
+            listening.cancel()
+            await asyncio.gather(listening, return_exceptions=True)
         if http:
             await http.aclose()
 
@@ -78,10 +113,30 @@ def create_app(mouth: ElevenLabs | None = None, ears: Ears | None = None) -> Fas
         except UnreadableAudio as err:
             raise HTTPException(422, "I couldn't make out that recording.") from err
 
-    @app.post("/api/v1/speak", status_code=501, dependencies=[Depends(require_token)])
+    @app.post("/api/v1/speak", dependencies=[Depends(require_token)])
     async def speak(command: SpeakCommand) -> dict[str, str]:
-        """Play speech in the requested rooms; needs room speakers. See docs/voice-pipeline.md."""
-        return {"detail": "room speakers aren't set up yet"}
+        """Say one sentence in this computer's room. Answers once it's all queued to play.
+
+        409 means someone talked over this reply, so the rest of it isn't wanted.
+        """
+        if speaker is None:
+            raise HTTPException(503, "There's no room speaker set up here.")
+        if not command.voice:
+            raise HTTPException(422, "No voice is chosen in THEA's settings.")
+        async with one_at_a_time:
+            speaker.saying(command.text)
+            try:
+                async for chunk in speaking.stream(command.text, command.voice, command.previous_text):
+                    speaker.write(chunk, command.reply_id)
+            except SpeechUnavailable as err:
+                raise HTTPException(502, str(err)) from err
+            except Interrupted as err:
+                raise HTTPException(409, "interrupted") from err
+        return {"status": "ok"}
+
+    @app.get("/api/v1/room", dependencies=[Depends(require_token)])
+    async def room_status() -> RoomStatus:
+        return room.status() if room else RoomStatus()
 
     return app
 

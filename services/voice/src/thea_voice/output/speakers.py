@@ -1,0 +1,132 @@
+"""This computer's own speakers: plays her voice in the room, gaplessly, until someone interrupts.
+
+Several synchronized rooms (Snapcast, see snapcast.py) would sit behind the same few methods.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import Any
+
+import numpy as np
+
+from thea_contracts import SPEECH_SAMPLE_RATE as RATE
+
+logger = logging.getLogger(__name__)
+
+
+class Interrupted(Exception):
+    """Someone talked over this reply; the rest of it isn't wanted."""
+
+
+def _tone(*notes: tuple[float, float]) -> bytes:
+    """Soft sine notes, (frequency, start second): quiet enough for the night, clear enough to notice."""
+    length = max(start for _, start in notes) + 0.28
+    t = np.arange(round(length * RATE)) / RATE
+    sound = np.zeros_like(t)
+    for frequency, start in notes:
+        at = np.clip(t - start, 0, None)
+        shape = np.minimum(at / 0.012, 1) * np.exp(-at * 14)
+        sound += shape * (np.sin(2 * np.pi * frequency * at) + 0.25 * np.sin(4 * np.pi * frequency * at))
+    return bytes((sound * 0.11 * 32767).astype("<i2").tobytes())
+
+
+CHIMES = {
+    "wake": _tone((659.3, 0.0), (987.8, 0.09)),  # rising: go ahead
+    "heard": _tone((987.8, 0.0)),  # got it, thinking
+    "off": _tone((659.3, 0.0), (440.0, 0.09)),  # falling: done
+}
+
+
+class RoomSpeaker:
+    def __init__(self, device: str | None = None) -> None:
+        self._device = device
+        self._lock = threading.Lock()
+        self._speech = bytearray()
+        self._chime = bytearray()
+        self._odd = b""  # half a sample, waiting for its other half
+        self._reply: str | None = None
+        self._refused: str | None = None
+        self._stream: Any = None
+        self._asked_at: float | None = None
+        self._asked_back = False
+
+    @property
+    def asked_back(self) -> bool:
+        """Whether the last thing she said was a question, so a bare "yeah" is an answer to it."""
+        return self._asked_back
+
+    def saying(self, text: str) -> None:
+        self._asked_back = text.rstrip(" \"'”’").endswith("?")
+
+    def asked(self, at: float) -> None:
+        """Someone finished asking at `at`; the wait until her first sound is logged against the budget."""
+        self._asked_at = at
+
+    @property
+    def speaking(self) -> bool:
+        return bool(self._speech)
+
+    def write(self, pcm: bytes, reply_id: str | None) -> None:
+        with self._lock:
+            if reply_id is not None and reply_id == self._refused:
+                raise Interrupted
+            if reply_id != self._reply:
+                self._reply, self._odd = reply_id, b""
+            pcm = self._odd + pcm
+            whole = len(pcm) - len(pcm) % 2
+            self._speech += pcm[:whole]
+            if self._asked_at is not None:
+                waited, self._asked_at = time.monotonic() - self._asked_at, None
+                logger.info("first sound %.0f ms after they stopped talking", waited * 1000)
+            self._odd = pcm[whole:]
+
+    def interrupt(self) -> None:
+        with self._lock:
+            self._speech.clear()
+            self._odd = b""
+            self._refused = self._reply
+
+    def chime(self, name: str) -> None:
+        with self._lock:
+            self._chime[:] = CHIMES[name]
+
+    def fill(self, out: Any) -> None:
+        """The sound card asking for the next samples (16-bit mono). Called from its own thread."""
+        size = len(out)
+        with self._lock:
+            speech = bytes(self._speech[:size])
+            del self._speech[:size]
+            chime = bytes(self._chime[:size])
+            del self._chime[:size]
+        if chime:
+            mixed = np.zeros(size // 2, dtype=np.int32)
+            for part in (speech, chime):
+                samples = np.frombuffer(part, dtype="<i2")
+                mixed[: len(samples)] += samples
+            out[:] = np.clip(mixed, -32768, 32767).astype("<i2").tobytes()
+        else:
+            out[:] = speech.ljust(size, b"\0")
+
+    # --- the device
+
+    def open(self) -> None:
+        if self._stream is not None:
+            return
+        import sounddevice as sd
+
+        def callback(out: Any, frames: int, when: Any, status: Any) -> None:
+            self.fill(out)
+
+        self._stream = sd.RawOutputStream(
+            samplerate=RATE, channels=1, dtype="int16", device=self._device, latency="low", callback=callback
+        )
+        self._stream.start()
+
+    def close(self) -> None:
+        stream, self._stream = self._stream, None
+        self.interrupt()
+        if stream is not None:
+            stream.close()

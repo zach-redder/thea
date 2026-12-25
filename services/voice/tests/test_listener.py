@@ -1,0 +1,250 @@
+"""The room microphone's decisions: what's passed on, what's dropped, and when she stops talking."""
+
+from collections.abc import Callable
+from concurrent.futures import Future
+
+import numpy as np
+import pytest
+
+from thea_contracts import TriggerSource, VoiceUtterance
+from thea_voice.input.vad import FRAME_SAMPLES
+from thea_voice.input.wake_word import WakePhrase
+from thea_voice.pipeline import FRAME_S, Listener
+
+FRAME = np.zeros(FRAME_SAMPLES, dtype=np.float32)
+
+
+class FakeSpeaker:
+    def __init__(self) -> None:
+        self.speaking = False
+        self.asked_back = False
+        self.interrupted = 0
+        self.chimes: list[str] = []
+
+    def interrupt(self) -> None:
+        self.interrupted += 1
+        self.speaking = False
+
+    def chime(self, name: str) -> None:
+        self.chimes.append(name)
+
+    def asked(self, at: float) -> None: ...
+
+
+class Room:
+    def __init__(self) -> None:
+        self.speaker = FakeSpeaker()
+        self.sent: list[VoiceUtterance] = []
+        self.commands: list[str] = []
+        self.words = ""
+        self.transcribed: list[int] = []
+
+        def transcribe(audio: np.ndarray) -> str:
+            self.transcribed.append(len(audio))
+            return self.words
+
+        def submit(work: Callable[[], str]) -> "Future[str]":
+            future: Future[str] = Future()
+            try:
+                future.set_result(work())
+            except Exception as err:
+                future.set_exception(err)
+            return future
+
+        self.listener = Listener(
+            room="office",
+            wake=WakePhrase(None),
+            transcribe=transcribe,
+            speaker=self.speaker,
+            publish=self.sent.append,
+            command=self.commands.append,
+            submit=submit,
+        )
+
+    def quiet(self, seconds: float) -> None:
+        for _ in range(round(seconds / FRAME_S)):
+            self.listener.feed(FRAME, 0.01)
+
+    def say(self, words: str, seconds: float = 1.0) -> None:
+        self.words = words
+        for _ in range(round(seconds / FRAME_S)):
+            self.listener.feed(FRAME, 0.9)
+        self.quiet(1.0)
+
+
+@pytest.fixture
+def room() -> Room:
+    return Room()
+
+
+def test_hey_thea_with_a_request_goes_to_the_agent(room: Room) -> None:
+    room.say("Hey Thea, what's on today?")
+    [said] = room.sent
+    assert (said.transcript, said.room, said.source) == ("what's on today?", "office", TriggerSource.WAKE_WORD)
+    assert said.addressed == 1.0
+    assert room.speaker.chimes == ["heard"]
+
+
+def test_talk_that_is_not_for_her_is_dropped(room: Room) -> None:
+    room.say("Did you see the game last night?")
+    assert room.sent == [] and room.speaker.chimes == []
+
+
+def test_what_is_dropped_is_never_logged(room: Room, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("DEBUG"):
+        room.say("My secret is safe with you.")
+        room.say("Hey Thea, my other secret.")
+    assert "secret" not in caplog.text
+
+
+def test_just_her_name_opens_the_floor(room: Room) -> None:
+    room.say("Hey Thea.")
+    assert room.sent == [] and room.speaker.chimes == ["wake"]
+    room.say("What time is it?")
+    [said] = room.sent
+    assert (said.transcript, said.source) == ("What time is it?", TriggerSource.AMBIENT)
+    assert 0.85 <= said.addressed < 1
+
+
+def test_the_floor_closes_again(room: Room) -> None:
+    room.say("Hey Thea.")
+    room.quiet(9)
+    room.say("What time is it?")
+    assert room.sent == []
+
+
+def test_a_follow_up_after_her_answer_needs_no_name(room: Room) -> None:
+    room.speaker.speaking = True
+    room.quiet(2)
+    room.speaker.speaking = False
+    room.quiet(1)
+    room.say("And tomorrow?")
+    assert [s.transcript for s in room.sent] == ["And tomorrow?"]
+
+
+def test_she_does_not_answer_herself(room: Room) -> None:
+    room.speaker.speaking = True
+    room.say("You have two meetings, the first at ten.")
+    assert room.sent == [] and room.speaker.interrupted == 0
+
+
+def test_her_own_last_words_are_not_a_follow_up(room: Room) -> None:
+    """The room still rings as she finishes: what began while she spoke is hers."""
+    room.speaker.speaking = True
+    for _ in range(20):
+        room.listener.feed(FRAME, 0.9)
+    room.speaker.speaking = False
+    room.say("the first at ten.")
+    assert room.sent == []
+
+
+def test_her_name_interrupts_her(room: Room) -> None:
+    room.speaker.speaking = True
+    room.say("Hey Thea, actually make it eleven.")
+    assert room.speaker.interrupted == 1
+    assert [s.transcript for s in room.sent] == ["actually make it eleven."]
+
+
+@pytest.mark.parametrize("words", ["Hey Thea, stop.", "Hey Thea, that's all.", "Hey Thea, never mind."])
+def test_stop_stops_her_and_whatever_she_was_doing(room: Room, words: str) -> None:
+    room.speaker.speaking = True
+    room.say(words)
+    assert room.sent == [] and room.commands == ["stop"] and room.speaker.interrupted == 1
+    room.say("And another thing.")
+    assert room.sent == []
+
+
+@pytest.mark.parametrize("words", ["Hey Thea, stop listening.", "Hey Thea, go to sleep"])
+def test_stop_listening_turns_the_microphone_off(room: Room, words: str) -> None:
+    room.say(words)
+    assert room.sent == [] and room.commands == ["mute"]
+
+
+def test_a_cough_is_not_transcribed(room: Room) -> None:
+    room.say("x", seconds=0.1)
+    assert room.transcribed == []
+
+
+def test_words_are_read_during_the_pause_so_the_answer_comes_sooner(room: Room) -> None:
+    room.words = "Hey Thea, hello."
+    for _ in range(round(1 / FRAME_S)):
+        room.listener.feed(FRAME, 0.9)
+    room.quiet(0.35)
+    assert len(room.transcribed) == 1 and room.sent == []
+    room.quiet(0.4)
+    assert len(room.transcribed) == 1 and len(room.sent) == 1
+
+
+def test_carrying_on_after_a_breath_is_one_sentence(room: Room) -> None:
+    for _ in range(30):
+        room.listener.feed(FRAME, 0.9)
+    room.quiet(0.35)
+    room.say("Hey Thea, turn on the lights and close the blinds.")
+    assert len(room.sent) == 1
+    assert room.transcribed[-1] > room.transcribed[0]
+
+
+def test_the_start_of_the_first_word_is_kept(room: Room) -> None:
+    room.quiet(2)
+    room.say("Hey Thea, hi.", seconds=1.0)
+    assert room.transcribed[0] >= (1.0 + 0.25) * 16_000
+
+
+def test_noise_that_never_stops_is_cut_off(room: Room) -> None:
+    for _ in range(round(60 / FRAME_S)):
+        room.listener.feed(FRAME, 0.9)
+    assert room.transcribed and max(room.transcribed) <= 21 * 16_000
+
+
+def test_a_failed_transcription_does_not_stop_the_listening(room: Room) -> None:
+    original = room.listener._transcribe
+
+    def broken(audio: np.ndarray) -> str:
+        raise RuntimeError("GPU went away")
+
+    room.listener._transcribe = broken
+    room.say("Hey Thea, one.")
+    room.listener._transcribe = original
+    room.say("Hey Thea, two.")
+    assert [s.transcript for s in room.sent] == ["two."]
+
+
+@pytest.mark.parametrize("noise", ["Thea", "Thea.", "THEA!"])
+def test_noise_that_reads_as_her_name_is_not_a_follow_up(room: Room, noise: str) -> None:
+    room.say("Hey Thea.")
+    room.say(noise)
+    assert room.sent == []
+
+
+def she_says(room: Room, *, question: bool) -> None:
+    room.speaker.speaking, room.speaker.asked_back = True, question
+    room.quiet(2)
+    room.speaker.speaking = False
+    room.quiet(1)
+
+
+@pytest.mark.parametrize("words", ["Okay.", "Hello?", "Oh okay, cool.", "Yeah.", "Thank you.", "Mm-hmm.", "All right."])
+def test_a_passing_word_after_her_answer_is_not_a_request(room: Room, words: str) -> None:
+    she_says(room, question=False)
+    room.say(words)
+    assert room.sent == [] and room.speaker.chimes == [] and room.speaker.interrupted == 0
+    room.say("And tomorrow?")  # still listening for a real one
+    assert [s.transcript for s in room.sent] == ["And tomorrow?"]
+
+
+@pytest.mark.parametrize("words", ["Yeah.", "Okay.", "No thanks.", "Sure."])
+def test_the_same_word_answers_a_question_she_asked(room: Room, words: str) -> None:
+    she_says(room, question=True)
+    room.say(words)
+    assert [s.transcript for s in room.sent] == [words]
+
+
+def test_a_greeting_never_answers_a_question(room: Room) -> None:
+    she_says(room, question=True)
+    room.say("Hello!")
+    assert room.sent == []
+
+
+def test_her_name_makes_any_word_count(room: Room) -> None:
+    room.say("Hey Thea, hello.")
+    assert [s.transcript for s in room.sent] == ["hello."]

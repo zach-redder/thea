@@ -2,6 +2,7 @@
 
 import base64
 import json
+import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from typing import Any
@@ -30,6 +31,8 @@ class FakeVoice:
         self.heard: list[bytes] = []
         self.fail: httpx.Response | None = None
         self.tokens: set[str] = set()
+        self.in_room: list[dict[str, Any]] = []
+        self.interrupted_after: int | None = None
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.tokens.add(request.headers.get("authorization", ""))
@@ -38,6 +41,13 @@ class FakeVoice:
         if request.url.path == "/api/v1/transcribe":
             self.heard.append(request.content)
             return httpx.Response(200, json={"text": "what's on today"})
+        if request.url.path == "/api/v1/room":
+            return httpx.Response(200, json={"room": "office", "listening": True})
+        if request.url.path == "/api/v1/speak":
+            if self.interrupted_after is not None and len(self.in_room) >= self.interrupted_after:
+                return httpx.Response(409, json={"detail": "interrupted"})
+            self.in_room.append(json.loads(request.content))
+            return httpx.Response(200, json={"status": "ok"})
         self.said.append(json.loads(request.content))
         return httpx.Response(200, content=b"\x01\x02" * 3000)
 
@@ -164,3 +174,90 @@ def test_transcribe_when_the_voice_service_is_down(
     voice.fail = httpx.Response(503, json={"detail": "Still loading."})
     response = client.post("/api/v1/voice/transcribe", content=b"x", headers=AUTH)
     assert (response.status_code, response.json()["detail"]) == (503, "Still loading.")
+
+
+# --- the room microphone
+
+
+def hear(client: TestClient, words: str, **more: Any) -> Any:
+    said = {"kind": "voice_utterance", "source": "wake_word", "transcript": words, "room": "office", "confidence": 1.0}
+    return client.post("/api/v1/triggers", json={**said, **more}, headers=AUTH)
+
+
+def until(ready: Callable[[], Any]) -> None:
+    deadline = time.monotonic() + 5
+    while not ready():
+        assert time.monotonic() < deadline, "nothing happened"
+        time.sleep(0.02)
+
+
+def test_words_from_a_room_are_answered_in_that_room(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    llm = fake_llm(["You're clear today. Dinner is at seven."])
+    client = make_client(llm)
+    assert hear(client, "what's on today?").status_code == 202
+    until(lambda: len(voice.in_room) == 2)
+
+    assert [(s["text"], s["rooms"], s["voice"]) for s in voice.in_room] == [
+        ("You're clear today.", ["office"], "voice-1"),
+        ("Dinner is at seven.", ["office"], "voice-1"),
+    ]
+    assert len({s["reply_id"] for s in voice.in_room}) == 1 and voice.in_room[0]["reply_id"]
+    [(request, options)] = llm.calls
+    assert "speaking out loud" in request.system[1]["text"] and "in the office" in request.system[1]["text"]
+    until(lambda: len(client.get("/api/v1/session", headers=AUTH).json().get("messages", [])) == 2)
+
+
+def test_talking_over_her_ends_the_speech_but_keeps_the_reply(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    voice.interrupted_after = 1
+    client = make_client(fake_llm(["One is done now. Two is done now. Three is done now."]))
+    hear(client, "how is it going?")
+    until(lambda: len(client.get("/api/v1/session", headers=AUTH).json().get("messages", [])) == 2)
+    assert len(voice.in_room) == 1
+
+
+def test_words_that_were_probably_not_for_her_are_ignored(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    llm = fake_llm()
+    client = make_client(llm)
+    assert hear(client, "ugh, this bug", source="ambient", addressed=0.6).status_code == 202
+    time.sleep(0.2)
+    assert llm.calls == []
+
+
+def test_only_words_are_handled_so_far(make_client: Callable[..., TestClient], fake_llm: Any) -> None:
+    event = {"kind": "vision_event", "label": "person_entered", "confidence": 0.9}
+    assert make_client(fake_llm()).post("/api/v1/triggers", json=event, headers=AUTH).status_code == 501
+
+
+def test_the_listening_switch(make_client: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make_client(fake_llm())
+    assert client.get("/api/v1/voice/room", headers=AUTH).json()["listening"] is False  # off until switched on
+    assert client.post("/api/v1/voice/listening", json={"on": True}, headers=AUTH).status_code == 200
+    settings = client.get("/api/v1/voice/room", headers=AUTH).json()
+    assert (settings["listening"], settings["wake_word"]) == (True, None)
+    status = client.get("/api/v1/voice/status", headers=AUTH).json()
+    assert status == {"on": True, "room": "office", "listening": True, "problem": None}
+    assert client.get("/api/v1/voice/room").status_code == 401
+
+
+def test_the_room_status_survives_a_missing_voice_service(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    client = make_client(fake_llm())
+    voice.fail = httpx.Response(503, json={"detail": "x"})
+    status = client.get("/api/v1/voice/status", headers=AUTH).json()
+    assert status["room"] is None and status["problem"]
+
+
+def test_being_heard_in_a_room_says_where_they_are(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice, redis_client: Any
+) -> None:
+    client = make_client(fake_llm())
+    hear(client, "hello there")
+    until(lambda: redis_client.get("presence"))
+    assert json.loads(redis_client.get("presence"))["room"] == "office"

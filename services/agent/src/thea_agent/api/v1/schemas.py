@@ -130,6 +130,17 @@ class TranscribeResponse(BaseModel):
     text: str
 
 
+class ListeningSwitch(BaseModel):
+    on: bool
+
+
+class RoomListening(BaseModel):
+    on: bool  # the switch
+    room: str | None  # None when no computer is set up as a room
+    listening: bool  # a microphone is open right now
+    problem: str | None = None
+
+
 class SessionSummary(BaseModel):
     id: int
     channel: str

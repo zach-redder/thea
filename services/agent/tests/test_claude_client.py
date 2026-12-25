@@ -9,7 +9,7 @@ import httpx
 import pytest
 from pydantic import BaseModel
 
-from thea_agent.llm.claude_client import ClaudeClient, Done, LLMUnavailable, TextDelta, ToolUse
+from thea_agent.llm.claude_client import ClaudeClient, Done, LLMUnavailable, TextDelta, ToolUse, make_anthropic
 from thea_agent.runtime.context_builder import ClaudeRequest
 
 REQUEST = ClaudeRequest(
@@ -191,3 +191,8 @@ async def test_no_tools_means_no_tools_parameter() -> None:
     fake = FakeMessages(FakeStream(["ok"], final_message(text="ok")))
     await collect(ClaudeClient(SimpleNamespace(messages=fake)), model="m", max_tokens=64, temperature=None)
     assert "tools" not in fake.calls[0]
+
+
+def test_the_connection_survives_a_pause_in_the_conversation() -> None:
+    pool = make_anthropic("k")._client._transport._pool  # type: ignore[attr-defined]
+    assert pool._keepalive_expiry >= 120

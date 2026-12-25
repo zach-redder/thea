@@ -10,7 +10,7 @@ It filters, it doesn't think: no LLM calls, no database, and raw audio never
 leaves memory.
 
 ```bash
-uv sync --all-packages --extra schema --extra stt    # speech recognition (part of `just setup`)
+uv sync --all-packages --extra schema --extra stt --extra room   # part of `just setup`
 just voice
 ```
 
@@ -19,13 +19,14 @@ just voice
 ```
 src/thea_voice/
   main.py              /health, POST /api/v1/synthesize, /transcribe, /speak (auth'd)
-  pipeline.py          frame pipeline wiring (Pipecat-style)
-  buffer.py            in-memory rolling buffer
-  publisher.py         triggers -> agent
+  room.py              microphone and speakers of this computer, on/off
+  pipeline.py          what was meant for her, and what happens then
+  buffer.py            one sentence, in memory
+  publisher.py         words -> agent
   input/               vad, wake_word, stt, diarization, relevance_filter
-  output/              tts, snapcast
+  output/              tts, speakers, snapcast (later)
 models/                downloaded weights (gitignored)
 ```
 
-**Status:** `output/tts.py` and `input/stt.py` serve the app. The room pipeline
-is a skeleton. Design: [docs/voice-pipeline.md](../../docs/voice-pipeline.md).
+**Status:** serves the app, and turns this computer into a room when `VOICE_ROOM`
+is set. Design: [docs/voice-pipeline.md](../../docs/voice-pipeline.md).

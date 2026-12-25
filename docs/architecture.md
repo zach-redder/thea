@@ -133,7 +133,7 @@ See [reference/hermes-agent.md](reference/hermes-agent.md).
 | Session state | Redis 7 |
 | Scheduling | APScheduler |
 | Tools / integrations | MCP (Model Context Protocol) servers + native handlers |
-| Voice | Porcupine (wake word), Silero VAD, faster-whisper (STT), pyannote (speakers), ElevenLabs (TTS), Snapcast (multi-room) |
+| Voice | Silero VAD, "Hey THEA" from local transcripts, faster-whisper (STT), pyannote (speakers), ElevenLabs (TTS), Snapcast (multi-room) |
 | Vision | OpenCV + a small YOLO model as the gate; a vision-language model for the scene pass |
 | Home | Home Assistant REST/WebSocket, Mosquitto MQTT |
 | Web | Next.js 16 (App Router), React 19, Tailwind CSS 4, pnpm |

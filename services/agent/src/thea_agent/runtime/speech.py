@@ -15,19 +15,38 @@ _FENCE = "```"
 MIN_CHARS = 10
 # A sentence running past this breaks at its last comma, so she isn't silent while it's written.
 LONG_CHARS = 140
+# The first thing she says breaks sooner: nobody notices a comma, everybody notices a silence.
+OPENER_CHARS = 60
+_ENDED = re.compile(r"(?<!\d)[.!?][\"')\]\u201d\u2019]*\s*$")
 
 
 class SentenceSplitter:
     def __init__(self) -> None:
         self._text = ""
         self._in_code = False
+        self._opened = False
 
     def feed(self, text: str) -> list[str]:
         self._text += text
-        return self._take(final=False)
+        return self._spoke(self._take(final=False))
 
     def flush(self) -> list[str]:
-        return self._take(final=True)
+        return self._spoke(self._take(final=True))
+
+    def settle(self) -> list[str]:
+        """For when the words have stopped coming for a moment: what's pending, if it reads as finished.
+
+        A sentence normally ends when the next one begins, which never happens for the last one before a
+        lookup. "3." stays, since "5 percent" may follow.
+        """
+        text = self._text.strip()
+        if self._in_code or len(text) < MIN_CHARS or not _ENDED.search(text) or _ABBREVIATION.search(text):
+            return []
+        return self.flush()
+
+    def _spoke(self, sentences: list[str]) -> list[str]:
+        self._opened = self._opened or bool(sentences)
+        return sentences
 
     def _take(self, *, final: bool) -> list[str]:
         out: list[str] = []
@@ -58,7 +77,10 @@ class SentenceSplitter:
         rest = text[start:]
         if final:
             return [*out, *_shorten(rest.strip())] if rest.strip() else out, ""
-        if len(rest) > LONG_CHARS and (cut := rest.rfind(", ", MIN_CHARS)) > 0:
+        if (
+            len(rest) > (LONG_CHARS if self._opened or out else OPENER_CHARS)
+            and (cut := rest.rfind(", ", MIN_CHARS)) > 0
+        ):
             return [*out, rest[: cut + 1].strip()], rest[cut + 1 :]
         return out, rest
 

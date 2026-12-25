@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, cast
 
-from sqlalchemy import Table, select
+from sqlalchemy import Table, select, update
 from sqlalchemy.orm import Session
 
 from thea_db.models.thea import Config
@@ -31,6 +31,8 @@ class ConfigSnapshot:
     units: str | None
     privacy_mode: bool
     do_not_disturb: bool
+    wake_word: str | None = None
+    is_listening: bool = False  # the switch for every room microphone
 
 
 def _float(value: Any) -> float | None:
@@ -55,4 +57,11 @@ def get_config(session: Session) -> ConfigSnapshot | None:
         units=row["units"],
         privacy_mode=bool(row["privacy_mode"]),
         do_not_disturb=bool(row["do_not_disturb"]),
+        wake_word=row["wake_word"],
+        is_listening=bool(row["is_listening"]),
     )
+
+
+def set_listening(session: Session, on: bool) -> None:
+    first = select(_config.c.id).order_by(_config.c.id).limit(1).scalar_subquery()
+    session.execute(update(_config).where(_config.c.id == first).values(is_listening=on))

@@ -8,7 +8,7 @@ default:
 
 # Install every Python and JS dependency
 setup:
-    uv sync --all-packages --extra schema --extra stt
+    uv sync --all-packages --extra schema --extra stt --extra room
     corepack pnpm install
 
 # Run the agent API with hot reload (http://localhost:8000/docs)

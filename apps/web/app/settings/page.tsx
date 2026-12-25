@@ -1,4 +1,5 @@
 import { ConnectedAccounts } from '@/components/connected-accounts'
+import { ListeningToggle } from '@/components/listening-toggle'
 import { PairingCard } from '@/components/pairing-card'
 import { PushToggle } from '@/components/push-toggle'
 import { SoundToggle } from '@/components/sound-toggle'
@@ -16,6 +17,7 @@ export default function SettingsPage() {
         <ConnectedAccounts />
         <div className="flex flex-col gap-5 max-xl:-order-1">
           <PairingCard />
+          <ListeningToggle />
           <PushToggle />
           <SoundToggle />
         </div>

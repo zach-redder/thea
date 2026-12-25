@@ -1,0 +1,153 @@
+"""The room's speaker, and everything the voice service does on behalf of the room."""
+
+import json
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+
+from thea_contracts import TriggerSource, VoiceUtterance
+from thea_voice.config import Settings, get_settings
+from thea_voice.main import create_app
+from thea_voice.output.speakers import Interrupted, RoomSpeaker
+from thea_voice.output.tts import ElevenLabs
+from thea_voice.publisher import AgentLink
+
+AUTH = {"Authorization": "Bearer t"}
+SECOND = np.full(24_000, 1000, dtype="<i2").tobytes()
+
+
+def played(speaker: RoomSpeaker, seconds: float) -> np.ndarray:
+    out = bytearray(round(seconds * 24_000) * 2)
+    speaker.fill(out)
+    return np.frombuffer(bytes(out), dtype="<i2")
+
+
+def test_audio_plays_in_order_and_then_there_is_silence() -> None:
+    speaker = RoomSpeaker()
+    speaker.write(SECOND, "r1")
+    assert speaker.speaking
+    first, second = played(speaker, 0.5), played(speaker, 1.0)
+    assert (first == 1000).all()
+    assert (second[:12_000] == 1000).all() and (second[12_000:] == 0).all()
+    assert not speaker.speaking
+
+
+def test_an_interrupted_reply_goes_quiet_and_stays_quiet() -> None:
+    speaker = RoomSpeaker()
+    speaker.write(SECOND, "r1")
+    speaker.interrupt()
+    assert not speaker.speaking and (played(speaker, 0.1) == 0).all()
+    with pytest.raises(Interrupted):
+        speaker.write(SECOND, "r1")
+    speaker.write(SECOND, "r2")
+    assert speaker.speaking
+
+
+def test_interrupting_between_two_sentences_still_ends_that_reply() -> None:
+    speaker = RoomSpeaker()
+    speaker.write(SECOND, "r1")
+    played(speaker, 2)
+    speaker.interrupt()
+    with pytest.raises(Interrupted):
+        speaker.write(SECOND, "r1")
+
+
+def test_a_chime_is_not_her_talking() -> None:
+    speaker = RoomSpeaker()
+    speaker.chime("wake")
+    assert not speaker.speaking
+    assert np.abs(played(speaker, 0.3)).max() > 200
+
+
+def test_a_byte_cut_in_half_does_not_turn_into_noise() -> None:
+    speaker = RoomSpeaker()
+    speaker.write(SECOND[:3], "r1")
+    speaker.write(SECOND[3:6], "r1")
+    assert played(speaker, 3 / 24_000).tolist() == [1000, 1000, 1000]
+
+
+def client(speaker: RoomSpeaker | None, handler: Callable[[httpx.Request], httpx.Response]) -> TestClient:
+    class Ears:
+        def warm_up(self) -> None: ...
+
+        def transcribe(self, audio: bytes) -> str:
+            return ""
+
+    settings = Settings(thea_api_token=SecretStr("t"), voice_room=None)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    app = create_app(mouth=ElevenLabs("key", http), ears=Ears(), speaker=speaker)
+    app.dependency_overrides[get_settings] = lambda: settings
+    return TestClient(app)
+
+
+def test_speak_plays_in_the_room() -> None:
+    speaker = RoomSpeaker()
+    api = client(speaker, lambda r: httpx.Response(200, content=SECOND))
+    body = {"text": "Hello.", "voice": "v", "reply_id": "r1"}
+    assert api.post("/api/v1/speak", json=body, headers=AUTH).status_code == 200
+    assert speaker.speaking
+    speaker.interrupt()
+    assert api.post("/api/v1/speak", json=body, headers=AUTH).status_code == 409
+
+
+def test_speak_without_a_room_says_so() -> None:
+    api = client(None, lambda r: httpx.Response(200, content=SECOND))
+    response = api.post("/api/v1/speak", json={"text": "Hello.", "voice": "v"}, headers=AUTH)
+    assert response.status_code == 503 and "speaker" in response.json()["detail"]
+
+
+def test_the_room_endpoints_need_the_token() -> None:
+    api = client(RoomSpeaker(), lambda r: httpx.Response(200, content=SECOND))
+    assert api.post("/api/v1/speak", json={"text": "Hi", "voice": "v"}).status_code == 401
+    assert api.get("/api/v1/room").status_code == 401
+    assert api.get("/api/v1/room", headers=AUTH).json()["room"] is None
+
+
+async def test_the_agent_gets_the_words_and_never_audio() -> None:
+    seen: list[httpx.Request] = []
+
+    def agent(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path == "/api/v1/voice/room":
+            return httpx.Response(200, json={"listening": True, "wake_word": "THEA awaken"})
+        return httpx.Response(202)
+
+    link = AgentLink("http://agent", "t", httpx.AsyncClient(transport=httpx.MockTransport(agent)))
+    settings = await link.settings()
+    assert settings is not None and (settings.listening, settings.wake_word) == (True, "THEA awaken")
+    await link.publish(
+        VoiceUtterance(source=TriggerSource.WAKE_WORD, transcript="hello", room="office", confidence=1.0)
+    )
+    await link.command("stop")
+    await link.command("mute")
+    calls: list[tuple[str, Any]] = [
+        (r.url.path, json.loads(r.content) if r.content else None) for r in seen if r.method == "POST"
+    ]
+    assert calls[0][0] == "/api/v1/triggers" and calls[0][1]["transcript"] == "hello"
+    assert [c[0] for c in calls[1:]] == ["/api/v1/stop", "/api/v1/voice/listening"]
+    assert calls[2][1] == {"on": False}
+    assert {r.headers["authorization"] for r in seen} == {"Bearer t"}
+
+
+async def test_an_unreachable_agent_means_not_listening() -> None:
+    def agent(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down")
+
+    link = AgentLink("http://agent", "t", httpx.AsyncClient(transport=httpx.MockTransport(agent)))
+    assert await link.settings() is None
+    assert not await link.publish(
+        VoiceUtterance(source=TriggerSource.WAKE_WORD, transcript="hello", room="office", confidence=1.0)
+    )
+
+
+@pytest.mark.parametrize(("last", "asked"), [("Want me to move it?", True), ("Done.", False)])
+def test_the_speaker_knows_whether_she_asked_something(last: str, asked: bool) -> None:
+    speaker = RoomSpeaker()
+    speaker.saying("Is that so?")
+    speaker.saying(last)
+    assert speaker.asked_back is asked

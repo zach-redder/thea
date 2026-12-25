@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { VoiceGate } from './voice-gate.ts'
+import { soundsFinished, VoiceGate } from './voice-gate.ts'
 
-/** Feeds a list of [level, milliseconds] and returns what happened and when. */
+/** Feeds a list of [level, milliseconds] and returns when speech started and ended. */
 function run(parts: [number, number][]) {
+  return everything(parts).filter(([event]) => event === 'start' || event === 'end')
+}
+
+function everything(parts: [number, number][]) {
   const gate = new VoiceGate()
   const seen: [string, number][] = []
   let now = 0
@@ -108,4 +112,41 @@ test('a microphone that turns itself up in the pause still hears the end', () =>
     ['start', 'end'],
   )
   assert.ok(events[1][1] <= 3000)
+})
+
+test('a short pause is reported at once, and so is carrying on', () => {
+  const events = everything([
+    [0.002, 500],
+    [0.1, 600],
+    [0.002, 500],
+    [0.1, 600],
+    [0.002, 1500],
+  ])
+  assert.deepEqual(
+    events.map(([e]) => e),
+    ['start', 'pause', 'resume', 'pause', 'end'],
+  )
+  const [, pause] = events
+  assert.ok(pause[1] >= 1300 && pause[1] <= 1450, `paused at ${pause[1]}`)
+})
+
+test('a gap between words is not a pause', () => {
+  const events = everything([
+    [0.002, 500],
+    [0.1, 600],
+    [0.002, 150],
+    [0.1, 600],
+  ])
+  assert.deepEqual(
+    events.map(([e]) => e),
+    ['start'],
+  )
+})
+
+test('a finished sentence is answered sooner than one that trails off', () => {
+  assert.equal(soundsFinished("What's on today?", 600), true)
+  assert.equal(soundsFinished("What's on today?", 350), false)
+  assert.equal(soundsFinished('I was thinking about', 700), false)
+  assert.equal(soundsFinished('I was thinking...', 700), false)
+  assert.equal(soundsFinished('', 700), false)
 })

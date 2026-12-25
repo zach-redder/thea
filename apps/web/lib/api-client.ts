@@ -310,6 +310,13 @@ async function* readSse(response: Response): AsyncGenerator<StreamEvent> {
   }
 }
 
+export type RoomListening = {
+  on: boolean
+  room: string | null
+  listening: boolean
+  problem: string | null
+}
+
 export const theaApi = {
   health: () => request<Health>('GET', '/health'),
   chat: (body: ChatRequest) =>
@@ -336,6 +343,11 @@ export const theaApi = {
     if (!response.ok) throw await errorFrom(response)
     return keysToCamel<{ text: string }>(await response.json())
   },
+
+  /** The switch for "Hey THEA", and whether a room microphone is really open behind it. */
+  listening: () => request<RoomListening>('GET', '/api/v1/voice/status'),
+  setListening: (on: boolean) =>
+    request<{ on: boolean }>('POST', '/api/v1/voice/listening', { on }),
 
   listSessions: (offset = 0, limit = 50) =>
     request<SessionList>('POST', '/api/v1/sessions/list', { offset, limit }),

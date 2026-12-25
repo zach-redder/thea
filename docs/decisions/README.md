@@ -20,3 +20,4 @@ next number, and never rewrite an accepted ADR; supersede it with a new one.
 | [0012](0012-embeddings-voyage-4-1024.md) | Embeddings are Voyage voyage-4 at 1024 dimensions |
 | [0013](0013-tool-loop-and-approvals.md) | Tools are code-defined groups; writes wait for a yes in Redis |
 | [0014](0014-voice-in-the-app.md) | Voice in the app rides on plain HTTP and the chat stream |
+| [0015](0015-hey-thea-from-transcripts.md) | "Hey THEA" is found in a local transcript, not by a wake-word engine |

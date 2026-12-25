@@ -6,7 +6,7 @@ import { ApiError, type PendingApproval, theaApi } from '@/lib/api-client'
 import { audioContext, SpeechPlayer } from '@/lib/audio-out'
 import { Mic, micProblem } from '@/lib/mic'
 import { play } from '@/lib/sound'
-import { VoiceGate } from '@/lib/voice-gate'
+import { soundsFinished, VoiceGate } from '@/lib/voice-gate'
 
 export type OrbState = 'idle' | 'listening' | 'thinking' | 'speaking'
 export type Line = { id: number; from: 'you' | 'thea'; text: string }
@@ -42,6 +42,8 @@ const INITIAL: Conversation = {
 
 const READ_ALOUD_KEY = 'thea.read_aloud'
 const POLL_MS = 50
+// How often to look for what was said elsewhere: in a room, or on the phone.
+const CATCH_UP_MS = 4_000
 // Quiet for this long: start a fresh recording, so a sentence never arrives behind minutes of silence.
 const TRIM_MS = 8_000
 // Nobody has said anything for this long: stop listening rather than leave a microphone open.
@@ -63,6 +65,8 @@ class ConversationStore {
   private nextId = 0
   private loadedFor: string | null = null
   private poll: ReturnType<typeof setInterval> | null = null
+  /** What was said up to the current pause, found out early so she can answer the moment it's over. */
+  private guess: { words: Promise<string | null>; known: string | null } | null = null
   private holdStarted = 0
   /** Bumped whenever voice is ended or interrupted, so whatever was in flight knows it's stale. */
   private voiceRun = 0
@@ -114,6 +118,36 @@ class ConversationStore {
         if (!this.turn) this.set({ approvals: items })
       })
       .catch(() => {})
+  }
+
+  /** Picks up what was said to her in a room or on another device, while nothing is going on here. */
+  follow = (): (() => void) => {
+    const timer = setInterval(() => void this.catchUp(), CATCH_UP_MS)
+    return () => clearInterval(timer)
+  }
+
+  private async catchUp(): Promise<void> {
+    const idle = () => !this.turn && this.state.mode === 'off' && this.state.orb === 'idle'
+    if (document.visibilityState !== 'visible' || !this.loadedFor || !idle()) return
+    const session = await theaApi.currentSession().catch(() => null)
+    if (!session || !idle()) return
+    const known = this.state.lines
+    const same = session.id === this.sessionId
+    const missing = same ? session.messages.slice(known.length) : session.messages
+    this.sessionId = session.id
+    if (missing.length === 0) return
+    // A reply that failed here has a line but no record, so counting alone could misplace the rest.
+    const matches = same && known.every((l, i) => l.text === session.messages[i]?.content)
+    this.set({
+      lines: [
+        ...(matches ? known : []),
+        ...(matches ? missing : session.messages).map((m) => ({
+          id: this.nextId++,
+          from: m.role === 'user' ? ('you' as const) : ('thea' as const),
+          text: m.content,
+        })),
+      ],
+    })
   }
 
   // --- typed
@@ -298,6 +332,7 @@ class ConversationStore {
   /** Hands-free: wait for a sentence, answer it, and come back here. */
   private listen(): void {
     this.stopListening()
+    this.guess = null
     const gate = new VoiceGate()
     let since = performance.now()
     let quietSince = since
@@ -308,7 +343,11 @@ class ConversationStore {
       const now = performance.now()
       const event = gate.push(this.mic.level(), now)
       if (event === 'start') this.set({ hearing: true })
-      if (event === 'end') void this.heard()
+      if (event === 'pause') this.guessWords()
+      if (event === 'resume') this.guess = null
+      const words = this.guess?.known
+      if (event === 'end' || (words && soundsFinished(words, gate.quietFor(now))))
+        return void this.heard()
       if (gate.speaking) quietSince = since = now
       else if (now - quietSince > GIVE_UP_MS) {
         this.endVoice()
@@ -325,11 +364,30 @@ class ConversationStore {
     this.poll = null
   }
 
+  private guessWords(): void {
+    const guess: NonNullable<typeof this.guess> = {
+      known: null,
+      words: this.mic.soFar().then(async (recording) => {
+        if (!recording || this.guess !== guess) return null
+        // Only a head start: if it fails, the whole recording is sent as usual and says why.
+        const text = await theaApi.transcribe(recording).then(
+          (r) => r.text.trim(),
+          () => null,
+        )
+        return (guess.known = text)
+      }),
+    }
+    this.guess = guess
+  }
+
   private async heard(): Promise<void> {
     this.stopListening()
     const run = this.voiceRun
     this.set({ orb: 'thinking', hearing: false })
-    const text = await this.transcribe(await this.mic.finish())
+    const guess = this.guess
+    this.guess = null
+    const recording = await this.mic.finish()
+    const text = (await guess?.words) || (await this.transcribe(recording))
     if (run !== this.voiceRun || this.state.mode !== 'free') return
     if (text === null) return this.endVoice() // she can't hear: the notice says why
     if (!text) return this.listen()

@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 
-from thea_contracts import SPEECH_SAMPLE_RATE, SynthesizeCommand, Transcript
+from thea_contracts import SPEECH_SAMPLE_RATE, RoomStatus, SpeakCommand, SynthesizeCommand, Transcript
 
 TIMEOUT_S = 30.0
 # A tenth of a second of 16-bit audio: small enough to start quickly, big enough not to flood the stream.
@@ -65,5 +65,47 @@ class VoiceClient:
         except httpx.HTTPError as err:
             raise VoiceUnavailable(OFFLINE) from err
 
+    async def speak(self, command: SpeakCommand) -> None:
+        """Say one sentence in a room; returns once it's queued to play. Status 409: someone interrupted."""
+        try:
+            response = await self._http.post(
+                f"{self._url}/api/v1/speak", json=command.model_dump(mode="json"), headers=self._headers
+            )
+        except httpx.HTTPError as err:
+            raise VoiceUnavailable(OFFLINE) from err
+        if not response.is_success:
+            raise _failure(response)
+
+    async def room(self) -> RoomStatus:
+        try:
+            response = await self._http.get(f"{self._url}/api/v1/room", headers=self._headers)
+        except httpx.HTTPError as err:
+            raise VoiceUnavailable(OFFLINE) from err
+        if not response.is_success:
+            raise _failure(response)
+        return RoomStatus.model_validate(response.json())
+
     async def aclose(self) -> None:
         await self._http.aclose()
+
+
+class RoomVoice:
+    """One reply said in a room. The audio plays there, so none of it comes back here."""
+
+    def __init__(self, client: VoiceClient, room: str, reply_id: str) -> None:
+        self._client = client
+        self._room = room
+        self._reply_id = reply_id
+        self.interrupted = False
+
+    async def synthesize(self, text: str, voice: str, previous_text: str | None) -> AsyncIterator[bytes]:
+        command = SpeakCommand(
+            text=text, rooms=[self._room], voice=voice, reply_id=self._reply_id, previous_text=previous_text
+        )
+        try:
+            await self._client.speak(command)
+        except VoiceUnavailable as err:
+            self.interrupted = err.status == httpx.codes.CONFLICT
+            raise
+        return
+        yield b""  # makes this an async generator

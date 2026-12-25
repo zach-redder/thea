@@ -1,13 +1,63 @@
-"""Push-to-talk: a recording in, the words out. The recording is passed on in memory and never kept."""
+"""Push-to-talk (a recording in, the words out) and the switch for the room microphones.
+
+Recordings are passed on in memory and never kept.
+"""
+
+import asyncio
 
 from fastapi import APIRouter, HTTPException, Request, status
 
-from thea_agent.api.v1.schemas import TranscribeResponse
+from thea_agent.api.v1.schemas import ListeningSwitch, RoomListening, TranscribeResponse
 from thea_agent.channels.voice import VoiceUnavailable
-from thea_agent.core.services import Services
-from thea_contracts import MAX_RECORDING_BYTES
+from thea_agent.core.services import AppServices, Services
+from thea_contracts import MAX_RECORDING_BYTES, RoomSettings, RoomStatus
+from thea_db.db import transaction
+from thea_db.repositories import config_repo
+from thea_db.repositories.config_repo import ConfigSnapshot
 
 router = APIRouter(prefix="/voice", tags=["voice"])
+
+
+def _config(services: AppServices) -> ConfigSnapshot | None:
+    with transaction(services.session_factory) as session:
+        return config_repo.get_config(session)
+
+
+def chosen_voice(services: AppServices) -> str | None:
+    config = _config(services)
+    return config.voice if config else None
+
+
+@router.get("/room")
+async def room_settings(services: Services) -> RoomSettings:
+    """For the voice service, which asks every couple of seconds. Off closes its microphone."""
+    config = await asyncio.to_thread(_config, services)
+    return RoomSettings(
+        listening=config is not None and config.is_listening, wake_word=config.wake_word if config else None
+    )
+
+
+@router.post("/listening")
+async def set_listening(switch: ListeningSwitch, services: Services) -> ListeningSwitch:
+    def save() -> None:
+        with transaction(services.session_factory) as session:
+            config_repo.set_listening(session, switch.on)
+
+    await asyncio.to_thread(save)
+    return switch
+
+
+@router.get("/status")
+async def listening_status(services: Services) -> RoomListening:
+    """The switch, and whether a microphone is really open behind it."""
+    config = await asyncio.to_thread(_config, services)
+    try:
+        room = await services.voice.room()
+    except VoiceUnavailable as err:
+        room = RoomStatus(problem=str(err))
+    return RoomListening(
+        on=config is not None and config.is_listening, room=room.room, listening=room.listening, problem=room.problem
+    )
 
 
 @router.post("/transcribe")

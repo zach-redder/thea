@@ -45,9 +45,9 @@ Do this at the start of every session:
 | 0 | Foundation | ✅ done |
 | 1 | She talks (text, persona, sessions) | ✅ done |
 | 2 | She remembers | ✅ done |
-| 3 | She can do things (tools, approvals, calendar, GitHub) | ⬜ next |
-| 4 | She's on your phone and you can see your life (dashboard, stats, habits) | ⬜ |
-| 5 | She speaks and hears (ElevenLabs, STT, wake word) | ⬜ |
+| 3 | She can do things (tools, approvals, calendar, GitHub) | ✅ done |
+| 4 | She's on your phone and you can see your life (dashboard, stats, habits) | ✅ done |
+| 5 | She speaks and hears (ElevenLabs, STT, wake word) | ✅ in the app and one room; more rooms need hardware |
 | 6 | She runs the house | ⬜ |
 | 7 | She's on your desktop | ⬜ |
 | 8 | She's aware and proactive (ambient, addressee detection, vision) | ⬜ |
@@ -418,7 +418,8 @@ then room mics.
 - [x] `speak: true` in chat; the web app plays the streamed audio, so THEA
   speaks in the browser and on the phone.
   *Web Audio on the chat stream ([ADR 0014](decisions/0014-voice-in-the-app.md)).*
-- [ ] `POST /api/v1/speak` to room speakers (needs speakers).
+- [x] `POST /api/v1/speak` to room speakers.
+  *`output/speakers.py`: this computer's own speakers.*
 - [x] Persona for speech: write-for-the-ear rules enforced in the `voice`
   channel style; number/date normalization.
   *The style asks for spoken numbers; `runtime/speech.py` strips what only
@@ -427,15 +428,17 @@ then room mics.
   speech back.
 - [x] `input/stt.py`: faster-whisper (local), VAD-gated.
   *`large-v3-turbo` on the GPU, 0.4 to 0.8 s a sentence.*
-- [ ] Room hardware: one mic array; `input/vad.py`, `input/wake_word.py`
-  (Porcupine "Hey THEA"; see open questions), `buffer.py`, `publisher.py` →
-  `POST /api/v1/triggers`.
-- [ ] Implement `/api/v1/triggers` for `VoiceUtterance` in the agent (voice
+- [x] One room: `input/vad.py`, `input/wake_word.py`, `buffer.py`,
+  `publisher.py` → `POST /api/v1/triggers`.
+  *On the PC's own microphone; no Porcupine
+  ([ADR 0015](decisions/0015-hey-thea-from-transcripts.md)).*
+- [ ] A far-field mic array per room (hardware).
+- [x] Implement `/api/v1/triggers` for `VoiceUtterance` in the agent (voice
   channel).
-- [ ] `output/snapcast.py` + room routing (later in the phase; one room works
-  without it).
-- [ ] Self-trigger suppression; speculative context start on wake word.
-- [ ] Latency instrumentation (stage timings in logs) and a budget test
+- [ ] `output/snapcast.py` + several synchronized rooms (hardware).
+- [x] Self-trigger suppression.
+- [ ] Speculative context start on wake word.
+- [x] Latency instrumentation (stage timings in logs), measured
   against [voice-pipeline.md](voice-pipeline.md#latency-budget).
 - *Accept:* she speaks replies in the web app with first audio < 1.5 s;
   saying "Hey THEA, …" in the room gets a spoken answer; she never triggers

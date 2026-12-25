@@ -27,7 +27,7 @@ Spec before code, tests before implementation. Don't guess at anything listed un
 ## Commands
 
 ```bash
-just setup                 # uv sync --all-packages --extra schema --extra stt && corepack pnpm install
+just setup                 # uv sync --all-packages --extra schema --extra stt --extra room && corepack pnpm install
 just lint                  # ruff, ruff format --check, mypy --strict, eslint, tsc
 just test                  # pytest (all Python projects)
 corepack pnpm --filter web build

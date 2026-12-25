@@ -53,6 +53,22 @@ export class Mic {
     this.recorder.start()
   }
 
+  /**
+   * What's been recorded so far, while it keeps going. Null where a recording can't be read until it's
+   * finished: WebM can be cut anywhere, Safari's MP4 can't.
+   */
+  async soFar(): Promise<Blob | null> {
+    const { recorder, chunks } = this
+    if (!recorder || recorder.state !== 'recording' || !recorder.mimeType.includes('webm'))
+      return null
+    await new Promise<void>((resolve) => {
+      recorder.addEventListener('dataavailable', () => resolve(), { once: true })
+      recorder.addEventListener('stop', () => resolve(), { once: true })
+      recorder.requestData()
+    })
+    return new Blob(chunks, { type: recorder.mimeType })
+  }
+
   /** Ends the recording and returns it. */
   finish(): Promise<Blob> {
     const { recorder, chunks } = this

@@ -1,0 +1,205 @@
+"""Runs a room: opens this computer's microphone while listening is switched on, and closes it when it isn't.
+
+The agent holds the switch (thea.config.is_listening). Off means the device is released, not ignored.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import queue
+import threading
+import time
+from collections.abc import Callable, Coroutine
+from concurrent.futures import Future, ThreadPoolExecutor
+from typing import Any
+
+import httpx
+import numpy as np
+
+from thea_contracts import RoomStatus, VoiceUtterance
+from thea_voice.buffer import Audio
+from thea_voice.input.stt import HearingUnavailable
+from thea_voice.input.vad import FRAME_SAMPLES, SAMPLE_RATE, VoiceDetector
+from thea_voice.input.wake_word import WakePhrase
+from thea_voice.output.speakers import RoomSpeaker
+from thea_voice.pipeline import Command, Listener
+from thea_voice.publisher import AgentLink
+
+logger = logging.getLogger(__name__)
+
+CHECK_S = 2.0  # how quickly the switch takes effect
+SILENT_S = 3.0  # a live microphone always sends frames; this long without one and it's gone
+MAX_WAITING = 300  # ~10 s of frames, if this computer is too busy to keep up
+
+NO_MIC = "I can't open the microphone on this computer."
+NO_AGENT = "I can't reach my agent."
+
+
+class Room:
+    def __init__(
+        self,
+        name: str,
+        *,
+        agent: AgentLink,
+        speaker: RoomSpeaker,
+        transcribe: Callable[[Audio], str],
+        microphone: str | None = None,
+    ) -> None:
+        self._name = name
+        self._agent = agent
+        self._speaker = speaker
+        self._microphone = microphone
+        self._reader = ThreadPoolExecutor(1, thread_name_prefix="transcribe")
+        self._listener = Listener(
+            room=name,
+            wake=WakePhrase(None),
+            transcribe=transcribe,
+            speaker=speaker,
+            publish=self._publish,
+            command=self._command,
+            submit=self._submit,
+        )
+        self._frames: queue.Queue[bytes | None] = queue.Queue(MAX_WAITING)
+        self._stream: Any = None
+        self._thread: threading.Thread | None = None
+        self._last_frame = 0.0
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._wake: str | None = None
+        self._problem: str | None = None
+        self._sending: set[Future[None]] = set()
+
+    def status(self) -> RoomStatus:
+        return RoomStatus(room=self._name, listening=self._stream is not None, problem=self._problem)
+
+    async def run(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        try:
+            while True:
+                await self._check()
+                await asyncio.sleep(CHECK_S)
+        finally:
+            self._close()
+            self._speaker.close()
+            self._reader.shutdown(wait=False, cancel_futures=True)
+
+    async def _check(self) -> None:
+        wanted = await self._agent.settings()
+        if wanted is None or not wanted.listening:
+            self._problem = NO_AGENT if wanted is None else None
+            if self._stream is not None:
+                await asyncio.to_thread(self._close)
+            return
+        if wanted.wake_word != self._wake:
+            self._wake = wanted.wake_word
+            self._listener.wake = WakePhrase(wanted.wake_word)
+        if self._stream is not None and time.monotonic() - self._last_frame > SILENT_S:
+            logger.warning("the microphone stopped; opening it again")
+            await asyncio.to_thread(self._close)
+        if self._stream is None:
+            try:
+                await asyncio.to_thread(self._open)
+                self._problem = None
+            except Exception as err:  # unplugged, in use, or no permission: keep trying quietly
+                await asyncio.to_thread(self._close)
+                problem = str(err) if isinstance(err, HearingUnavailable) else NO_MIC
+                if problem != self._problem:
+                    logger.warning("the room isn't listening (%s)", type(err).__name__)
+                self._problem = problem
+
+    # --- devices (blocking)
+
+    def _open(self) -> None:
+        try:
+            import sounddevice as sd
+        except (ImportError, OSError) as err:
+            raise HearingUnavailable("Room audio isn't installed on this computer.") from err
+        detect = VoiceDetector()
+        # PortAudio only notices plugged-in devices when it starts.
+        self._speaker.close()
+        sd._terminate()
+        sd._initialize()
+        self._speaker.open()
+        frames: queue.Queue[bytes | None] = queue.Queue(MAX_WAITING)
+        self._frames = frames
+
+        def callback(data: Any, count: int, when: Any, status: Any) -> None:
+            self._last_frame = time.monotonic()
+            try:
+                frames.put_nowait(bytes(data))
+            except queue.Full:
+                pass
+
+        stream = sd.RawInputStream(
+            samplerate=SAMPLE_RATE,
+            blocksize=FRAME_SAMPLES,
+            channels=1,
+            dtype="int16",
+            device=self._microphone,
+            callback=callback,
+        )
+        self._last_frame = time.monotonic()
+        stream.start()
+        self._stream = stream
+        self._thread = threading.Thread(target=self._listen, args=(frames, detect), name="room", daemon=True)
+        self._thread.start()
+        logger.info("listening in the %s", self._name)
+
+    def _close(self) -> None:
+        stream, self._stream = self._stream, None
+        if stream is None:
+            return
+        stream.close()
+        try:
+            self._frames.put(None, timeout=1)
+        except queue.Full:
+            pass
+        if self._thread is not None:
+            self._thread.join(timeout=2)
+        logger.info("stopped listening in the %s", self._name)
+
+    def _listen(self, frames: queue.Queue[bytes | None], detect: VoiceDetector) -> None:
+        while (data := frames.get()) is not None:
+            try:
+                frame: Audio = (np.frombuffer(data, dtype="<i2") / 32768).astype(np.float32)
+                self._listener.feed(frame, detect(frame))
+            except Exception as err:  # the room must keep listening; types only, never words
+                logger.warning("a moment of listening failed (%s)", type(err).__name__)
+
+    # --- from the listening thread
+
+    def _submit(self, work: Callable[[], str]) -> Future[str]:
+        return self._reader.submit(work)
+
+    def _publish(self, utterance: VoiceUtterance) -> None:
+        self._send(self._agent.publish(utterance))
+
+    def _command(self, command: Command) -> None:
+        self._send(self._agent.command(command))
+
+    def _send(self, call: Coroutine[Any, Any, bool]) -> None:
+        async def send() -> None:
+            if not await call:
+                self._speaker.chime("off")  # she heard, but nothing is going to come of it
+
+        if self._loop is None:
+            call.close()
+            return
+        future = asyncio.run_coroutine_threadsafe(send(), self._loop)
+        self._sending.add(future)
+        future.add_done_callback(self._sending.discard)
+
+
+def make_room(
+    name: str,
+    *,
+    agent_url: str,
+    token: str | None,
+    http: httpx.AsyncClient,
+    speaker: RoomSpeaker,
+    transcribe: Callable[[Audio], str],
+    microphone: str | None,
+) -> Room:
+    return Room(
+        name, agent=AgentLink(agent_url, token, http), speaker=speaker, transcribe=transcribe, microphone=microphone
+    )

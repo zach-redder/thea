@@ -14,6 +14,26 @@ class SpeakCommand(Message):
     text: str
     rooms: list[str] = Field(default_factory=list)  # empty = wherever the user currently is
     voice: str | None = None  # None = thea.config.voice
+    # Sentences of one reply share this. Once someone interrupts it, the rest are refused (409).
+    reply_id: str | None = Field(default=None, max_length=64)
+    previous_text: str | None = None  # the sentence before, so the intonation carries on
+
+
+class RoomSettings(Message):
+    """What the voice service needs to know to listen in a room. Agent, GET /api/v1/voice/room."""
+
+    kind: Literal["room_settings"] = "room_settings"
+    listening: bool  # the one switch for every room microphone (thea.config.is_listening)
+    wake_word: str | None = None
+
+
+class RoomStatus(Message):
+    """How the room microphone is doing. Voice service, GET /api/v1/room."""
+
+    kind: Literal["room_status"] = "room_status"
+    room: str | None = None  # None: this computer isn't set up as a room
+    listening: bool = False
+    problem: str | None = None  # why it isn't, when it should be; safe to show
 
 
 # What /api/v1/synthesize streams back: raw 16-bit little-endian mono samples at this rate.

@@ -2,12 +2,18 @@
 
 from fastapi import APIRouter, status
 
+from thea_agent.api.v1 import room_turns
 from thea_agent.api.v1._not_implemented import not_implemented
-from thea_contracts import Trigger
+from thea_agent.api.v1.voice import chosen_voice
+from thea_agent.core.services import Services
+from thea_contracts import Trigger, VoiceUtterance
 
 router = APIRouter(prefix="/triggers", tags=["triggers"])
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
-async def receive_trigger(trigger: Trigger) -> None:
-    not_implemented("trigger handling")
+async def receive_trigger(trigger: Trigger, services: Services) -> None:
+    """Words heard in a room are answered there, in the background. The phone has its own endpoint."""
+    if not isinstance(trigger, VoiceUtterance):
+        not_implemented("trigger handling")
+    room_turns.start(services, trigger, lambda: chosen_voice(services))

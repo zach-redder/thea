@@ -35,6 +35,15 @@ def test_a_long_first_sentence_breaks_at_a_comma_so_she_starts_sooner() -> None:
     assert rest
 
 
+def test_only_the_opener_breaks_early() -> None:
+    clause = "You've got the design review with the whole team at ten, then lunch with your brother, and more"
+    splitter = SentenceSplitter()
+    assert splitter.feed(clause) == [
+        "You've got the design review with the whole team at ten, then lunch with your brother,"
+    ]
+    assert splitter.feed(" after that, then a walk with the dog, then dinner") == []
+
+
 def test_code_is_never_read_out() -> None:
     assert split("Run this:\n```bash\nrm -rf x. y\n```\nThat's it.") == ["Run this:", "That's it."]
 

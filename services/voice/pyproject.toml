@@ -8,6 +8,7 @@ dependencies = [
   "uvicorn[standard]>=0.32",
   "pydantic-settings>=2.6",
   "httpx>=0.27",
+  "numpy>=2",
   "thea-contracts",
 ]
 
@@ -20,13 +21,8 @@ stt = [
   "nvidia-cublas-cu12>=12,<12.9.3; sys_platform == 'win32'",
   "nvidia-cudnn-cu12>=9,<=9.9.0.52; sys_platform == 'win32'",
 ]
-# Heavy, hardware/model-dependent stack. Opt in with `uv sync --extra models`
-# once the pipeline is implemented; versions get tightened at that point.
-models = [
-  "pvporcupine>=3.0",
-  "silero-vad>=5.1",
-  "sounddevice>=0.5",
-]
+# This computer's own microphone and speakers, for "Hey THEA" (needs stt too).
+room = ["sounddevice>=0.5"]
 diarization = ["pyannote.audio>=3.3"]
 
 [project.scripts]

@@ -31,7 +31,9 @@ export function TalkPanel() {
   const unpaired = token === null || talk.rejected
 
   useEffect(() => {
-    if (token) conversation.load(token)
+    if (!token) return
+    conversation.load(token)
+    return conversation.follow()
   }, [token])
 
   return (

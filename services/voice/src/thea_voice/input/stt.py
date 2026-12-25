@@ -10,12 +10,17 @@ import threading
 from pathlib import Path
 from typing import Any, Protocol
 
+import numpy as np
+import numpy.typing as npt
+
 logger = logging.getLogger(__name__)
 
 MODEL_DIR = Path(__file__).resolve().parents[3] / "models" / "large-v3-turbo"
 MODEL_NAME = "large-v3-turbo"
 # Biases spelling towards her name, which Whisper otherwise hears as "Tia" or "Thea's".
 HOTWORDS = "THEA"
+# In a room the call itself matters most: with only her name as the hint, "Hey THEA" came out as "Hey dear".
+ROOM_HOTWORDS = "Hey Thea"
 # Whisper invents a "Thank you." for noise; it also reports how likely it is that nobody spoke.
 SILENCE_PROBABILITY = 0.6
 
@@ -53,8 +58,6 @@ class Whisper:
     def warm_up(self) -> None:
         """Load the model and run it once: the first pass on a GPU is several seconds slower than the rest."""
         try:
-            import numpy as np
-
             with self._lock:
                 model = self._load()
                 list(model.transcribe(np.zeros(16_000, dtype=np.float32), language="en")[0])
@@ -62,16 +65,24 @@ class Whisper:
             logger.warning("can't hear: %s", err)
 
     def transcribe(self, audio: bytes) -> str:
+        """A finished recording, in whatever container it came in."""
+        return self._read(io.BytesIO(audio), trim=True, hint=HOTWORDS)
+
+    def transcribe_samples(self, samples: npt.NDArray[np.float32]) -> str:
+        """16 kHz mono samples that are already known to be speech."""
+        return self._read(samples, trim=False, hint=ROOM_HOTWORDS)
+
+    def _read(self, audio: Any, *, trim: bool, hint: str) -> str:
         with self._lock:
             model = self._load()
             try:
                 segments, _ = model.transcribe(
-                    io.BytesIO(audio),
+                    audio,
                     language="en",
                     beam_size=1,
-                    vad_filter=True,
+                    vad_filter=trim,
                     condition_on_previous_text=False,
-                    hotwords=HOTWORDS,
+                    hotwords=hint,
                 )
                 heard = [s.text.strip() for s in segments if s.no_speech_prob < SILENCE_PROBABILITY]
             except (ValueError, IndexError, OSError) as err:  # PyAV: not audio, or no audio track

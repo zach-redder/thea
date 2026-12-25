@@ -1,6 +1,6 @@
 # 0005: Local-first voice stack in its own service
 
-**Status:** accepted (2026-11-05)
+**Status:** accepted (2026-11-05). The wake word is now [0015](0015-hey-thea-from-transcripts.md).
 
 ## Context
 
@@ -28,5 +28,5 @@ slow and a privacy problem.
 - Raw audio never leaves RAM on the home server.
 - The service needs real hardware (mics, speakers), so it's an opt-in compose
   profile (`perception`) and heavy dependencies are an optional extra
-  (`--extra models`).
+  (`--extra stt`, `--extra room`).
 - STT quality and latency depend on the server's CPU or GPU.
