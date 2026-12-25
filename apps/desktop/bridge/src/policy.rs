@@ -99,12 +99,21 @@ impl Plan {
             Plan::OpenFile(path) => outside || (wary && foreign(path)),
             Plan::OpenUrl(url) => outside || (wary && !harmless_page(url)),
             Plan::Command { command, .. } => outside || FINAL.is_match(command) || (wary && !only_looks(command)),
-            Plan::Input(steps) => outside || steps.iter().any(|s| s.asks(wary)),
+            Plan::Input(steps) => {
+                outside
+                    || steps.iter().any(|s| s.asks(wary))
+                    || all_typed(steps).any(|w| FINAL.is_match(&w) || (wary && STARTS_PROGRAMS.is_match(&w)))
+            }
             Plan::Files(FileJob::Trash(_)) => true,
             Plan::Files(FileJob::Write { path, .. } | FileJob::Append { path, .. }) => outside || (wary && runs(path)),
             Plan::Files(FileJob::Move { to, .. } | FileJob::Copy { to, .. }) => outside || (wary && runs(to)),
             Plan::Files(_) | Plan::Windows(_) => outside,
         }
+    }
+
+    /// Whether it uses the keyboard, so that where the keys land matters.
+    pub fn types(&self) -> bool {
+        matches!(self, Plan::Input(steps) if steps.iter().any(|s| matches!(s, Step::Type { .. } | Step::Press { .. })))
     }
 
     pub fn title(&self) -> &'static str {
@@ -176,15 +185,17 @@ impl Plan {
 impl Step {
     fn asks(&self, wary: bool) -> bool {
         match self {
-            Step::Type { text } => FINAL.is_match(text) || (wary && STARTS_PROGRAMS.is_match(text)),
             Step::Press { keys } => {
                 let held: Vec<&str> = keys.split('+').collect();
                 let both = |a: &str, b: &str| held.contains(&a) && held.contains(&b);
                 // The Windows key leads to places that run what's typed, unless it only moves windows.
                 let to_start = both("ctrl", "esc") || both("ctrl", "escape");
                 let arranges = held.iter().all(|k| matches!(*k, "win" | "d" | "up" | "down" | "left" | "right"));
-                both("shift", "delete")
-                    || (wary && (to_start || (held.contains(&"win") && (!arranges || held == ["win"]))))
+                // A browser's address bar goes anywhere, and its console runs what's typed.
+                let to_address = both("alt", "d") || ["l", "t", "n", "k", "e"].iter().any(|k| both("ctrl", k));
+                let to_console = both("ctrl", "shift") && ["i", "j", "c", "k"].iter().any(|k| held.contains(k));
+                let to_run = to_start || (held.contains(&"win") && (!arranges || held == ["win"]));
+                both("shift", "delete") || (wary && (to_run || to_address || to_console || both("alt", "space")))
             }
             _ => false,
         }
@@ -203,6 +214,37 @@ impl Step {
             Step::Press { keys } => format!("Press {keys}"),
         }
     }
+}
+
+/// Everything typed in one request, as it ends up: with the steps in between left out, and as line breaks.
+/// Split over several steps, words would otherwise pass that don't pass whole.
+fn words(steps: &[Step]) -> [String; 2] {
+    let (mut joined, mut apart) = (String::new(), String::new());
+    for step in steps {
+        let typed = match step {
+            Step::Type { text } => text.as_str(),
+            Step::Press { keys } if keys == "space" => " ",
+            Step::Press { keys } if keys.chars().count() == 1 => keys.as_str(),
+            Step::Press { keys } if keys == "backspace" => {
+                joined.pop();
+                apart.pop();
+                continue;
+            }
+            _ => {
+                apart.push('\n');
+                continue;
+            }
+        };
+        joined.push_str(typed);
+        apart.push_str(typed);
+    }
+    [joined, apart]
+}
+
+/// What to look for patterns in: each piece on its own, and all of them together.
+fn all_typed(steps: &[Step]) -> impl Iterator<Item = String> + '_ {
+    let each = steps.iter().filter_map(|s| if let Step::Type { text } = s { Some(text.clone()) } else { None });
+    each.chain(words(steps))
 }
 
 /// Where files from other people land, and archives of them.
@@ -226,7 +268,7 @@ fn runs(path: &Path) -> bool {
 
 /// Typed into the wrong place, these start a program.
 static STARTS_PROGRAMS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bash|wsl)\b|shell:|\\\\")
+    Regex::new(r"(?i)\b(powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bash|wsl)\b|(shell|javascript|file):|\\\\")
         .expect("a valid pattern")
 });
 
@@ -635,9 +677,6 @@ fn steps(value: Option<&Value>) -> Result<Vec<Step>, String> {
                 if text.contains(['\n', '\t']) {
                     return Err("Enter and Tab have to be their own steps, so you can see them.".into());
                 }
-                if SECRETS.is_match(text) || DESTRUCTIVE.is_match(text) {
-                    return Err(DANGEROUS.into());
-                }
             }
             Step::Press { keys } => {
                 crate::act::chord(keys)?;
@@ -646,6 +685,9 @@ fn steps(value: Option<&Value>) -> Result<Vec<Step>, String> {
             }
             _ => {}
         }
+    }
+    if all_typed(&steps).any(|w| SECRETS.is_match(&w) || DESTRUCTIVE.is_match(&w)) {
+        return Err(DANGEROUS.into());
     }
     Ok(steps)
 }
@@ -677,6 +719,50 @@ mod tests {
 
     fn write(path: &str) -> Plan {
         Plan::Files(FileJob::Write { path: path.into(), text: "x".into() })
+    }
+
+    fn steps_of(each: &[&str]) -> Vec<Step> {
+        let step = |s: &&str| match s.strip_prefix('+') {
+            Some(keys) => Step::Press { keys: keys.into() },
+            None => Step::Type { text: s.to_string() },
+        };
+        each.iter().map(step).collect()
+    }
+
+    #[test]
+    fn words_typed_in_pieces_are_read_as_one() {
+        for pieces in [
+            vec!["power", "shell"],
+            vec!["pow", "+e", "rshell"],
+            vec!["powerx", "+backspace", "shell"],
+            vec!["cmd", "+space", "/c dir"],
+            vec!["x", "+tab", "power", "shell"],
+        ] {
+            assert!(Plan::Input(steps_of(&pieces)).asks(Caution::Screen), "{pieces:?}");
+        }
+        assert!(Plan::Input(steps_of(&["git pu", "sh"])).asks(Caution::None));
+        assert!(!Plan::Input(steps_of(&["hello", "+tab", "there"])).asks(Caution::Screen));
+        let split = json!({"steps": [{"do": "type", "text": "format"}, {"do": "press", "keys": "space"},
+                                     {"do": "type", "text": "c:"}]});
+        let whole = json!({"steps": [{"do": "type", "text": "format c:"}]});
+        assert_eq!(check(Action::Input, &whole).is_err(), check(Action::Input, &split).is_err());
+        assert!(check(Action::Input, &split).is_err());
+    }
+
+    #[test]
+    fn keys_that_lead_to_an_address_bar_or_a_console_ask_once_she_has_read_something() {
+        for keys in ["alt+d", "ctrl+l", "ctrl+t", "ctrl+shift+j"] {
+            assert!(press(keys).asks(Caution::Screen), "{keys}");
+            assert!(!press(keys).asks(Caution::None), "{keys}");
+        }
+        assert!(!press("ctrl+s").asks(Caution::Screen) && !press("enter").asks(Caution::Screen));
+        assert!(typed("javascript:alert(1)").asks(Caution::Screen));
+    }
+
+    #[test]
+    fn typing_is_told_apart_from_only_using_the_mouse() {
+        assert!(typed("a").types() && press("enter").types());
+        assert!(!Plan::Input(vec![Step::Click { x: 1, y: 1 }]).types() && !run("dir").types());
     }
 
     #[test]

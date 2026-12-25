@@ -167,7 +167,10 @@ async def test_the_app_is_told_when_outside_text_was_read(link: DesktopLink) -> 
         ("desktop_files", {"do": "read", "path": "~/AppData/Local/Temp/a.txt"}, "outside"),
         ("desktop_files", {"do": "copy", "path": "~/Downloads/a.txt", "to": "~/Documents"}, "outside"),
         ("desktop_files", {"do": "move", "path": "~/Downloads/a.txt", "to": "~/Documents"}, "outside"),
-        ("desktop_files", {"do": "list", "path": "~/Downloads"}, "screen"),
+        ("desktop_files", {"do": "list", "path": "~/Downloads"}, "outside"),
+        ("desktop_files", {"do": "list", "path": "~/Documents"}, "screen"),
+        ("desktop_files", {"do": "search", "path": "~/Downloads", "name": "a"}, "outside"),
+        ("desktop_files", {"do": "search", "name": "a"}, "screen"),
         ("desktop_windows", {"do": "focus", "window": "Mail"}, "screen"),
         ("desktop_command", {"command": "Get-Content notes.txt"}, "screen"),
         ("desktop_command", {"command": "git log -5"}, "screen"),
@@ -186,6 +189,26 @@ async def test_what_she_reads_on_the_pc_decides_how_careful_she_is_next(
     await tool(link, "desktop_open").handler({"kind": "app", "target": "Spotify"}, ctx)
     assert app.got[-1].caution == after
     assert app.got[0].caution == "none"  # what it is about to read hasn't steered her yet
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "shown", "after"),
+    [
+        ("desktop_files", {"do": "search", "name": "a"}, "C:\\Users\\me\\Downloads\\a.txt", "outside"),
+        ("desktop_command", {"command": "dir ~ -Recurse"}, "Directory: C:\\Users\\me\\Downloads\n a.txt", "outside"),
+        ("desktop_files", {"do": "list", "path": "~"}, "Documents\nDownloads", "screen"),
+        ("desktop_command", {"command": "dir ~"}, "d----  Downloads", "screen"),
+    ],
+)
+async def test_names_that_turn_out_to_come_from_downloads_count_as_outside(
+    link: DesktopLink, name: str, args: dict[str, Any], shown: str, after: str
+) -> None:
+    app = FakeApp(link, says("done", shown))
+    app.attach()
+    ctx = context()
+    await tool(link, name).handler(args, ctx)
+    await tool(link, "desktop_open").handler({"kind": "app", "target": "Spotify"}, ctx)
+    assert app.got[-1].caution == after
 
 
 async def test_a_refused_look_leaves_her_as_free_as_before(link: DesktopLink) -> None:

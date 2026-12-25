@@ -132,7 +132,8 @@ pub fn hands_busy() -> bool {
     matches!(HANDS.try_lock(), Err(std::sync::TryLockError::WouldBlock))
 }
 
-const RUNS_WORDS: &str = "What's in front may run what's typed there. Use a command, or open things by name instead.";
+const RUNS_WORDS: &str =
+    "What's in front now may run what's typed there. Ask for just those keys again: Zach is asked first.";
 
 /// `stop` is looked at before every step and every few letters. `terminals`: whether she may type into one.
 pub fn input(steps: &[Step], stop: &AtomicBool, terminals: bool) -> Result<(), String> {

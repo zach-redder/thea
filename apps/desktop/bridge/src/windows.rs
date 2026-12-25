@@ -52,32 +52,35 @@ pub fn active() -> Result<String, String> {
     Ok(if title.is_empty() { "No window is in front.".into() } else { title })
 }
 
-/// Whether words typed now could be run: a terminal, the Start menu, the Run box, a folder's address bar.
+/// Whether words typed now could be run. True for everything not known to be safe: a terminal, the Start menu,
+/// the Run box, a folder's address bar, an editor with a terminal inside, whatever comes next.
 pub fn runs_words_in_front() -> bool {
     runs_words(&system::front().1, &system::front_program())
 }
 
 fn runs_words(class: &str, program: &str) -> bool {
-    const TERMINALS: [&str; 4] =
-        ["ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "PseudoConsoleWindow"];
-    // The last few are editors with a terminal inside.
-    const PROGRAMS: [&str; 13] = [
-        "explorer.exe",
-        "searchhost.exe",
-        "searchapp.exe",
-        "startmenuexperiencehost.exe",
-        "shellexperiencehost.exe",
-        "windowsterminal.exe",
-        "openconsole.exe",
-        "powershell_ise.exe",
-        "taskmgr.exe",
-        "code.exe",
-        "cursor.exe",
-        "devenv.exe",
-        "idea64.exe",
+    // Places to write or browse. Chat and mail programs aren't here: Enter sends there.
+    const SAFE: [&str; 15] = [
+        "chrome.exe",
+        "msedge.exe",
+        "firefox.exe",
+        "brave.exe",
+        "opera.exe",
+        "vivaldi.exe",
+        "notepad.exe",
+        "winword.exe",
+        "excel.exe",
+        "powerpnt.exe",
+        "onenote.exe",
+        "obsidian.exe",
+        "notion.exe",
+        "spotify.exe",
+        "acrobat.exe",
     ];
-    // No name means Windows wouldn't say, as for a program run as administrator.
-    program.is_empty() || TERMINALS.contains(&class) || PROGRAMS.contains(&program.to_lowercase().as_str())
+    // A dialog can be the Run box or a file window, whichever program it belongs to.
+    const NEVER: [&str; 5] =
+        ["#32770", "ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "PseudoConsoleWindow"];
+    NEVER.contains(&class) || !SAFE.contains(&program.to_lowercase().as_str())
 }
 
 #[cfg(windows)]
@@ -233,9 +236,13 @@ mod tests {
             ("Windows.UI.Core.CoreWindow", "SearchHost.exe"),
             ("Chrome_WidgetWin_1", "Code.exe"), // it has a terminal inside
             ("Anything", ""),                   // it won't say what it is
+            ("#32770", "taskhostw.exe"),
+            ("#32770", "notepad.exe"),          // a file window can open what is typed in it
+            ("SomeEditor", "sublime_text.exe"), // not known to be safe
+            ("ConsoleWindowClass", "chrome.exe"),
         ] {
             assert!(runs_words(class, program), "{class} {program}");
         }
-        assert!(!runs_words("Chrome_WidgetWin_1", "chrome.exe") && !runs_words("#32770", "notepad.exe"));
+        assert!(!runs_words("Chrome_WidgetWin_1", "Chrome.exe") && !runs_words("Notepad", "notepad.exe"));
     }
 }

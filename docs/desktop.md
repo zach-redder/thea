@@ -79,8 +79,10 @@ sequenceDiagram
 
 - **The app can't tell what a click does.** She's told to ask before the click that
   sends, posts, buys or deletes, but that is her judgment, not a lock.
-- After reading anything, she can't type into what runs typed words (a terminal, a code
-  editor, the Start menu, the Run box, a folder window) without a yes.
+- After reading anything, she types without a yes only into programs known to be safe
+  for it (browsers, Office, Notepad, Spotify; the list is in `bridge/src/windows.rs`).
+  Anything else asks, chat and mail programs too, and so do keys that lead to an
+  address bar.
 - The question shows what will happen, resolved: the real path, the app's real
   name, the full command. Text with hidden characters or padding is refused.
 - The window doesn't take the keyboard, and Allow works only after a moment, so

@@ -192,7 +192,8 @@ async fn handle(
         tokio::time::sleep(Duration::from_millis(20)).await; // a stopped one finishing its last step
     }
     // Read now, not when it connected: the tray switch counts from the next request on.
-    let free = !plan.asks(caution) && settings::load(app).is_some_and(|s| s.free);
+    let risky_place = caution != Caution::None && plan.types() && windows::runs_words_in_front();
+    let free = !plan.asks(caution) && !risky_place && settings::load(app).is_some_and(|s| s.free);
     if !free {
         match ask::ask(app, id, &plan).await {
             Some(true) => {}

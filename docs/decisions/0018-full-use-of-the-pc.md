@@ -17,9 +17,9 @@ ten clicks useless. The risk is text that steers her: a web page on the screen c
   - `none`: nothing read since Zach spoke.
   - `screen`: this PC's screen, clipboard or files. She must be able to look and then click, so input stays free.
     What could run code or carry data out asks: commands that do more than show something, unknown addresses,
-    the Start menu, files that can run or configure programs. Typing into a terminal, a code editor or a folder
-    window is refused without a yes. Every command counts as having read something, and so does a failure.
-  - `outside`: mail, web, downloads (and copies of them), a command that fetches, or words that may have been her own voice. Only
+    the Start menu, files that can run or configure programs. Typing anywhere but into
+    a short list of safe programs asks, and what's typed is checked as a whole, not step by step. Every command counts as having read something, and so does a failure.
+  - `outside`: mail, web, downloads (copies of them and their names too), a command that fetches, or words that may have been her own voice. Only
     looking is free. An agent that doesn't say counts as this.
 - **Files are never lost.** Overwriting and deleting go through the Recycle Bin; moving and copying don't
   overwrite.

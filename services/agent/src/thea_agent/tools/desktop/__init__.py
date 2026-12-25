@@ -28,6 +28,8 @@ _FETCHES = re.compile(
 )
 # Where files from other people land.
 _FOREIGN = re.compile(r"\bdownloads\b|[\\/]te?mp\b|\$env:te?mp|%te?mp%|\.zip\b", re.I)
+# The same in what came back: a path through Downloads, not the folder's name in a list of others.
+_FROM_DOWNLOADS = re.compile(r"[\\/]downloads([\\/]|\s*$)", re.I | re.M)
 
 _TEXT = {"type": "string", "minLength": 1, "maxLength": 1000}
 _POINT = {"type": "integer", "minimum": 0, "maximum": 10_000}
@@ -56,10 +58,12 @@ def _caution(ctx: ToolContext) -> Caution:
     return Caution.SCREEN if ctx.read_outside else Caution.NONE
 
 
-def _what_was_read(action: DesktopAction, args: dict[str, Any]) -> str | None:
-    """What this brought in that someone could have written to steer her. None: nothing to speak of."""
+def _what_was_read(action: DesktopAction, args: dict[str, Any], shown: str) -> str | None:
+    """What this brought in that someone could have written to steer her, file names too. None: nothing to speak of."""
     here = f"desktop_{action}"
     foreign = any(_FOREIGN.search(str(args.get(part, ""))) for part in ("path", "command", "folder"))
+    if action is DesktopAction.COMMAND or args.get("do") == "search":
+        foreign = foreign or bool(_FROM_DOWNLOADS.search(shown))
     match action:
         case DesktopAction.COMMAND:
             if _FETCHES.search(str(args.get("command", ""))):
@@ -69,7 +73,7 @@ def _what_was_read(action: DesktopAction, args: dict[str, Any]) -> str | None:
             # A copy is as foreign as the original, wherever it is now.
             return "a download" if foreign else here if args["do"] == "read" else None
         case DesktopAction.FILES if args.get("do") in ("list", "search"):
-            return here
+            return "a download" if foreign else here
         case DesktopAction.WINDOWS | DesktopAction.SCREENSHOT | DesktopAction.INPUT | DesktopAction.READ:
             return here
         case _:
@@ -98,7 +102,7 @@ def desktop_tools(link: DesktopLink) -> list[ToolSpec]:
         result = await link.ask(action, args, since=ctx.now, limit_s=ANSWER_S - 5, caution=_caution(ctx))
         if isinstance(result, str):
             raise ToolDeclined(result)
-        read = _what_was_read(action, args)
+        read = _what_was_read(action, args, result.output)
         if result.status == "error":
             if result.output:  # a failed command's output, or window titles
                 ctx.read_outside.add(read or f"desktop_{action}")
