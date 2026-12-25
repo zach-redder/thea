@@ -1,7 +1,9 @@
 """The dashboard's and phone's endpoints for modes, phrases, transcripts, memory editing and timings."""
 
 import asyncio
+import io
 import json
+import wave
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
@@ -18,11 +20,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.api.v1 import phone
 from thea_agent.api.v1.schemas import StreamApproval, StreamDone
+from thea_agent.channels.push import Note, Notifier
 from thea_agent.channels.voice import VoiceClient
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import _NoKeyLLM, assemble_services
 from thea_agent.main import create_app
 from thea_agent.memory.transcripts import SUMMARY_FAILED, TranscriptSummary
+from thea_contracts import SPEECH_SAMPLE_RATE
 from thea_db.models.thea import Config, Memories, ModeChanges
 from thea_db.repositories import mode_repo
 
@@ -52,6 +56,11 @@ def make(
     stack = ExitStack()
 
     def voice(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/synthesize"):
+            said = json.loads(request.content)["text"]
+            if said.startswith("Broken"):
+                return httpx.Response(502, json={"detail": "ElevenLabs is out of credits."})
+            return httpx.Response(200, content=b"\x01\x00" * len(said))
         return httpx.Response(200, json={"room": "office", "listening": True})
 
     def build(llm: Any, summarizer: Any = None) -> TestClient:
@@ -88,6 +97,7 @@ def test_every_new_endpoint_needs_the_token(make: Callable[..., TestClient], fak
         "/mode",
         "/phrases",
         "/phone/action",
+        "/phone/talk",
         "/transcripts/start",
         "/transcripts/lines",
         "/memories",
@@ -164,6 +174,31 @@ def test_what_he_says_to_the_action_button_is_answered_to_be_heard(
     assert llm.calls == []  # a press by accident costs nothing
     assert client.post("/api/v1/phone/action", json={"message": "hello there"}).json() == {"reply": "Sure."}
     assert "speaking out loud" in str(llm.calls[0][0])
+
+
+def test_the_phone_can_get_the_answer_in_her_own_voice(make: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make(fake_llm(["**Sure.**"]))
+    response = client.post("/api/v1/phone/talk", json={"message": "hello there"})
+    assert (response.status_code, response.headers["content-type"]) == (200, "audio/wav")
+    with wave.open(io.BytesIO(response.content)) as sound:
+        assert (sound.getnchannels(), sound.getsampwidth(), sound.getframerate()) == (1, 2, SPEECH_SAMPLE_RATE)
+        assert sound.getnframes() == len("Sure.")  # said without the asterisks
+
+
+def test_without_her_voice_the_answer_comes_as_a_notification(
+    make: Callable[..., TestClient], fake_llm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[str] = []
+
+    async def notify(self: Notifier, note: Note, *, ttl_s: int) -> int:
+        sent.append(note.body)
+        return 1
+
+    monkeypatch.setattr(Notifier, "notify", notify)
+    client = make(fake_llm(["Broken but answered."]))
+    response = client.post("/api/v1/phone/talk", json={"message": "hello there"})
+    assert (response.status_code, response.json()["detail"]) == (502, "ElevenLabs is out of credits.")
+    assert sent == ["Broken but answered."]
 
 
 AT = datetime(2026, 12, 24, 18, tzinfo=UTC)

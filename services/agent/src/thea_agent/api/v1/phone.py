@@ -4,10 +4,12 @@ THEA -> phone goes the other way, over Web Push (docs/integrations.md#phone).
 """
 
 import asyncio
+import io
 import logging
+import wave
 from collections.abc import AsyncIterator, Awaitable, Callable
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Response, status
 
 from thea_agent.api.v1.schemas import (
     ChatRequest,
@@ -21,14 +23,18 @@ from thea_agent.api.v1.schemas import (
     StreamError,
     StreamEvent,
 )
+from thea_agent.api.v1.spoken import MAX_SPOKEN_CHARS
 from thea_agent.api.v1.timed import timed
 from thea_agent.api.v1.turns import stream_turn
+from thea_agent.api.v1.voice import chosen_voice
 from thea_agent.channels.base import ChannelKind
 from thea_agent.channels.push import Note
+from thea_agent.channels.voice import VoiceUnavailable
 from thea_agent.core.services import AppServices, Services
 from thea_agent.memory.operations import MemoryOp
+from thea_agent.runtime.speech import speakable
 from thea_agent.stats.habits import utc_now
-from thea_contracts import PhoneContext
+from thea_contracts import SPEECH_SAMPLE_RATE, PhoneContext
 from thea_db.db import transaction
 from thea_db.repositories import config_repo, memory_repo, mode_repo, phrase_repo
 
@@ -106,6 +112,10 @@ async def answer_soon(
     return first.result()
 
 
+async def _notify(services: AppServices, reply: str) -> None:
+    await services.notifier.notify(Note("THEA", reply, tag="phone-reply"), ttl_s=REPLY_TTL_S)
+
+
 @router.post("/action")
 async def action_button(request: PhoneAction, services: Services) -> PhoneReply:
     """The Action button: does what was dictated, or the phrase chosen for it. Whatever would ask still asks."""
@@ -122,12 +132,39 @@ async def action_button(request: PhoneAction, services: Services) -> PhoneReply:
         return PhoneReply(reply=NOTHING_HEARD)
 
     async def later(reply: str) -> None:
-        await services.notifier.notify(Note("THEA", reply, tag="phone-reply"), ttl_s=REPLY_TTL_S)
+        await _notify(services, reply)
 
     # The phone reads the reply out, so it's written like speech.
     turn = stream_turn(services.runner, ChatRequest(message=message, channel=ChannelKind.VOICE))
     events = timed(turn, services.timings, ChannelKind.PHONE)
     return PhoneReply(reply=await answer_soon(events, later, services.background, within_s=ANSWER_WITHIN_S))
+
+
+def _wav(samples: bytes) -> bytes:
+    """The voice service sends bare samples; a phone needs a file it can play."""
+    file = io.BytesIO()
+    with wave.open(file, "wb") as sound:
+        sound.setnchannels(1)
+        sound.setsampwidth(2)
+        sound.setframerate(SPEECH_SAMPLE_RATE)
+        sound.writeframes(samples)
+    return file.getvalue()
+
+
+@router.post("/talk", response_class=Response, responses={200: {"content": {"audio/wav": {}}}})
+async def talk(request: PhoneAction, services: Services) -> Response:
+    """The Action button, answered as a sound in her own voice. If she can't speak, the answer is a notification."""
+    reply = (await action_button(request, services)).reply
+    voice = await asyncio.to_thread(chosen_voice, services)
+    try:
+        if voice is None:
+            raise VoiceUnavailable("No voice is chosen in THEA's settings.")
+        said = services.voice.synthesize(speakable(reply)[:MAX_SPOKEN_CHARS], voice, None)
+        samples = b"".join([chunk async for chunk in said])
+    except VoiceUnavailable as err:
+        await _notify(services, reply)
+        raise HTTPException(err.status, str(err)) from err
+    return Response(_wav(samples), media_type="audio/wav")
 
 
 @router.post("/share")
