@@ -47,7 +47,7 @@ from thea_agent.memory.transcripts import Transcripts, transcript_tools
 from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
 from thea_agent.runtime.companion import Companion, quiet_hours
 from thea_agent.runtime.context_builder import ClaudeRequest
-from thea_agent.runtime.helpers import Helpers, helper_tools
+from thea_agent.runtime.helpers import Helpers, Report, helper_tools
 from thea_agent.runtime.loop import LLM, TurnEvent, TurnRunner
 from thea_agent.runtime.modes import mode_tool
 from thea_agent.runtime.reflexes import Reflexes
@@ -202,7 +202,7 @@ def assemble_services(
     reminders = ReminderBook(session_factory, notifier)
     writer = MemoryWriter(embedder)
     transcripts = Transcripts(TranscriptStore(redis), session_factory, extraction_llm, transcripts_dir)
-    helpers = Helpers(lambda session_id, text: tell(session_id, text))
+    helpers = Helpers(lambda session_id, report: tell(session_id, report))
     own = [
         *helper_tools(helpers),
         mode_tool(session_factory, lambda mode, by: switched(mode, by), clock),
@@ -268,7 +268,7 @@ def assemble_services(
         on_mode=switched,
     )
 
-    async def work_alone(task: str, session_id: int, careful: bool) -> str:
+    async def work_alone(task: str, session_id: int, careful: bool) -> Report:
         def show(event: TurnEvent) -> None:
             if isinstance(event, ApprovalRequested):
                 live.publish(as_stream(event))
@@ -301,8 +301,10 @@ def assemble_services(
             return False
         return True
 
-    async def tell(session_id: int, text: str) -> None:
+    async def tell(session_id: int, report: Report) -> None:
         """A helper's report: into the conversation, onto every screen, and out loud if he can be spoken to."""
+
+        text = report.text
 
         def save() -> ConfigSnapshot | None:
             with transaction(session_factory) as session:
@@ -319,7 +321,7 @@ def assemble_services(
             return
         if await store.get_turns(session_id) is not None:
             await store.append_turn(session_id, Turn("assistant", text))
-        await store.add_remark(session_id, text)  # it may repeat what others wrote
+        await store.add_remark(session_id, text, outside=report.outside)
         live.publish(LiveRemark(session_id=session_id, text=text))
         silent = config.mode == mode_repo.ASLEEP or config.do_not_disturb or quiet_hours(config, clock())
         if silent or not await say(text):

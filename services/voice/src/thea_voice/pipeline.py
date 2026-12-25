@@ -3,7 +3,8 @@
     frame -> voice detector -> Utterance -> transcript (this machine) -> "Hey THEA"? -> the agent
 
 Only words meant for her leave this class. Everything else is dropped on the spot: not sent, stored or
-logged. Meant for her is either her name, or a follow-up in the few seconds after she finishes talking.
+logged. Meant for her is her name, a follow-up in the few seconds after she finishes talking, or, once Zach's
+voice is learned, his voice saying something that sounds meant for her. "Stop" counts whenever it's said.
 One of Zach's phrases needs no name either, but only on its own after a quiet moment. While a transcript runs,
 everything said is passed on as text, because Zach asked for that.
 What starts while she's talking may be her own voice in the speakers, or muttering: it stops her only when it
@@ -33,17 +34,25 @@ from thea_voice.input.wake_word import WakePhrase, only_her_name
 logger = logging.getLogger(__name__)
 
 FRAME_S = FRAME_SAMPLES / SAMPLE_RATE
-FOLLOW_UP_S = 8.0  # how long after her last word the next sentence is still for her
+FOLLOW_UP_S = 12.0  # how long after her last word the next sentence is still for her
 ECHO_S = 0.4  # the room is still ringing with her voice
 QUIET_S = 4.0  # a phrase without her name counts only after this much silence
 FOLLOW_UP_SURE = 0.9  # no name was said, but it's an answer to something she said
+UNCALLED_SURE = 0.87  # it's Zach, it sounds meant for her, but nobody said so
+WARM_S = 60.0  # this long after talking with her, what he says is probably still for her
+COMPANY_S = 30.0  # someone else spoke this recently: he's probably talking with them
 CONTINUE_S = 6.0  # how long after a request more of it may follow, if she hasn't begun to answer
-PEEK_S = 0.7  # how often to look at what's being said over her
+PEEK_S = 0.5  # how often to look at what's being said over her
 FOR_HER, CLEARLY_FOR_HER = 0.5, 0.8  # how sure to be: when it's their turn, and when it's hers
 
 _STOP = re.compile(
     r"^(?:ok(?:ay)?|please|just)?\W*(?:stop(?: it| talking)?|that'?s (?:all|it)|never ?mind|cancel(?: that)?|be quiet"
     r"|shut up|good ?bye|bye)\W*$",
+    re.IGNORECASE,
+)
+# These mean her whenever they're said, on their own.
+_HALT = re.compile(
+    r"^(?:ok(?:ay)?|please|just|no)?\W*(?:stop(?: it| talking)?|never ?mind|cancel(?: that)?|be quiet|shut up)\W*$",
     re.IGNORECASE,
 )
 _MUTE = re.compile(r"^(?:please\W+)?(?:stop listening|mute(?: yourself)?)\W*$", re.IGNORECASE)
@@ -132,7 +141,9 @@ class Listener:
         self._expected = self._over_her = self._broke_in = self._continues = False
         self._continue_until = 0.0
         self._peek: Future[str] | None = None
+        self._peek_voice: Future[Who | None] | None = None
         self._next_peek = 0.0
+        self._warm_until = self._company_until = 0.0
         self._activity = activity
         self._doing: Doing = "idle"
         self._floor_wanted = False
@@ -150,7 +161,7 @@ class Listener:
         self._last_talk = self._now
         self._her_last = self._now - ECHO_S
         self._she_spoke = self._expected = self._over_her = self._broke_in = self._continues = False
-        self._continue_until = 0.0
+        self._continue_until = self._warm_until = self._company_until = 0.0
         self._peek = None
         self._tell()
 
@@ -168,6 +179,7 @@ class Listener:
         if self._speaker.speaking:
             self._she_spoke, self._her_last = True, self._now
             self._continue_until = 0.0
+            self._warm_until = self._now + WARM_S
         elif self._she_spoke:
             self._she_spoke = False
             self._open_until = self._now + FOLLOW_UP_S
@@ -221,12 +233,15 @@ class Listener:
         if self._peek is None:
             if self._speech.length_s >= self._next_peek:
                 self._next_peek = self._speech.length_s + PEEK_S
-                self._peek = self._read()
+                self._peek, self._peek_voice = self._read(), self._identify(self._speech.audio())
             return
-        if not self._peek.done():
+        voice = self._peek_voice
+        if not self._peek.done() or voice is None or not voice.done():
             return
         words, self._peek = self._known(self._peek), None
-        if words and (self.wake.after(words) is not None or self._sure(words, over_her=True) >= CLEARLY_FOR_HER):
+        his = voice.exception() is None and voice.result() == "owner"
+        enough = FOR_HER if his else CLEARLY_FOR_HER
+        if words and (self.wake.after(words) is not None or self._sure(words, over_her=True) >= enough):
             self._broke_in = True
             self._speaker.interrupt()
             self._she_spoke = False
@@ -276,13 +291,19 @@ class Listener:
         if self.asleep and not request:
             return
         who = self._whose(heard)
-        if who == "other" and not called and not _STOP.match(words):
-            return
-        if not called and not phrase:
-            theirs = heard.broke_in or heard.continues or (heard.expected and not heard.over_her)
-            if not theirs and not heard.over_her:
+        if who == "other" and not called:
+            self._company_until = self._now + COMPANY_S
+            if not _STOP.match(words):
                 return
-            if self._sure(words, over_her=heard.over_her) < (FOR_HER if theirs else CLEARLY_FOR_HER):
+        uncalled = False
+        if not called and not phrase and not (_HALT.match(words) and who != "other"):
+            theirs = heard.broke_in or heard.continues or (heard.expected and not heard.over_her)
+            uncalled = not theirs and not heard.over_her
+            sure = self._sure(words, over_her=heard.over_her)
+            if uncalled:
+                if not self._his_to_her(who, sure):
+                    return
+            elif sure < (FOR_HER if theirs or who == "owner" else CLEARLY_FOR_HER):
                 return
         said = request if request is not None else words
         self._speaker.interrupt()  # talking over her means she stops
@@ -294,8 +315,10 @@ class Listener:
         elif not said:
             self._open("wake")
         else:
-            if not self.asleep:
+            self._warm_until = self._now + WARM_S
+            if not self.asleep and not uncalled:
                 self._speaker.chime("heard")
+            if not self.asleep:
                 self._speaker.asked(heard.ended_at)
             self._open_until = 0.0  # it opens again when she has answered
             self._continue_until = self._now + CONTINUE_S
@@ -312,9 +335,20 @@ class Listener:
                     confidence=1.0,
                     continues=heard.continues,
                     over_her=heard.over_her and not called,
-                    addressed=FOLLOW_UP_SURE if source == TriggerSource.AMBIENT else 1.0,
+                    addressed=UNCALLED_SURE if uncalled else FOLLOW_UP_SURE if source == TriggerSource.AMBIENT else 1.0,
+                    uncalled=uncalled,
                 )
             )
+
+    def _his_to_her(self, who: Who | None, sure: float) -> bool:
+        """Said out of the blue, without her name. While she's awake, his voice is enough if it sounds like it's
+        for her, unless he's in company. Too short to know the voice: only while they were just talking."""
+        if self._now < self._company_until:
+            return False
+        warm = self._now < self._warm_until
+        if who == "owner":
+            return sure >= (FOR_HER if warm else CLEARLY_FOR_HER)
+        return who is None and warm and sure >= CLEARLY_FOR_HER
 
     @staticmethod
     def _whose(heard: _Heard) -> Who | None:

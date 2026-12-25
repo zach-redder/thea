@@ -19,9 +19,16 @@ from thea_agent.runtime.loop import TurnDone, TurnFailed, TurnRunner, TurnStarte
 from thea_agent.tools.executor import ApprovalRequested, ToolFinished, ToolStarted
 
 
-async def stream_turn(runner: TurnRunner, request: ChatRequest, *, unsure: bool = False) -> AsyncIterator[StreamEvent]:
+async def stream_turn(
+    runner: TurnRunner, request: ChatRequest, *, unsure: bool = False, uncalled: bool = False
+) -> AsyncIterator[StreamEvent]:
     async for event in runner.run(
-        request.message, channel=request.channel, session_id=request.session_id, room=request.room, unsure=unsure
+        request.message,
+        channel=request.channel,
+        session_id=request.session_id,
+        room=request.room,
+        unsure=unsure,
+        uncalled=uncalled,
     ):
         match event:
             case TurnStarted(session_id=sid):

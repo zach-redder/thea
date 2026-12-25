@@ -68,6 +68,7 @@ def mode_tool(
 
         if await asyncio.to_thread(save):
             await switched(mode, "thea")
+            ctx.went_private = mode == PRIVATE
         return "Switched."
 
     return ToolSpec(

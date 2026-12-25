@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from thea_agent.runtime.helpers import MOST_AT_ONCE, Helpers, helper_tools
+from thea_agent.runtime.helpers import MOST_AT_ONCE, Helpers, Report, helper_tools
 from thea_agent.tools.registry import ToolContext, ToolFailure
 
 NOW = datetime(2026, 12, 25, 18, 0, tzinfo=UTC)
@@ -16,11 +16,11 @@ def ctx() -> ToolContext:
     return ToolContext(session_id=7, now=NOW, timezone="UTC", location=None)
 
 
-def make(work: Callable[[str, int, bool], Awaitable[str]]) -> tuple[Helpers, list[tuple[int, str]]]:
+def make(work: Callable[[str, int, bool], Awaitable[Report]]) -> tuple[Helpers, list[tuple[int, str]]]:
     told: list[tuple[int, str]] = []
 
-    async def tell(session_id: int, text: str) -> None:
-        told.append((session_id, text))
+    async def tell(session_id: int, report: Report) -> None:
+        told.append((session_id, report.text))
 
     helpers = Helpers(tell)
     helpers.work = work
@@ -30,9 +30,9 @@ def make(work: Callable[[str, int, bool], Awaitable[str]]) -> tuple[Helpers, lis
 async def test_several_jobs_run_at_once_and_each_reports() -> None:
     together = asyncio.Barrier(2)
 
-    async def work(task: str, session_id: int, careful: bool) -> str:
+    async def work(task: str, session_id: int, careful: bool) -> Report:
         await together.wait()  # only passes if both are running
-        return f"{task} is finished."
+        return Report(f"{task} is finished.", outside=False)
 
     helpers, told = make(work)
     start, _ = helper_tools(helpers)
@@ -45,9 +45,9 @@ async def test_several_jobs_run_at_once_and_each_reports() -> None:
 async def test_what_she_read_makes_a_helper_careful_too() -> None:
     seen: list[bool] = []
 
-    async def work(task: str, session_id: int, careful: bool) -> str:
+    async def work(task: str, session_id: int, careful: bool) -> Report:
         seen.append(careful)
-        return "ok"
+        return Report("ok", outside=False)
 
     helpers, _ = make(work)
     start, _ = helper_tools(helpers)
@@ -60,7 +60,7 @@ async def test_what_she_read_makes_a_helper_careful_too() -> None:
 
 
 async def test_a_helper_that_fails_says_so_and_too_many_are_refused() -> None:
-    async def work(task: str, session_id: int, careful: bool) -> str:
+    async def work(task: str, session_id: int, careful: bool) -> Report:
         await asyncio.sleep(0)
         raise RuntimeError("no")
 
@@ -75,9 +75,9 @@ async def test_a_helper_that_fails_says_so_and_too_many_are_refused() -> None:
 
 
 async def test_stopping_ends_them_without_a_report() -> None:
-    async def work(task: str, session_id: int, careful: bool) -> str:
+    async def work(task: str, session_id: int, careful: bool) -> Report:
         await asyncio.sleep(30)
-        return "never"
+        return Report("never", outside=False)
 
     helpers, told = make(work)
     start, _ = helper_tools(helpers)

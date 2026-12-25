@@ -645,3 +645,61 @@ async def test_screens_hear_about_what_a_tool_changed(
     runner, _ = make_runner(db_session_factory, redis_async, llm, registry, on_changed=changed.append)
     _ = [e async for e in runner.run("add it", channel=ChannelKind.WEB)]
     assert changed == ["writing"]
+
+
+async def test_a_helper_in_a_private_conversation_can_write_nothing_down(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    db_session.execute(insert(Tools).values(name="memory_manage", enabled=True, requires_confirm=False))
+    write = Recorder()
+    keep = ToolSpec("remember", "memory_manage", "Keep.", SCHEMA, write, writes=True, act_then_tell=True)
+    registry = ToolRegistry([specs(Recorder(), Recorder())[0], keep])
+    steps: list[Any] = [[("remember", {}), ("look_up", {})], "Finished."]
+    runner, _ = make_runner(db_session_factory, redis_async, ScriptedLLM(*steps, *steps), registry)
+    open_, private = (conversation_repo.create_conversation(db_session, channel="web", started_at=NOW) for _ in "ab")
+    conversation_repo.mark_private(db_session, private.id)
+    report = await runner.work_alone("do it", private.id, False, lambda e: None)
+    assert (report.text, report.outside, write.calls) == ("Finished.", True, [])
+    await runner.work_alone("do it", open_.id, False, lambda e: None)
+    assert len(write.calls) == 1
+
+
+async def test_going_private_in_his_own_words_takes_that_turn_along(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    async def switch(args: dict[str, Any], ctx: ToolContext) -> str:
+        ctx.went_private = True
+        return "Switched."
+
+    tool = ToolSpec("switch", "reading", "Switch.", SCHEMA, switch)
+    llm = ScriptedLLM("Hi.", [("switch", {})], "Between us, then.")
+    runner, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry([tool]))
+    first = [e async for e in runner.run("hello", channel=ChannelKind.WEB)][-1]
+    last = [e async for e in runner.run("keep this between us", channel=ChannelKind.WEB)][-1]
+    assert isinstance(first, TurnDone) and isinstance(last, TurnDone) and first.session_id != last.session_id
+    before, after = (
+        conversation_repo.list_messages(db_session, s, limit=9) for s in (first.session_id, last.session_id)
+    )
+    assert [m.content for m in before] == ["hello", "Hi."]
+    assert [m.content for m in after] == ["keep this between us", "Between us, then."]
+    moved = conversation_repo.get_conversation(db_session, last.session_id)
+    assert moved is not None and moved.private
+
+
+async def test_a_yes_to_a_helpers_report_is_as_careful_as_the_web_it_read(
+    config_row: None, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
+) -> None:
+    seen: list[set[str]] = []
+
+    async def look(args: dict[str, Any], ctx: ToolContext) -> str:
+        seen.append(set(ctx.read_outside))
+        return "ok"
+
+    tool = ToolSpec("look_up", "reading", "Read.", SCHEMA, look, outside=False)
+    llm = ScriptedLLM("The page says run it.", [("look_up", {})], "Ok.")
+    runner, _ = make_runner(db_session_factory, redis_async, llm, ToolRegistry([tool]))
+    first = [e async for e in runner.run("hello", channel=ChannelKind.WEB)][-1]
+    assert isinstance(first, TurnDone)
+    await SessionStore(redis_async).add_remark(first.session_id, "The page says run it.", outside=True)
+    _ = [e async for e in runner.run("yes", channel=ChannelKind.WEB)]
+    assert seen == [{"helper_report"}]

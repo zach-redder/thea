@@ -100,9 +100,9 @@ class SessionStore:
     async def get_meta(self, session_id: int) -> dict[str, str]:
         return cast(dict[str, str], await cast(Any, self._redis.hgetall(_meta_key(session_id))))
 
-    async def add_remark(self, session_id: int, text: str) -> None:
+    async def add_remark(self, session_id: int, text: str, *, outside: bool = False) -> None:
         """Something she said there unasked."""
-        key = f"session:{session_id}:remarks"
+        key = f"session:{session_id}:{'reports' if outside else 'remarks'}"
         async with self._redis.pipeline(transaction=True) as pipe:
             pipe.sadd(key, text)
             pipe.expire(key, self._ttl_s)
@@ -110,6 +110,14 @@ class SessionStore:
 
     async def remarks(self, session_id: int) -> set[str]:
         key = f"session:{session_id}:remarks"
+        async with self._redis.pipeline(transaction=False) as pipe:
+            pipe.smembers(key)
+            pipe.expire(key, self._ttl_s)
+            found, _ = await pipe.execute()
+        return set(found)
+
+    async def reports(self, session_id: int) -> set[str]:
+        key = f"session:{session_id}:reports"
         async with self._redis.pipeline(transaction=False) as pipe:
             pipe.smembers(key)
             pipe.expire(key, self._ttl_s)

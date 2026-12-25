@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import Table, func, insert, select, update
+from sqlalchemy import Table, delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from thea_db.models.thea import Conversations, Messages
@@ -101,6 +101,15 @@ def get_conversation(session: Session, conversation_id: int) -> ConversationRow 
 def mark_private(session: Session, conversation_id: int) -> None:
     """Permanent: once any turn ran in privacy mode, nothing from this conversation becomes a memory."""
     session.execute(update(_conversations).where(_conversations.c.id == conversation_id).values(private=True))
+
+
+def move_message(session: Session, message_id: int, conversation_id: int) -> None:
+    session.execute(update(_messages).where(_messages.c.id == message_id).values(conversation_id=conversation_id))
+
+
+def remove_message(session: Session, message_id: int) -> None:
+    """For words that turned out not to be for her: they aren't kept."""
+    session.execute(delete(_messages).where(_messages.c.id == message_id))
 
 
 def append_message(

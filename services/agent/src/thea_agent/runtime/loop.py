@@ -29,6 +29,7 @@ from thea_agent.llm.claude_client import Done, LLMUnavailable, StreamEvent, Text
 from thea_agent.memory.retrieval import Recalled
 from thea_agent.runtime import context_builder
 from thea_agent.runtime.context_builder import ClaudeRequest, LiveContext, MemoryNote, PromptLayers, Turn
+from thea_agent.runtime.helpers import Report
 from thea_agent.runtime.intent_router import asks_for_action, route
 from thea_agent.runtime.modes import OFF_REPLY, REPLIES, wanted
 from thea_agent.runtime.persona_guard import find_banned
@@ -66,6 +67,7 @@ TOOL_TURN_TOKENS = 1000  # a tool's arguments have to fit too, however short the
 PICTURES_KEPT = 2  # older screenshots only cost: the screen has changed since
 # Work on the PC that takes judgment: from here on the better model does it.
 PC_WORK = frozenset(f"desktop_{name}" for name in ("screenshot", "input", "command", "files", "windows"))
+KEEPS_WHAT_WAS_SAID = frozenset({"memory_manage", "personal_records", "transcripts", "reminders", "habits"})
 NOT_FOR_HELPERS = frozenset({"helpers_start", "helpers_status", "mode_switch"})
 # He means what's in front of him, so she looks before answering instead of saying that she will.
 _ABOUT_THE_SCREEN = re.compile(
@@ -88,6 +90,12 @@ _ABOUT_TO = re.compile(
     r"\b(?:let me|i'?ll|i'?m going to|i am going to|next i|now i)\b(?! know)[^.?!]*[.!:\u2026]*\s*$", re.IGNORECASE
 )
 _NOTHING_LEFT = re.compile(r"^\W*ok(?:ay)?\W*$", re.IGNORECASE)
+_PASS = re.compile(r"^PASS\W*$")
+UNCALLED = (
+    "<note>\nThey said this out loud in the room without your name. If it's clearly not meant for you (talking to "
+    "someone else, on a call, to themselves, reading aloud), answer only: PASS. If it could be for you, just answer.\n"
+    "</note>"
+)
 CHECK_IDLE = (
     "<check>\nThis is an automatic check, not them. You called no tool, so nothing has happened yet. If they asked "
     "you to do something, do it now with your tools. If it can't be done, say that in one sentence. If there was "
@@ -178,6 +186,7 @@ class _Prepared:
     asked: str  # what was said, or what it stands for if it was one of the phrases
     groups: dict[str, ToolGroup] = field(default_factory=dict)
     switched_to: str | None = None
+    message_id: int = 0
     settled: Reflex | None = None  # the answer needs no thinking: a switched mode, or she's off
 
 
@@ -193,6 +202,8 @@ class _Work:
     done: Done | None = None
     ending: str | None = None  # it was cut short, and this says so
     failed: str | None = None
+    may_pass: bool = False  # nobody said her name, so it may not be for her
+    passed: bool = False
 
 
 def _add_usage(a: Usage, b: Usage) -> Usage:
@@ -259,12 +270,15 @@ class TurnRunner:
         session_id: int | None = None,
         room: str | None = None,
         unsure: bool = False,
+        uncalled: bool = False,
     ) -> AsyncIterator[TurnEvent]:
-        """`unsure`: these words may not be Zach's (heard over her own voice), so be as careful as after
+        """`uncalled`: nobody said her name. If she finds it wasn't for her, the turn ends without a reply and
+        nothing of it is kept.
+        `unsure`: these words may not be Zach's (heard over her own voice), so be as careful as after
         reading outside text."""
         self._running += 1
         try:
-            turn = self._turn(text, channel, session_id, room, unsure)
+            turn = self._turn(text, channel, session_id, room, unsure, uncalled)
             async with aclosing(turn):
                 async for event in turn:
                     yield event
@@ -282,7 +296,13 @@ class TurnRunner:
         return self._running > 0
 
     async def _turn(
-        self, text: str, channel: ChannelKind, session_id: int | None, room: str | None, unsure: bool
+        self,
+        text: str,
+        channel: ChannelKind,
+        session_id: int | None,
+        room: str | None,
+        unsure: bool,
+        uncalled: bool,
     ) -> AsyncGenerator[TurnEvent]:
         now = self._clock()
         prepared = await asyncio.to_thread(self._prepare, text, channel, session_id, room, now, unsure)
@@ -332,7 +352,7 @@ class TurnRunner:
             channel,
             live,
             history=history,
-            user_message=asked,
+            user_message=f"{asked}\n\n{UNCALLED}" if uncalled else asked,
             memories=notes,
             tools=self._tools.registry.definitions(offered) if self._tools else (),
         )
@@ -346,13 +366,16 @@ class TurnRunner:
             # A window title made her say it, and that title may have been written to steer her: "yes" to it,
             # now or later in the conversation, isn't quite his own idea.
             ctx.read_outside.add("desktop_remark")
+        reports = await self._store.reports(sid)
+        if any(t.role == "assistant" and t.content in reports for t in history):
+            ctx.read_outside.add("helper_report")  # a helper read the web or mail for it
 
         model, rounds, max_tokens = decision.model, MAX_TOOL_ROUNDS, MAX_TOKENS[channel]
         if offered:
             max_tokens = max(max_tokens, TOOL_TURN_TOKENS)
         if any(name in PC_WORK for name in offered):
             max_tokens = PC_REPLY_TOKENS
-        work = _Work(list(request.messages), model, rounds, better=config.default_model)
+        work = _Work(list(request.messages), model, rounds, better=config.default_model, may_pass=uncalled)
         if "desktop_screenshot" in offered and _ABOUT_THE_SCREEN.search(asked):
             async for look_event in self._look(work, ctx, prepared.groups, offered):
                 yield look_event
@@ -368,6 +391,10 @@ class TurnRunner:
             asked=asked,
         ):
             yield work_event
+        if work.passed:
+            await asyncio.to_thread(self._forget_message, prepared.message_id)
+            await self._store.replace_turns(sid, [StoredTurn(t.role, t.content) for t in history])
+            return
         if work.failed is not None:
             yield TurnFailed(sid, FALLBACK_REPLY, work.failed)
             return
@@ -390,6 +417,11 @@ class TurnRunner:
             latency_ms=latency_ms,
         )
 
+        if ctx.went_private:  # asked for in his own words just now, so this turn is private already
+            sid = await asyncio.to_thread(self._move_to_private, prepared.message_id, channel, now)
+            await self._store.replace_turns(prepared.session_id, [StoredTurn(t.role, t.content) for t in history])
+            await self._store.replace_turns(sid, [StoredTurn("user", text)])
+            await self._store.set_current(sid, channel=channel.value)
         replied_at = self._clock()
         await asyncio.to_thread(self._persist_reply, sid, channel, done, replied_at, [r.memory.id for r in recalled])
         await self._store.append_turn(sid, StoredTurn("assistant", done.text))
@@ -443,6 +475,7 @@ class TurnRunner:
                 return
             done: Done | None = None
             separated = not work.texts  # a new round's text starts a new paragraph
+            held: str | None = "" if work.may_pass and round_no == 0 else None  # until it's clearly not PASS
             try:
                 async with asyncio.timeout(TURN_DEADLINE_S):
                     async for event in self._llm.stream_reply(
@@ -453,6 +486,11 @@ class TurnRunner:
                     ):
                         if not isinstance(event, TextDelta):
                             done = event
+                        elif held is not None:
+                            held += event.text
+                            if not "PASS".startswith(held.strip()[:4]):
+                                yield TextDelta(held)
+                                held = None
                         elif not checking:  # what she says to a check may be for nobody
                             if not separated:
                                 separated = True
@@ -466,6 +504,11 @@ class TurnRunner:
                 return
             work.usage, work.latency_ms = _add_usage(work.usage, done.usage), work.latency_ms + done.latency_ms
             text = done.text.strip()
+            if held is not None and _PASS.match(text):
+                work.passed = True
+                return
+            if held:
+                yield TextDelta(held)
             if checking and text and not _NOTHING_LEFT.match(text):
                 yield TextDelta(("\n\n" if work.texts else "") + text)
             if text and not (checking and _NOTHING_LEFT.match(text)):
@@ -503,16 +546,21 @@ class TurnRunner:
             work.messages.append({"role": "user", "content": results})
             _forget_old_pictures(work.messages)
 
-    async def work_alone(self, task: str, session_id: int, careful: bool, on_event: Callable[[TurnEvent], None]) -> str:
+    async def work_alone(
+        self, task: str, session_id: int, careful: bool, on_event: Callable[[TurnEvent], None]
+    ) -> Report:
         """One job handed to a helper: the same tools and instructions, its own thread of thought, and only its
         report comes back. It can't hand work on."""
         now = self._clock()
 
-        def read() -> tuple[ConfigSnapshot | None, PromptLayers, dict[str, ToolGroup]]:
+        def read() -> tuple[ConfigSnapshot | None, PromptLayers, dict[str, ToolGroup], bool]:
             with transaction(self._factory) as session:
-                return config_repo.get_config(session), load_layers(session), tool_repo.tool_groups(session)
+                config = config_repo.get_config(session)
+                convo = conversation_repo.get_conversation(session, session_id)
+                private = convo is None or convo.private
+                return config, load_layers(session), tool_repo.tool_groups(session), private
 
-        config, layers, groups = await asyncio.to_thread(read)
+        config, layers, groups, private = await asyncio.to_thread(read)
         model = config.default_model or config.fast_model if config else None
         if config is None or model is None or self._tools is None:
             raise RuntimeError("no model configured")
@@ -531,6 +579,9 @@ class TurnRunner:
             ctx.read_outside.add("the task")
         work = _Work(list(request.messages), model, PC_TOOL_ROUNDS, better=config.default_model)
         able = [name for name in listed if name not in NOT_FOR_HELPERS]
+        if private:  # it may outlast the mode, and what was said in private is never written down
+            specs = {name: self._tools.registry.get(name) for name in able}
+            able = [name for name, spec in specs.items() if spec is not None and spec.group not in KEEPS_WHAT_WAS_SAID]
         async for event in self._work(
             work, request, ctx, groups, able, max_tokens=PC_REPLY_TOKENS, temperature=config.temperature, asked=task
         ):
@@ -538,7 +589,8 @@ class TurnRunner:
                 on_event(event)
         if work.failed is not None or not (work.texts or work.ending):
             raise RuntimeError(work.failed or "no report")
-        return "" if work.ending == STOPPED_REPLY else work.ending or work.texts[-1]
+        text = "" if work.ending == STOPPED_REPLY else work.ending or work.texts[-1]
+        return Report(text, outside=any(not name.startswith("desktop_") for name in ctx.read_outside))
 
     async def _reflex(self, text: str, room: str | None, groups: dict[str, ToolGroup]) -> Reflex | None:
         """Only where the house may be changed without asking; otherwise the model asks, with a card."""
@@ -629,7 +681,7 @@ class TurnRunner:
                 )
             if convo is None:
                 convo = conversation_repo.create_conversation(session, channel=channel.value, started_at=now, room=room)
-            conversation_repo.append_message(
+            saved = conversation_repo.append_message(
                 session, convo.id, role="user", content=text, channel=channel.value, created_at=now
             )
             if private:
@@ -644,8 +696,26 @@ class TurnRunner:
                     switched_to = switch_to
                 settled = Reflex(REPLIES[switch_to])
             return _Prepared(
-                convo.id, config, load_layers(session), asked, tool_repo.tool_groups(session), switched_to, settled
+                convo.id,
+                config,
+                load_layers(session),
+                asked,
+                tool_repo.tool_groups(session),
+                switched_to,
+                saved.id,
+                settled,
             )
+
+    def _move_to_private(self, message_id: int, channel: ChannelKind, now: datetime) -> int:
+        with transaction(self._factory) as session:
+            convo = conversation_repo.create_conversation(session, channel=channel.value, started_at=now)
+            conversation_repo.mark_private(session, convo.id)
+            conversation_repo.move_message(session, message_id, convo.id)
+            return convo.id
+
+    def _forget_message(self, message_id: int) -> None:
+        with transaction(self._factory) as session:
+            conversation_repo.remove_message(session, message_id)
 
     async def _recall(self, text: str, now: datetime) -> list[Recalled]:
         """Memories for this turn. Recall is an enhancement: any failure means none, never no reply."""

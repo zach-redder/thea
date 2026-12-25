@@ -31,6 +31,12 @@ class LiveMode(BaseModel):
     by: str  # "dashboard", or the channel it was said on
 
 
+class LiveStop(BaseModel):
+    """Zach said stop: whatever any screen is still saying ends too."""
+
+    type: Literal["stop"] = "stop"
+
+
 class LiveChanged(BaseModel):
     """She changed something, so pages that show it load it again."""
 

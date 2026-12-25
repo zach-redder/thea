@@ -22,6 +22,7 @@ from thea_agent.api.v1.schemas import (
     StreamAudio,
     StreamDelta,
     StreamEvent,
+    StreamSession,
     StreamSpeechFailed,
     StreamTool,
 )
@@ -73,11 +74,21 @@ async def answer(
             return
         await services.presence.noticed(room, at=utc_now(), source="voice")
         request = ChatRequest(message=heard.transcript[:MAX_MESSAGE_CHARS], channel=ChannelKind.VOICE, room=room)
-        events = _with_approvals_said(stream_turn(services.runner, request, unsure=unsure))
+        events = _with_approvals_said(stream_turn(services.runner, request, unsure=unsure, uncalled=heard.uncalled))
         speaker = RoomVoice(services.voice, room, uuid.uuid4().hex)
         spoken = speak_along(events, speaker, await asyncio.to_thread(voice_id))
-        services.live.publish(LiveHeard(room=room, text=request.message))
+        waiting: list[StreamEvent] | None = [] if heard.uncalled else None  # she may find it wasn't for her
+        if waiting is None:
+            services.live.publish(LiveHeard(room=room, text=request.message))
         async for event in timed(spoken, services.timings, request.channel):
+            if waiting is not None and isinstance(event, StreamSession):
+                waiting.append(event)
+                continue
+            if waiting is not None:
+                services.live.publish(LiveHeard(room=room, text=request.message))
+                for held in waiting:
+                    services.live.publish(held)
+                waiting = None
             if not isinstance(event, StreamAudio):
                 services.live.publish(event)
             if isinstance(event, StreamTool) and services.answering is not None:

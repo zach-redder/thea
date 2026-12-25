@@ -123,7 +123,7 @@ def test_just_her_name_opens_the_floor(room: Room) -> None:
 
 def test_the_floor_closes_again(room: Room) -> None:
     room.say("Hey Thea.")
-    room.quiet(9)
+    room.quiet(13)
     room.say("What time is it?")
     assert room.sent == []
 
@@ -388,7 +388,7 @@ def test_what_she_is_doing_is_told_as_it_changes(room: Room) -> None:
     room.speaker.speaking = True
     room.quiet(1)
     room.speaker.speaking = False
-    room.quiet(10)
+    room.quiet(14)
     assert room.states == ["listening", "hearing", "idle", "speaking", "listening", "idle"]
 
 
@@ -464,3 +464,61 @@ def test_a_transcript_has_everyone_in_it(room: Room) -> None:
     room.voice, room.listener.recording = "other", True
     room.say("I think we should ship it.")
     assert room.noted == ["I think we should ship it."]
+
+
+def test_awake_she_answers_his_voice_without_her_name(room: Room) -> None:
+    room.voice = "owner"
+    room.say("Can you open Spotify?")
+    [said] = room.sent
+    assert (said.transcript, said.speaker, said.uncalled) == ("Can you open Spotify?", "owner", True)
+    assert said.addressed >= 0.85
+    assert room.speaker.chimes == []  # she may still find it wasn't for her
+
+
+def test_his_muttering_and_chatter_still_go_nowhere(room: Room) -> None:
+    room.voice = "owner"
+    for words in ("Where did I put my keys?", "I went to the store yesterday.", "Okay cool.", "Let me just save this."):
+        room.say(words)
+    assert room.sent == []
+
+
+def test_just_after_talking_with_her_nearly_anything_from_him_counts(room: Room) -> None:
+    room.voice = "owner"
+    room.speaker.speaking = True
+    room.quiet(2)
+    room.speaker.speaking = False
+    room.quiet(25)
+    room.say("The blue one, I think.")
+    assert [s.transcript for s in room.sent] == ["The blue one, I think."]
+
+
+def test_when_he_is_talking_with_someone_she_needs_her_name(room: Room) -> None:
+    room.voice = "other"
+    room.say("So how was your weekend?")
+    room.voice = "owner"
+    room.say("What did you do on Sunday?")
+    assert room.sent == []
+    room.say("Hey Thea, what's the weather?")
+    assert len(room.sent) == 1
+
+
+def test_asleep_his_voice_alone_is_not_enough(room: Room) -> None:
+    room.voice, room.listener.asleep = "owner", True
+    room.say("Can you open Spotify?")
+    assert room.sent == []
+
+
+@pytest.mark.parametrize("words", ["Stop.", "Stop talking.", "Shut up.", "Never mind."])
+def test_stop_works_whenever_it_is_said(room: Room, words: str) -> None:
+    room.say(words, seconds=0.6)
+    assert room.commands == ["stop"]
+
+
+def test_his_voice_over_hers_stops_her_whatever_he_says(room: Room) -> None:
+    room.voice = "owner"
+    room.speaker.speaking, room.speaker.her_words = True, "The forecast says rain until six"
+    room.quiet(1)
+    room.words = "The one from yesterday"
+    for _ in range(round(1.6 / FRAME_S)):
+        room.listener.feed(FRAME, 0.9)
+    assert room.speaker.interrupted == 1

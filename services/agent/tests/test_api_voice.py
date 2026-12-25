@@ -452,6 +452,36 @@ def test_the_dashboard_silences_her_at_once(
     assert voice.hushed == 1 and voice.in_room == []
 
 
+def uncalled(client: TestClient, words: str) -> None:
+    assert hear(client, words, source="ambient", speaker="owner", addressed=0.87, uncalled=True).status_code < 300
+
+
+def test_what_turns_out_not_to_be_for_her_leaves_no_trace(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    client = make_client(fake_llm(["PASS", "It's noon."]))
+    with client.websocket_connect("/api/v1/ws") as screen:
+        screen.send_json({"type": "auth", "token": "t"})
+        assert screen.receive_json()["type"] == "ready"
+        uncalled(client, "can you pass the salt")
+        until(lambda: not client.app.state.services.background)  # type: ignore[attr-defined]
+        assert voice.in_room == []
+        uncalled(client, "what time is it")
+        until(lambda: voice.in_room)
+        assert live(screen, "heard")[-1]["text"] == "what time is it"
+    session = client.get("/api/v1/session", headers=AUTH).json()
+    assert [m["content"] for m in session["messages"]] == ["what time is it", "It's noon."]
+
+
+def test_stop_reaches_the_screens_too(make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice) -> None:
+    client = make_client(fake_llm())
+    with client.websocket_connect("/api/v1/ws") as screen:
+        screen.send_json({"type": "auth", "token": "t"})
+        assert screen.receive_json()["type"] == "ready"
+        assert client.post("/api/v1/stop", headers=AUTH).status_code == 200
+        assert live(screen, "stop") == [{"type": "stop"}]
+
+
 def test_switching_her_off_stops_what_she_was_doing(
     make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
 ) -> None:

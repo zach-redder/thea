@@ -22,7 +22,7 @@ from typing import Any, Literal
 from thea_db.repositories.tool_repo import ToolGroup
 
 
-@dataclass(frozen=True)
+@dataclass
 class ToolContext:
     session_id: int
     now: datetime
@@ -30,6 +30,7 @@ class ToolContext:
     location: str | None
     # `outside` tools that have run in this turn; the executor adds to it.
     read_outside: set[str] = field(default_factory=set)
+    went_private: bool = False  # a tool switched her to private during this turn
 
 
 class ToolFailure(RuntimeError):

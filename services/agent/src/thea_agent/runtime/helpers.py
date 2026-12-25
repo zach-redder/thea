@@ -30,11 +30,17 @@ class Job:
     state: str = "running"  # running | done | failed | stopped
 
 
+@dataclass(frozen=True)
+class Report:
+    text: str  # empty: Zach stopped it, so there's nothing to tell
+    outside: bool  # something other people wrote went into it
+
+
 class Helpers:
-    def __init__(self, tell: Callable[[int, str], Awaitable[None]]) -> None:
+    def __init__(self, tell: Callable[[int, Report], Awaitable[None]]) -> None:
         """`tell` puts a report into a conversation and gets it to Zach."""
         self._tell = tell
-        self.work: Callable[[str, int, bool], Awaitable[str]] | None = None  # set once there's a runner
+        self.work: Callable[[str, int, bool], Awaitable[Report]] | None = None  # set once there's a runner
         self.jobs: deque[Job] = deque(maxlen=KEPT)
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -57,16 +63,16 @@ class Helpers:
             assert self.work is not None
             async with asyncio.timeout(LIMIT_S):
                 report = await self.work(job.task, session_id, careful)
-            job.state = "done" if report else "stopped"
+            job.state = "done" if report.text else "stopped"
         except asyncio.CancelledError:
             job.state = "stopped"
             raise
         except Exception as err:  # type only: an error can carry what was being worked on
             logger.warning("a helper failed (%s)", type(err).__name__)
             job.state = "failed"
-            report = f"That didn't work out: {job.task[:120]}. Want me to try again?"
+            report = Report(f"That didn't work out: {job.task[:120]}. Want me to try again?", outside=careful)
         try:
-            if report:  # empty: Zach stopped everything, so he knows
+            if report.text:
                 await self._tell(session_id, report)
         except Exception as err:
             logger.warning("couldn't pass on a helper's report (%s)", type(err).__name__)
@@ -121,7 +127,7 @@ def helper_tools(helpers: Helpers) -> list[ToolSpec]:
             description="How the jobs you handed off are going.",
             input_schema={"type": "object", "properties": {}},
             handler=status,
-            outside=False,
+            outside=True,  # what they were asked to do may repeat what others wrote
             activity="Checking on the helpers",
         ),
     ]
