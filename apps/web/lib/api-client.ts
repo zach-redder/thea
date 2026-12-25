@@ -285,6 +285,7 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
     body: body === undefined ? undefined : JSON.stringify(keysToSnake(body)),
   })
   if (!response.ok) throw await errorFrom(response)
+  if (response.status === 204) return undefined as T
   return keysToCamel<T>(await response.json())
 }
 
@@ -363,6 +364,22 @@ export type VoicePrint = {
   problem: string | null
 }
 
+export type RecordField = {
+  name: string
+  /** `other` can't be filled in by hand. */
+  type: 'text' | 'words' | 'number' | 'yes_no' | 'date' | 'other'
+}
+/** Field names are data here, so they stay as the agent spells them. */
+export type RecordValue = { name: string; value: unknown }
+export type RecordItem = { id: number; values: RecordValue[] }
+export type RecordGroup = {
+  kind: string
+  /** There's one of these, like the profile. */
+  single: boolean
+  fields: RecordField[]
+  items: RecordItem[]
+}
+
 export type Mode = 'active' | 'private' | 'asleep' | 'off'
 export type ModeState = { mode: Mode; since: string | null; recording: boolean }
 
@@ -400,6 +417,13 @@ export const theaApi = {
   /** Whether she may say something unasked about what's on the PC. */
   remarks: () => request<{ on: boolean }>('GET', '/api/v1/remarks'),
   setRemarks: (on: boolean) => request<{ on: boolean }>('POST', '/api/v1/remarks', { on }),
+
+  records: () => request<{ groups: RecordGroup[] }>('POST', '/api/v1/records/list', {}),
+  /** Adds one, or changes the given fields of an existing one. */
+  saveRecord: (body: { kind: string; id?: number; fields: Record<string, unknown> }) =>
+    request<{ id: number }>('POST', '/api/v1/records/save', body),
+  deleteRecord: (body: { kind: string; id: number }) =>
+    request<void>('POST', '/api/v1/records/delete', body),
 
   phrases: () => request<{ items: Phrase[] }>('GET', '/api/v1/phrases'),
   /** The same words again replace what they stood for. */

@@ -11,6 +11,11 @@ const ITEMS = [
     title: 'Life log',
     blurb: 'A timeline of what happened, and what she remembers.',
   },
+  {
+    href: '/about',
+    title: 'About you',
+    blurb: 'People, likes, goals, belongings: what she knows of your life.',
+  },
   { href: '/memory', title: 'Memory', blurb: 'Browse, add to and correct what THEA remembers.' },
   {
     href: '/transcripts',

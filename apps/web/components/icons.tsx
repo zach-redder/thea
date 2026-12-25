@@ -8,6 +8,7 @@ const PATHS = {
   home: 'M3.5 11.5 12 4l8.5 7.5M6 9.5V20h12V9.5M10 20v-5.5h4V20',
   stats: 'M4 20V10M9.3 20V4M14.6 20v-7M20 20V8',
   life: 'M6 3v18M6 7h7M6 12h12M6 17h9',
+  about: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4.5 20.5a7.5 7.5 0 0 1 15 0',
   memory: 'M12 4v4M12 16v4M4 12h4M16 12h4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8',
   transcripts: 'M6 3.5h9l3.5 3.5v13.5H6zM9 10h6.5M9 13.5h6.5M9 17h3.5',
   logs: 'M5 5h14v10H10l-5 4zM9 9h6M9 12h4',

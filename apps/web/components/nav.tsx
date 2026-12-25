@@ -22,6 +22,7 @@ const MAIN: Item[] = [
 const REST: Item[] = [
   { href: '/stats', label: 'Stats', icon: 'stats' },
   { href: '/life', label: 'Life log', icon: 'life' },
+  { href: '/about', label: 'About you', icon: 'about' },
   { href: '/memory', label: 'Memory', icon: 'memory' },
   { href: '/transcripts', label: 'Transcripts', icon: 'transcripts' },
   { href: '/logs', label: 'Logs', icon: 'logs' },
