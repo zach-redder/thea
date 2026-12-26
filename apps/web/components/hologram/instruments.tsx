@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { DayDial } from '@/components/day-dial'
 import { HabitRing } from '@/components/habit-ring'
 import { Icon } from '@/components/icons'
+import { Protocols } from '@/components/protocols'
 import { theaApi } from '@/lib/api-client'
 import { formatDay, formatTime } from '@/lib/dates'
 import type { Shape, View } from '@/lib/hologram'
@@ -28,6 +29,13 @@ export function Instrument({ shape, onDone }: { shape: Shape; onDone: () => void
       return <Sheet {...shape} />
     case 'instrument':
       return shape.name === 'pc' ? <Pc /> : shape.name === 'day' ? <Day /> : <Habits />
+    case 'protocols':
+      return (
+        <section className="flex w-72 flex-col gap-3">
+          <h2 className="text-sm font-medium text-glint">Protocols</h2>
+          <Protocols brief />
+        </section>
+      )
     case 'words':
       return (
         <div className="max-w-sm min-w-48">

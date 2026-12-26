@@ -34,26 +34,16 @@ A cascade, cheapest signals first. Each stage can decide, defer or discard.
    needed (built). The model can still decide it wasn't for her (`PASS`), and then nothing is kept.
 4. **Conversation window.** For 12 s after she speaks in a room, a
    follow-up needs no wake word. Passing words ("okay", "hello") don't count.
-5. **Acoustic cues.** Short utterance after a pause, directed energy, speaking
-   toward a mic. No phone-call cadence. Not overlapping with other voices.
-6. **Contextual cues.** Is he alone? Is he on a call (calendar, mic
-   activity, headset)? Is the TV on (cross-check with media state)? Is a
-   camera showing him facing a device or alone in the room?
-7. **Semantic classifier.** If still ambiguous, a tiny model scores the
-   transcript: does it sound like a request, a question to an assistant, or a
-   musing for himself? ("What was that library…" → yes. "Ugh, this bug" → no.)
-   Output: `{addressed: 0..1, intent_hint}`.
+5. **Is another program using the microphone?** (`services/voice` `input/calls.py`, built.) Then he's probably on a
+   call, and only her name counts.
+6. **Semantic classifier** (`runtime/addressed.py`, built). A sentence in his voice that isn't clearly for her goes to
+   the fast model, which says how likely it was. Obvious muttering never gets that far. At most 150 a day.
 
-Decision thresholds, tuned over time:
-- ≥ 0.85 → respond.
-- 0.5–0.85 → *ambient memory only* or a very short, optional response, and
-  log it so thresholds can be tuned from his corrections.
-- < 0.5 → discard.
+Not built: loudness and direction, whether the TV is on, where a camera sees him facing.
 
-**He can always teach her.** "THEA, I wasn't talking to you" lowers confidence
-on similar utterances; "you can chime in when I'm stuck on code" raises it for
-a context. These preferences are stored (`thea.config` / a preferences table),
-not hard-coded.
+The bar for step 6 moves. "I wasn't talking to you" raises it (and takes the turn back out of the conversation);
+having to repeat something with her name lowers it. Only counts are kept ([ADR 0028](decisions/0028-attentive.md)).
+"Only when I say her name" in Settings switches 3 to 6 off.
 
 ### Safeguards
 - A visible/audible **state**: the orb in the web app, an LED on the mic

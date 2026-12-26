@@ -10,9 +10,11 @@ import asyncio
 import base64
 import binascii
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from email import message_from_bytes, policy
 from email.message import EmailMessage
+from email.utils import parseaddr
 from typing import Any
 
 import httpx
@@ -81,6 +83,36 @@ def serialize(mail: EmailMessage, approved: list[str]) -> bytes:
     if sent_to != approved:
         raise ToolFailure("The recipients didn't come out as approved, so nothing was sent.")
     return raw
+
+
+_NOBODY = re.compile(r"no.?reply|do.?not.?reply|notifications?@|mailer|bounce|newsletter|support@|info@", re.I)
+
+
+@dataclass(frozen=True)
+class Letter:
+    """An email a person wrote, so one that may want an answer."""
+
+    id: str
+    name: str  # one word, letters only: it's said out loud
+    address: str
+    subject: str
+    text: str
+
+
+def letter(message: dict[str, Any]) -> Letter | None:
+    """None: a machine sent it, a list did, or answers go somewhere else than to whoever wrote."""
+    headers = _headers(message.get("payload") or {})
+    name, address = parseaddr(headers.get("from", ""))
+    answer_to = parseaddr(headers.get("reply-to", ""))[1] or address
+    automatic = headers.get("auto-submitted", "no").lower() != "no" or "precedence" in headers
+    if automatic or any(h in headers for h in ("list-unsubscribe", "list-id", "feedback-id")):
+        return None
+    if not address or _NOBODY.search(address) or answer_to.casefold() != address.casefold():
+        return None
+    word = re.search(r"[^\W\d_]{2,20}", name)
+    text, _ = _body(message.get("payload") or {})
+    subject = " ".join(headers.get("subject", "").split())[:250]
+    return Letter(str(message["id"]), word.group() if word else "", address, subject, text)
 
 
 class Gmail:

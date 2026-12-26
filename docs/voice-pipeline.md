@@ -37,7 +37,8 @@ microphone, then `just voice`. It uses the system's default devices unless
 `VOICE_MICROPHONE` / `VOICE_SPEAKER` name others. Switch listening on under
 Settings.
 
-**Still to build (Phase 8):** `input/relevance_filter.py` (speech meant for her without her name).
+**Without her name:** `input/calls.py` notices another program using the microphone, and the agent decides about unclear
+sentences ([ambient-and-home.md](ambient-and-home.md#understanding-when-hes-talking-to-her)).
 
 ### Whose voice it is
 

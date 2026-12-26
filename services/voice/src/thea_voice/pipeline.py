@@ -4,7 +4,8 @@
 
 Only words meant for her leave this class. Everything else is dropped on the spot: not sent, stored or
 logged. Meant for her is her name, a follow-up in the few seconds after she finishes talking, or, once Zach's
-voice is learned, his voice saying something that sounds meant for her. "Stop" counts whenever it's said.
+voice is learned, his voice saying something that sounds meant for her, or might be (the agent then looks at it
+once more, ADR 0028); neither while he's on a call. "Stop" counts whenever it's said.
 One of Zach's phrases needs no name either, but only on its own after a quiet moment. While a transcript runs,
 everything said is passed on as text, because Zach asked for that.
 What starts while she's talking may be her own voice in the speakers, or muttering: it stops her only when it
@@ -125,6 +126,8 @@ class Listener:
         self.asleep = False
         self.phrases: frozenset[str] = frozenset()  # as phrase_key() writes them
         self.recording = False
+        self.on_call = False  # another program has the microphone: he's probably talking with someone there
+        self.name_only = False  # he wants it that way
         self._note = note
         self._last_talk = 0.0
         self._after_quiet = False
@@ -313,6 +316,10 @@ class Listener:
             if uncalled:
                 if not self._his_to_her(who, sure):
                     return
+                if sure < CLEARLY_FOR_HER and self._now >= self._warm_until:
+                    # Nothing changes here: the agent looks at it first, and most of it isn't for her.
+                    self._send(words, TriggerSource.AMBIENT, who, addressed=sure, uncalled=True)
+                    return
             elif guest and not self._speaker.asked_back:  # guests also talk with each other
                 if sure < CLEARLY_FOR_HER:
                     return
@@ -340,28 +347,50 @@ class Listener:
             source = TriggerSource.AMBIENT
             if called or phrase:
                 source = TriggerSource.WAKE_WORD if called else TriggerSource.PHRASE
-            self._publish(
-                VoiceUtterance(
-                    source=source,
-                    transcript=said,
-                    room=self._room,
-                    speaker=who,
-                    confidence=1.0,
-                    continues=continues,
-                    over_her=heard.over_her and not called,
-                    addressed=UNCALLED_SURE if uncalled else FOLLOW_UP_SURE if source == TriggerSource.AMBIENT else 1.0,
-                    uncalled=uncalled,
-                )
+            self._send(
+                said,
+                source,
+                who,
+                continues=continues,
+                over_her=heard.over_her and not called,
+                addressed=UNCALLED_SURE if uncalled else FOLLOW_UP_SURE if source == TriggerSource.AMBIENT else 1.0,
+                uncalled=uncalled,
             )
+
+    def _send(
+        self,
+        words: str,
+        source: Literal[TriggerSource.WAKE_WORD, TriggerSource.AMBIENT, TriggerSource.PHRASE],
+        who: Speaking | None,
+        *,
+        addressed: float,
+        uncalled: bool,
+        continues: bool = False,
+        over_her: bool = False,
+    ) -> None:
+        self._publish(
+            VoiceUtterance(
+                source=source,
+                transcript=words,
+                room=self._room,
+                speaker=who,
+                confidence=1.0,
+                continues=continues,
+                over_her=over_her,
+                addressed=addressed,
+                uncalled=uncalled,
+            )
+        )
 
     def _his_to_her(self, who: Speaking | None, sure: float) -> bool:
         """Said out of the blue, without her name. While she's awake, his voice is enough if it sounds like it's
-        for her, unless he's in company. Too short to know the voice: only while they were just talking."""
-        if self._now < self._company_until:
+        for her, unless he's in company or on a call. Too short to know the voice: only while they were just
+        talking. What only might be for her goes along too, marked as that."""
+        if self._now < self._company_until or self.on_call or self.name_only:
             return False
         warm = self._now < self._warm_until
         if who == "owner":
-            return sure >= (FOR_HER if warm else CLEARLY_FOR_HER)
+            return sure >= FOR_HER
         return who is None and warm and sure >= CLEARLY_FOR_HER
 
     def _whose(self, heard: _Heard) -> Speaking | None:

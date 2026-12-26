@@ -61,7 +61,14 @@ pub enum FileJob {
 #[derive(Debug, Clone, PartialEq)]
 pub enum WindowJob {
     List,
-    Change { act: WindowAct, title: String },
+    /// Everything but the window in front goes down to the taskbar.
+    Clear,
+    /// What `Clear` put away comes back.
+    Restore,
+    Change {
+        act: WindowAct,
+        title: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -223,6 +230,8 @@ impl Plan {
                 FileJob::Trash(_) => "Put this in the Recycle Bin?",
             },
             Plan::Windows(WindowJob::List) => "Let THEA see which windows are open?",
+            Plan::Windows(WindowJob::Clear) => "Minimize the other windows?",
+            Plan::Windows(WindowJob::Restore) => "Bring those windows back?",
             Plan::Windows(WindowJob::Change { act, .. }) => match act {
                 WindowAct::Focus => "Bring this window to the front?",
                 WindowAct::Minimize => "Minimize this window?",
@@ -261,6 +270,7 @@ impl Plan {
                 }
             },
             Plan::Windows(WindowJob::List) => "Their titles are sent to THEA.".into(),
+            Plan::Windows(WindowJob::Clear | WindowJob::Restore) => "Nothing is closed.".into(),
             Plan::Windows(WindowJob::Change { title, .. }) => title.clone(),
         }
     }
@@ -912,6 +922,8 @@ pub fn check(action: Action, arguments: &Value) -> Result<Plan, String> {
         }
         Action::Windows => match arguments.get("do").and_then(Value::as_str) {
             Some("list") => Ok(Plan::Windows(WindowJob::List)),
+            Some("clear") => Ok(Plan::Windows(WindowJob::Clear)),
+            Some("restore") => Ok(Plan::Windows(WindowJob::Restore)),
             Some(_) => {
                 let act = serde_json::from_value(arguments["do"].clone())
                     .map_err(|_| "That isn't something I do with windows.".to_string())?;
@@ -1362,6 +1374,8 @@ mod tests {
             Plan::ReadActiveWindow,
             Plan::Screenshot { screen: 1 },
             Plan::Windows(WindowJob::List),
+            Plan::Windows(WindowJob::Clear),
+            Plan::Windows(WindowJob::Restore),
             Plan::Windows(WindowJob::Change { act: WindowAct::Close, title: "Notepad".into() }),
             run("npm run build"),
             run("git commit -am done"),

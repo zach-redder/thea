@@ -19,7 +19,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from thea_agent.channels.base import ChannelKind
@@ -52,6 +52,14 @@ class PromptLayers:
     situational: list[str] = field(default_factory=list)
 
 
+class ProtocolOn(Protocol):
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def mood(self) -> str: ...
+
+
 @dataclass(frozen=True)
 class LiveContext:
     now: datetime  # timezone-aware, normally UTC
@@ -62,6 +70,7 @@ class LiveContext:
     awareness: tuple[str, ...] = ()
     known: tuple[str, ...] = ()  # the short version of their own records
     unknown: tuple[str, ...] = ()  # what isn't on record yet
+    protocol: ProtocolOn | None = None  # movie night, focus: how things are until it ends
 
 
 @dataclass(frozen=True)
@@ -140,6 +149,8 @@ def live_context_text(live: LiveContext, channel: ChannelKind, memories: Sequenc
         lines.append(f"Their usual location: {live.location}.")
     if live.room:
         lines.append(f"They're in the {live.room}.")
+    if live.protocol:
+        lines.append(f"The {live.protocol.name} protocol is on. {live.protocol.mood}".strip())
     if live.known:
         known = "\n".join(f"- {clean_awareness_text(k, MAX_KNOWN_CHARS)}" for k in live.known)
         lines.append(

@@ -111,6 +111,12 @@ See [modes-and-commands.md](modes-and-commands.md).
 | POST | `/api/v1/mode` | `{mode}` | Switch → the same |
 | GET, POST | `/api/v1/brief` | `{at}` | When the morning brief arrives, `"07:30"` on his clock, or null for none |
 | GET, POST | `/api/v1/remarks` | `{on}` | Whether she speaks up by herself: remarks, nudges and the hello at sign-in |
+| GET, POST | `/api/v1/attention` | `{name_only, prepares}` | Whether she waits for her name in a room, and whether she gets things ready unasked |
+| GET | `/api/v1/learned` | n/a | `{remarks: [{kind, answered, ignored, willing}], wrong, missed}`, from the last 90 days |
+| POST | `/api/v1/learned/forget` | n/a | Start over |
+| GET | `/api/v1/protocols` | n/a | `{active, items: [{name, steps, mood, quiet}]}` |
+| POST | `/api/v1/protocols/run` | `{name}` | Start that one, or with null end the one that's on → `{said}` |
+| POST | `/api/v1/protocols/delete` | `?name=` | Remove one |
 | GET, POST | `/api/v1/permissions` | `{relaxed}` | How much she asks ([ADR 0025](decisions/0025-relaxed-and-a-spoken-yes.md)); the `desktop_control` row's `requires_confirm`, turned around |
 | GET | `/api/v1/preferences` | n/a | How she should be: `{items: [{id, text}]}`, in the order asked |
 | POST | `/api/v1/preferences` | `{text}` | Add one, at most 200 characters; 422 says what's wrong |

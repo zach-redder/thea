@@ -56,6 +56,31 @@ def put(
     )
 
 
+def add(session: Session, *, area: str, name: str, day: date, tz: ZoneInfo, by: float, source: str) -> None:
+    """Count more on the day's number."""
+    session.execute(text("SELECT pg_advisory_xact_lock(hashtext('stats.metrics'))"))
+    before = totals(session, area, day, day, tz).get(name, 0.0)
+    put(session, area=area, name=name, day=day, tz=tz, value=before + by, unit=None, source=source)
+
+
+def totals(session: Session, area: str, first: date, last: date, tz: ZoneInfo) -> dict[str, float]:
+    """name -> everything counted in those days."""
+    begin, end = _window(first, last, tz)
+    rows = session.execute(
+        select(_metrics.c.name, func.sum(_metrics.c.value))
+        .where(_metrics.c.area == area, _metrics.c.occurred_at >= begin, _metrics.c.occurred_at < end)
+        .group_by(_metrics.c.name)
+    )
+    return {str(name): float(total) for name, total in rows}
+
+
+def clear(session: Session, area: str, starting: str = "") -> None:
+    """Forget an area's numbers, or those whose name starts like that."""
+    session.execute(
+        delete(_metrics).where(_metrics.c.area == area, _metrics.c.name.startswith(starting, autoescape=True))
+    )
+
+
 def daily(session: Session, first: date, last: date, tz: ZoneInfo) -> Daily:
     begin, end = _window(first, last, tz)
     found: Daily = defaultdict(dict)

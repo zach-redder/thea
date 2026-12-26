@@ -6,6 +6,21 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.6.0 (2026-12-25)
+
+### Added
+
+- **She works out when you mean her.** A sentence that sounds meant for her gets an answer without her name. One that could go
+  either way is looked at first. "I wasn't talking to you" takes it back, and she learns from it. While another program uses
+  the microphone, a call for example, she still waits for her name. "Only when I say her name" in Settings turns it off.
+- **She asks how it went.** Something you mentioned or had on your calendar comes back the day after, once.
+- **She gets things ready.** A few minutes before something on your calendar she opens the files and folders that go with it, and
+  when someone writes you an email that wants an answer, a reply waits in your Gmail drafts. She never sends one herself.
+- **Protocols.** "Movie night" and "focus" change the lights, music, windows and her manner at once; "back to normal" undoes it.
+  Tell her what should happen and she makes a new one. They're in the wheel, and in Settings.
+- **She learns when to be quiet.** Remarks you ignore come less often, by kind and time of day. "Not now" buys an hour of silence.
+  Settings shows what she has learned and can start over.
+
 ## 0.5.1 (2026-12-25)
 
 ### Fixed

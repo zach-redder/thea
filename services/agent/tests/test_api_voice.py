@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -21,6 +22,7 @@ from thea_agent.channels.voice import VoiceClient
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import _NoKeyLLM, assemble_services
 from thea_agent.main import create_app
+from thea_agent.runtime.addressed import Meant
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.guests import UNCLEAR
 from thea_db.models.identity import Profile
@@ -679,3 +681,55 @@ def test_off_stops_her_even_when_the_voice_service_hangs_or_she_was_off_already(
     for _ in range(2):
         client.post("/api/v1/mode", json={"mode": "off"}, headers={"Authorization": "Bearer t"})
     assert order == ["stop", "hush", "stop", "hush"]
+
+
+def maybe_for_her(client: TestClient, words: str, sure: float) -> None:
+    """Something the voice service couldn't place, and what the fast model makes of it."""
+
+    async def structured(request: ClaudeRequest, **kwargs: Any) -> Meant:
+        return Meant(for_her=sure)
+
+    client.app.state.services.judge._llm = SimpleNamespace(structured=structured)  # type: ignore[attr-defined]
+    assert hear(client, words, source="ambient", speaker="owner", addressed=0.6, uncalled=True).status_code < 300
+    until(lambda: not client.app.state.services.background)  # type: ignore[attr-defined]
+
+
+def test_what_only_might_be_for_her_is_looked_at_first(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    llm = fake_llm(["Eight."])
+    client = make_client(llm)
+    maybe_for_her(client, "I told him it starts at eight", 0.1)
+    assert llm.calls == [] and client.get("/api/v1/session", headers=AUTH).status_code == 404
+    maybe_for_her(client, "when does it start", 0.9)
+    assert [s["text"] for s in voice.in_room] == ["Eight."]
+
+
+def test_told_it_was_not_for_her_she_takes_it_back(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    llm = fake_llm(["Eight."])
+    client = make_client(llm)
+    maybe_for_her(client, "when does it start", 0.9)
+    hear(client, "I wasn't talking to you", speaker="owner")
+    until(lambda: len(voice.in_room) == 2)
+    assert voice.in_room[-1]["text"] == "My mistake." and len(llm.calls) == 1
+    session = client.get("/api/v1/session", headers=AUTH).json()
+    assert session is None or session["messages"] == []
+
+
+def test_a_stop_during_a_remark_buys_silence(make_client: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make_client(fake_llm())
+    reception = client.app.state.services.reception  # type: ignore[attr-defined]
+    client.portal.call(reception.said, "thought", datetime.now(UTC))  # type: ignore[union-attr]
+    client.post("/api/v1/stop", headers=AUTH)
+    assert client.portal.call(reception.quiet) is True  # type: ignore[union-attr]
+
+
+def test_answering_a_remark_is_noticed(make_client: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make_client(fake_llm(["Ha."]))
+    reception = client.app.state.services.reception  # type: ignore[attr-defined]
+    client.portal.call(reception.said, "thought", datetime.now(UTC))  # type: ignore[union-attr]
+    client.post("/api/v1/chat", json={"message": "true enough"}, headers=AUTH)
+    learned = client.portal.call(reception.learned, datetime.now(UTC))  # type: ignore[union-attr]
+    assert [(s.kind, s.answered) for s in learned.remarks] == [("thought", 1)]

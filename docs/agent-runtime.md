@@ -144,6 +144,7 @@ interruption**:
 - **What he's doing on the PC** is the first of these that's built: [desktop.md](desktop.md#she-speaks-up-by-herself).
 - **Nudges** and **the hello at sign-in**: [below](#nudges).
 - **Moments**, when there's no reason on the screen: [below](#moments).
+- **Getting things ready** and **what he makes of it all**: [below](#getting-things-ready).
 - **Scheduled jobs:** morning brief, evening wrap-up, stale-data nudges,
   nightly synthesis, weekly review.
 - **Respect state.** `do_not_disturb`, meetings (calendar), sleep, and
@@ -178,11 +179,30 @@ doesn't come. Asleep for four hours or more, signing in wakes her; a nap, privat
 | Back | One to ten minutes after an hour or more away |
 | Late | Half past midnight to five, after half an hour at it; once a night |
 | Long | Two and a half hours without a ten-minute break |
+| How it went | The day after something he had planned (up to three days), between 9:00 and 21:00; one a day |
 | A thought | At a random moment, 75 to 200 minutes after the last one |
 
 At most eight looks a day, ten minutes between remarks of any kind, and with the remarks about the screen at most four a day out loud; the
 rest is a note on the desktop. The switch "Speaks up by herself", quiet hours, do-not-disturb and the modes apply as for those. Changed
 `prompts/moment.md`? Run `pytest -m live -s services/agent/tests/persona/test_unprompted.py`.
+
+### Getting things ready
+
+[ADR 0028](decisions/0028-attentive.md). Both only while someone's at the PC and she's awake, and both off with "Gets things ready" in Settings.
+
+- `runtime/preparing.py`: 3 to 16 minutes before an event Zach made himself, she searches for the words of its title and the fast
+  model picks at most two files or folders by number. Downloads, temporary and program folders are never on the list.
+- `runtime/mail_drafts.py`: every ten minutes she looks at new unread mail from people. The model sees one email and a first name,
+  has no tools, and answers with a draft or nothing. Code decides who it goes to: whoever wrote. Each email once, 15 a day.
+
+### When to be quiet
+
+`runtime/reception.py` counts each remark as answered (Zach says something within two minutes) or ignored, by kind and part of the
+day, in `stats.metrics` (area `learned`). What's mostly ignored comes up less, down to about one time in seven. "Not now" counts
+three times and brings an hour of silence. A protocol can keep her quiet too. Reminders, nudges and questions aren't remarks.
+
+Changed `prompts/addressed.md`, `preparing.md` or `mail_draft.md`? Run
+`pytest -m live -s services/agent/tests/persona/test_attentive.py`.
 
 ## Failure behavior
 

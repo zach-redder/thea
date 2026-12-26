@@ -1,5 +1,7 @@
 //! The windows on screen: which there are, and moving them about.
 
+use std::sync::Mutex;
+
 use crate::policy::Place;
 use crate::policy::WindowAct;
 
@@ -46,6 +48,45 @@ pub fn change(act: WindowAct, title: &str) -> Result<String, String> {
         // Asked, not forced: a program with unsaved work asks him about it.
         WindowAct::Close => format!("Asked {} to close.", window.title),
     })
+}
+
+/// What `clear` put away, front to back, for `restore`.
+static AWAY: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+
+fn others(seen: &[isize], front: isize) -> Vec<isize> {
+    seen.iter().copied().filter(|w| *w != front).collect()
+}
+
+/// Windows put away twice in a row still all come back, in the order they were in.
+fn remember(away: &mut Vec<isize>, more: Vec<isize>) {
+    let before: Vec<isize> = away.drain(..).filter(|w| !more.contains(w)).collect();
+    away.extend(more);
+    away.extend(before);
+}
+
+pub fn clear() -> Result<String, String> {
+    let seen: Vec<isize> = system::places().into_iter().map(|(handle, _)| handle).collect();
+    let putting_away = others(&seen, system::front_id());
+    for handle in &putting_away {
+        system::put_away(*handle);
+    }
+    let count = putting_away.len();
+    remember(&mut AWAY.lock().unwrap_or_else(|e| e.into_inner()), putting_away);
+    Ok(if count == 0 {
+        "Nothing else was open.".into()
+    } else {
+        format!("Minimized {count}, all but the one in front.")
+    })
+}
+
+pub fn restore() -> Result<String, String> {
+    let away = std::mem::take(&mut *AWAY.lock().unwrap_or_else(|e| e.into_inner()));
+    let front = system::front_id();
+    let count = away.iter().rev().filter(|handle| system::bring_back(**handle)).count();
+    if count > 0 {
+        system::to_front(front);
+    }
+    Ok(if count == 0 { "There was nothing to bring back.".into() } else { format!("Brought {count} back.") })
 }
 
 pub fn active() -> Result<String, String> {
@@ -338,8 +379,8 @@ mod system {
         GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, PostMessageW,
         SetForegroundWindow, SetPropW, SetWindowLongW, SetWindowPos, ShowWindow, WindowFromPoint, GA_ROOT, GWL_EXSTYLE,
         GW_OWNER, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
-        SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNOACTIVATE, WM_CLOSE, WS_EX_APPWINDOW, WS_EX_LAYERED,
-        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+        SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, WM_CLOSE, WS_EX_APPWINDOW,
+        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     };
 
     use super::Open;
@@ -462,6 +503,32 @@ mod system {
                                                                       // SAFETY: as above.
         unsafe {
             SetWindowPos(handle as HWND, std::ptr::null_mut(), to.left, to.top, to.width, to.height, how);
+        }
+    }
+
+    pub fn put_away(handle: isize) {
+        // SAFETY: a plain change to a window; one that has gone is ignored.
+        unsafe {
+            ShowWindow(handle as HWND, SW_SHOWMINNOACTIVE);
+        }
+    }
+
+    /// Only one that's still in the taskbar: he may have opened or closed it himself.
+    pub fn bring_back(handle: isize) -> bool {
+        // SAFETY: as above.
+        unsafe {
+            let there = IsIconic(handle as HWND) != 0;
+            if there {
+                ShowWindow(handle as HWND, SW_RESTORE);
+            }
+            there
+        }
+    }
+
+    pub fn to_front(handle: isize) {
+        // SAFETY: as above.
+        unsafe {
+            SetForegroundWindow(handle as HWND);
         }
     }
 
@@ -595,6 +662,11 @@ mod system {
     }
     pub fn float(_: isize, _: bool, _: bool) {}
     pub fn raise(_: isize) {}
+    pub fn put_away(_: isize) {}
+    pub fn bring_back(_: isize) -> bool {
+        false
+    }
+    pub fn to_front(_: isize) {}
     pub fn places() -> Vec<(isize, Area)> {
         vec![]
     }
@@ -632,6 +704,16 @@ mod tests {
     fn the_start_menu_and_the_desktop_are_not_a_full_screen_program() {
         assert!(part_of_windows("Windows.UI.Core.CoreWindow") && part_of_windows("Progman"));
         assert!(!part_of_windows("UnityWndClass") && !part_of_windows("Tauri Window"));
+    }
+
+    #[test]
+    fn clearing_leaves_the_window_in_front_and_twice_loses_none() {
+        assert_eq!(others(&[1, 2, 3], 2), vec![1, 3]);
+        let mut away = vec![];
+        remember(&mut away, vec![1, 3]);
+        remember(&mut away, vec![]);
+        remember(&mut away, vec![4, 1]);
+        assert_eq!(away, vec![4, 1, 3]);
     }
 
     #[test]

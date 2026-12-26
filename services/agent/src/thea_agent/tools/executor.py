@@ -269,7 +269,7 @@ class ToolExecutor:
         with transaction(self._factory) as session:
             return tool_repo.log_call(
                 session,
-                conversation_id=session_id,
+                conversation_id=session_id or None,  # 0: a button, not a conversation
                 tool_id=tool_id,
                 tool=tool,
                 arguments=args,

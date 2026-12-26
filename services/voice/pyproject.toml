@@ -1,6 +1,6 @@
 [project]
 name = "thea-voice"
-version = "0.5.1"
+version = "0.6.0"
 description = "THEA's voice I/O: wake word, VAD, speech-to-text, speaker detection, text-to-speech and room routing."
 requires-python = ">=3.12"
 dependencies = [
@@ -24,6 +24,7 @@ stt = [
 # This computer's own microphone and speakers, for "Hey THEA" (needs stt too).
 room = [
   "sounddevice>=0.5",
+  "psutil>=7; sys_platform == 'win32'",  # which programs are running, to know about calls
   "pyaudiowpatch>=0.2.12; sys_platform == 'win32'",  # what the PC itself plays, for transcripts
   "sherpa-onnx>=1.12",  # whose voice it is; the model comes with `just voice-model`
 ]

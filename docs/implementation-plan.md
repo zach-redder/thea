@@ -519,10 +519,9 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
 - [x] Whatever switches `privacy_mode` also records when it was on, in Postgres in
   the same transaction (workbook table); `memory/events.py` then skips any day
   that overlaps, instead of relying on 15-minute checks kept in Redis.
-- [ ] `input/relevance_filter.py`: the addressee cascade (conversation window,
-  acoustic cues, contextual cues, semantic classifier); thresholds and
-  feedback ("I wasn't talking to you") stored as preferences
-  (`thea.preferences`, workbook).
+- [x] The addressee cascade (`input/calls.py`, `runtime/addressed.py`,
+  [ADR 0028](decisions/0028-attentive.md)): on a call or not, how it sounds, then the fast model; "I wasn't talking to
+  you" moves the threshold.
 - [ ] Ambient memory rules (only when addressed or alone and stating a durable
   fact); no capture during calls/guests.
 - [x] She comments by herself on what he's doing on the PC, with a limit a day, quiet
@@ -530,6 +529,8 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
 - [x] Nudges: time to leave with live traffic, something about to start, no run in days; and a spoken hello with
   the PC's state at sign-in ([ADR 0024](decisions/0024-speaking-first-and-standing-wishes.md)).
 - [x] Standing wishes ("shorter answers") kept for good, listed in Settings.
+- [x] Asks how something went; opens what he needs and drafts replies; protocols; learns from ignored remarks
+  ([ADR 0028](decisions/0028-attentive.md)).
 - [ ] The same gate for other events (PRs, doors); meeting suppression.
 - [x] Morning brief as a notification (`scheduler/brief.py`).
 - [ ] Speak the brief in the room he's in; `stale_data_check`, evening wrap-up,

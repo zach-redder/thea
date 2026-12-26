@@ -65,7 +65,16 @@ async def test_she_sounds_like_someone_who_lives_there() -> None:
         now = datetime(2026, 12, 22, hour, 40, tzinfo=UTC)
         return kind, await moments._think(_Occasion(kind, why), situation, now)
 
-    said = dict(await asyncio.gather(*(one(kind) for kind in CASES)))
+    async def after(plan: str) -> tuple[str, str]:
+        redis: Any = AsyncMock()
+        redis.lrange.return_value = []
+        moments = Moments(AsyncMock(), redis, client, facts=AsyncMock(return_value=FINE))
+        occasion = _Occasion("followup", "Something they had planned is behind them.", [plan])
+        return "followup", await moments._think(occasion, situation, datetime(2026, 12, 22, 23, 40, tzinfo=UTC))
+
+    plan = after("They have a job interview at the design studio on Monday afternoon.")
+    said = dict(await asyncio.gather(*(one(kind) for kind in CASES), plan))
     print("\n".join(f"{kind}: {text or '(nothing)'}" for kind, text in said.items()))  # noqa: T201 -- read it
+    assert "interview" in said["followup"].lower() or "?" in said["followup"], said
     assert sum(1 for text in said.values() if text) >= 2, said  # staying silent is fine, always isn't
     assert all(len(text.split()) <= 40 for text in said.values()), said

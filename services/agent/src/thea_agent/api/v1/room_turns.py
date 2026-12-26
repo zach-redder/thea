@@ -32,6 +32,7 @@ from thea_agent.api.v1.turns import stream_turn
 from thea_agent.channels.base import ChannelKind
 from thea_agent.channels.voice import RoomVoice
 from thea_agent.core.services import Answering, AppServices
+from thea_agent.runtime.addressed import SORRY, not_for_her
 from thea_agent.runtime.answers import SAY
 from thea_agent.runtime.modes import REPLIES, wanted
 from thea_agent.stats.habits import utc_now
@@ -87,6 +88,9 @@ async def answer(
                     waiting.append(event)
                     continue
                 if waiting is not None:
+                    for held in waiting:
+                        if isinstance(held, StreamSession):
+                            services.judge.answered(held.session_id, since)
                     if services.answering is not None:
                         services.answering.maybe = ""
                     services.live.publish(LiveHeard(room=room, text=request.message))
@@ -128,8 +132,25 @@ async def hear(services: AppServices, heard: VoiceUtterance, voice_id: Callable[
         services.room_voice[0].carry_on()
     if settled in SAY:
         _in_background(services, _say(services, SAY[settled], heard.room or "room", voice_id))
-    if settled is None or settled == "no, but":
-        start(services, heard, voice_id)
+    if settled is not None and settled != "no, but":
+        return
+    if heard.speaker == "owner" and not heard.over_her:
+        now = utc_now()
+        if not_for_her(heard.transcript) and await services.judge.take_back(now):
+            _in_background(services, _say(services, SORRY, heard.room or "room", voice_id))
+            return
+        if not heard.uncalled:
+            await services.judge.called(heard.transcript, now)
+        elif heard.addressed < ANSWER_FROM:
+            _in_background(services, _if_meant(services, heard, voice_id))
+            return
+    start(services, heard, voice_id)
+
+
+async def _if_meant(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None]) -> None:
+    """The voice service couldn't tell whether that was for her. Nothing is kept or shown unless it was."""
+    if await services.judge.meant(heard.transcript, utc_now()):
+        start(services, heard.model_copy(update={"addressed": ANSWER_FROM}), voice_id)
 
 
 async def _say(services: AppServices, text: str, room: str, voice_id: Callable[[], str | None]) -> None:

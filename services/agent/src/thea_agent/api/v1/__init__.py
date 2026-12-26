@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 
 from thea_agent.api.v1 import (
     approvals,
+    attentive,
     chat,
     control,
     desktop,
@@ -35,6 +36,7 @@ for module in (
     integrations,
     voice,
     home,
+    attentive,
     modes,
     transcripts,
     records,

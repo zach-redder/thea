@@ -400,6 +400,18 @@ export type DetailedHealth = Health & {
   dependencies: { name: string; ok: boolean; detail: string | null }[]
 }
 
+/** One name that sets the lights, the music, the windows and how she is, all at once. */
+export type Protocol = { name: string; steps: string[]; mood: string; quiet: boolean }
+export type Protocols = { active: string | null; items: Protocol[] }
+
+/** How her remarks were taken. `willing`: how often she still makes one like it, 0 to 1. */
+export type Learned = {
+  remarks: { kind: string; answered: number; ignored: number; willing: number }[]
+  wrong: number
+  missed: number
+}
+export type Attention = { nameOnly: boolean; prepares: boolean }
+
 export type Preference = { id: number; text: string }
 
 /** Words that stand for a request. One of them can be the phone's Action button. */
@@ -437,6 +449,21 @@ export const theaApi = {
   permissions: () => request<{ relaxed: boolean }>('GET', '/api/v1/permissions'),
   setPermissions: (relaxed: boolean) =>
     request<{ relaxed: boolean }>('POST', '/api/v1/permissions', { relaxed }),
+
+  protocols: () => request<Protocols>('GET', '/api/v1/protocols'),
+  /** Without a name it ends the one that's on. */
+  runProtocol: (name: string | null) =>
+    request<{ said: string }>('POST', '/api/v1/protocols/run', { name }),
+  deleteProtocol: (name: string) =>
+    request<{ deleted: boolean }>(
+      'POST',
+      `/api/v1/protocols/delete?name=${encodeURIComponent(name)}`,
+    ),
+
+  learned: () => request<Learned>('GET', '/api/v1/learned'),
+  forgetLearned: () => request<{ deleted: boolean }>('POST', '/api/v1/learned/forget'),
+  attention: () => request<Attention>('GET', '/api/v1/attention'),
+  setAttention: (to: Attention) => request<Attention>('POST', '/api/v1/attention', to),
 
   records: () => request<{ groups: RecordGroup[] }>('POST', '/api/v1/records/list', {}),
   /** Adds one, or changes the given fields of an existing one. */

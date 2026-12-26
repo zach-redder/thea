@@ -11,6 +11,7 @@ import type { Conversation } from '@/lib/conversation'
 import { resting, statusLine } from '@/lib/ears'
 import { MODES, type HerState } from '@/lib/her-state'
 import type { Point, Screen } from '@/lib/hologram'
+import { capital } from '@/lib/learned'
 
 const REACH = 112 // from the middle of the orb to the controls
 const TURN = Math.PI / 180
@@ -30,6 +31,7 @@ export function Dock({
   controls,
   line,
   helpers,
+  protocol,
   open,
   waking,
   away,
@@ -50,6 +52,8 @@ export function Dock({
   /** What she's doing, in a few words. */
   line: string | null
   helpers: string[]
+  /** Movie night, focus: what's on until he ends it. */
+  protocol: string | null
   /** The pointer is on it. */
   open: boolean
   waking: boolean
@@ -115,6 +119,7 @@ export function Dock({
   const spread = Math.min(SPREAD, (Math.PI + 2 * LOWEST) / Math.max(1, all.length - 1))
   const whole = spread * (all.length - 1)
   const first = Math.max(-Math.PI - LOWEST, Math.min(LOWEST - whole, towards - whole / 2))
+  const mark = protocol && !open && !away
   const says =
     (open && label) ||
     line ||
@@ -174,6 +179,7 @@ export function Dock({
             <span className="absolute top-0 left-1/2 size-2.5 rounded-full bg-glint shadow-[0_0_14px_3px_var(--color-arc)]" />
           </span>
         ))}
+        {protocol && <Engaged key={protocol} />}
         {camera && (
           <span className="absolute bottom-3 left-3 grid size-7 place-items-center rounded-full bg-arc text-ink shadow-[0_0_16px_var(--color-arc)]">
             <Icon name="hand" className="size-4" />
@@ -218,6 +224,13 @@ export function Dock({
             </button>
           )
         })}
+      {mark && !says && (
+        <p
+          className={`pointer-events-none absolute w-max -translate-x-1/2 text-sm font-medium text-glint/90 [animation:appear_600ms_ease-out_both] ${down === 1 ? 'top-22' : 'bottom-22'}`}
+        >
+          {capital(protocol)}
+        </p>
+      )}
       {says && away !== 'there' && (
         <p
           role="status"
@@ -256,6 +269,27 @@ function Assembling() {
           }
         />
       ))}
+    </svg>
+  )
+}
+
+/** Six sides that lock around her while a protocol is on. */
+function Engaged() {
+  return (
+    <svg
+      viewBox="0 0 200 200"
+      className="pointer-events-none absolute -inset-3"
+      fill="none"
+      aria-hidden
+    >
+      <path
+        d="M100 12 176.2 56v88L100 188 23.8 144V56z"
+        pathLength={360}
+        strokeWidth="2"
+        strokeDasharray="36 24"
+        strokeDashoffset="18"
+        className="lock-in stroke-glint/80"
+      />
     </svg>
   )
 }

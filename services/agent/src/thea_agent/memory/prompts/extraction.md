@@ -21,7 +21,7 @@ Salience: 1 passing detail, 2 minor preference, 3 useful fact or plan, 4 importa
 
 # What to return
 
-- `remember`: new things worth keeping. If one is clearly about a person, project or goal in the directory, set `related_table` and `related_id` from that directory entry.
+- `remember`: new things worth keeping. If one is clearly about a person, project or goal in the directory, set `related_table` and `related_id` from that directory entry. Set `ask_after` when it's a dated plan of theirs that hasn't happened yet and a good friend would ask afterwards how it went: an interview, an exam, a first date, a trip, a big game. Not for routine meetings, chores, deadlines, or medical appointments.
 - `corrections`: an existing memory (by its `id`) is now wrong or out of date. Give the full corrected memory in `content`. Corrections always win. Never also `remember` the same fact.
 - `forget`: ids of existing memories they asked her to forget, or that are plainly no longer true with nothing to replace them.
 - `links`: an existing memory is about a directory entry but isn't linked yet.

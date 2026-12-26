@@ -19,6 +19,8 @@ export type LiveEvent =
   | { type: 'show'; view: View }
   /** What her helpers are working on; empty once they're done. */
   | { type: 'helpers'; tasks: string[] }
+  /** Movie night, focus: which protocol is on now. Null: back to normal. */
+  | { type: 'protocol'; name: string | null }
   | StreamEvent
 
 /** A conversation that isn't happening on this screen: the last question asked in a room, and her answer. */

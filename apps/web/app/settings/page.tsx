@@ -1,4 +1,5 @@
 import { ActionButtonCard } from '@/components/action-button-card'
+import { AttentionCard, LearnedCard } from '@/components/attention-card'
 import { BriefCard } from '@/components/brief-card'
 import { ConnectedAccounts } from '@/components/connected-accounts'
 import { ListeningToggle } from '@/components/listening-toggle'
@@ -6,6 +7,7 @@ import { PairingCard } from '@/components/pairing-card'
 import { PermissionToggle } from '@/components/permission-toggle'
 import { PhraseList } from '@/components/phrase-list'
 import { PreferenceList } from '@/components/preference-list'
+import { ProtocolsCard } from '@/components/protocols'
 import { PushToggle } from '@/components/push-toggle'
 import { RemarksToggle } from '@/components/remarks-toggle'
 import { SoundToggle } from '@/components/sound-toggle'
@@ -29,7 +31,10 @@ export default function SettingsPage() {
           <ListeningToggle />
           <VoiceCard />
           <PermissionToggle />
+          <AttentionCard />
           <RemarksToggle />
+          <LearnedCard />
+          <ProtocolsCard />
           <PreferenceList />
           <PushToggle />
           <ActionButtonCard />

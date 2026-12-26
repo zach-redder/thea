@@ -60,6 +60,13 @@ class LiveHelpers(BaseModel):
     tasks: list[str]
 
 
+class LiveProtocol(BaseModel):
+    """Movie night, focus: which one is on now. None: back to normal."""
+
+    type: Literal["protocol"] = "protocol"
+    name: str | None
+
+
 class LiveFeed:
     def __init__(self) -> None:
         self._screens: set[asyncio.Queue[BaseModel | None]] = set()

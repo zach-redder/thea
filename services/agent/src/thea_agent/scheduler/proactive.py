@@ -6,6 +6,7 @@
 - every minute: is it time for the morning brief? (scheduler/brief.py)
 - every minute: anything worth a nudge? (scheduler/nudges.py)
 - every minute: a moment to speak up? (runtime/moments.py)
+- every minute: anything to get ready? (runtime/preparing.py, runtime/mail_drafts.py)
 - every 20 seconds: ends a transcript nobody stopped (memory/transcripts.py)
 - every 15 minutes: integration syncs (GitHub, ...) refresh what she knows without being asked
 
@@ -41,6 +42,8 @@ NUDGE_JOB = "nudges"
 NUDGE_EVERY_SECONDS = 60
 MOMENT_JOB = "moments"
 MOMENT_EVERY_SECONDS = 60
+PREPARE_JOB = "prepare"
+PREPARE_EVERY_SECONDS = 60
 REMINDER_JOB = "reminders"
 REMINDER_EVERY_SECONDS = 5
 
@@ -82,6 +85,10 @@ class Recording(Protocol):
     async def check(self, now: datetime) -> None: ...
 
 
+def _firing(work: Reminders) -> Callable[[], Awaitable[None]]:
+    return lambda: work.fire(datetime.now(UTC))
+
+
 def _runner(sync: Sync) -> Callable[[], Awaitable[None]]:
     return lambda: sync.run(datetime.now(UTC))
 
@@ -96,6 +103,7 @@ def build_scheduler(
     brief: Reminders | None = None,
     nudges: Reminders | None = None,
     moments: Reminders | None = None,
+    preparing: Sequence[Reminders] = (),
     recording: Recording | None = None,
     on: Callable[[], Awaitable[bool]] = _always,
 ) -> AsyncIOScheduler:
@@ -152,6 +160,16 @@ def build_scheduler(
             IntervalTrigger(seconds=MOMENT_EVERY_SECONDS, timezone=UTC),
             id=MOMENT_JOB,
             name=MOMENT_JOB,
+            max_instances=1,
+            coalesce=True,
+        )
+    for i, work in enumerate(preparing):
+        job = f"{PREPARE_JOB}-{i}"
+        scheduler.add_job(
+            _guarded(job, _firing(work), on),
+            IntervalTrigger(seconds=PREPARE_EVERY_SECONDS, timezone=UTC),
+            id=job,
+            name=job,
             max_instances=1,
             coalesce=True,
         )

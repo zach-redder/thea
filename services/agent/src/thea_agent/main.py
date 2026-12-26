@@ -71,6 +71,7 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
             reminders=built.reminders,
             brief=built.brief,
             nudges=built.nudges,
+            preparing=(built.preparing, built.mail_drafts),
             moments=built.moments,
             recording=built.transcripts,
             on=lambda: _switched_on(built),

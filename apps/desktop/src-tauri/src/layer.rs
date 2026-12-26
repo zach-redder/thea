@@ -176,6 +176,8 @@ fn line(plan: &Plan) -> Option<(&'static str, String)> {
             FileJob::NewFolder(path) => ("files", format!("Making the folder {}", name(path))),
             FileJob::Trash(path) => ("files", format!("Recycling {}", name(path))),
         },
+        Plan::Windows(WindowJob::Clear) => ("window", "Clearing the screen".into()),
+        Plan::Windows(WindowJob::Restore) => ("window", "Putting it all back".into()),
         Plan::Windows(WindowJob::Change { act, .. }) => match act {
             WindowAct::Focus => ("window", "Bringing it forward".into()),
             WindowAct::Minimize => ("window", "Putting it away".into()),

@@ -65,6 +65,21 @@ playlist").
 - A phrase stands for a request, not a permission: whatever would ask still asks.
 - One phrase can be what `POST /api/v1/phone/action` does when nothing was said, for a second Shortcut.
 
+## Protocols
+
+One name that changes several things at once ([ADR 0028](decisions/0028-attentive.md)). "Movie night" and "focus" are there from the start.
+
+- **Start:** the name as the whole sentence, with or without "start", "mode" or "protocol". In a room, a name of one word
+  ("focus") needs her name first.
+- **End:** "end movie night", "movie night is over", or "back to normal". After twelve hours it ends by itself, without
+  changing anything back.
+- **Steps** are lights, music, opening things and windows (clear, restore, focus, minimize, maximize), and no more than that. Kinds
+  run at the same time. What isn't connected is skipped; what fails is said.
+- **Meanwhile** the protocol's mood goes with the live context, and it can keep her from making remarks.
+- **Make one** by describing it to her. Start, end and remove them in Settings; start and end them from the wheel.
+
+Kept as `thea.prompts` rows with the context `protocol`; the active one is in Redis.
+
 ## Transcripts
 
 "Hey THEA, start a transcript" / "stop the transcript", or the buttons on the Transcripts page.

@@ -200,9 +200,16 @@ class MemoryWriter:
             related_id=existing.related_id,
         )
         memory_repo.supersede(session, existing.id, new.id)
+        self._ask_after(session, new.id, op, existing.ask_after, now)
         report.superseded.append(existing.id)
         report.inserted.append(new.id)
         return None
+
+    @staticmethod
+    def _ask_after(session: Session, memory_id: int, op: MemoryOp, wanted: bool, now: datetime) -> None:
+        """Only what has a date and is still to come: she asks about it the day after."""
+        if wanted and op.occurred_on and _when(op, now).date() >= now.date():
+            memory_repo.set_ask_after(session, memory_id, on=True)
 
     def _remember(
         self,
@@ -230,6 +237,7 @@ class MemoryWriter:
             duplicate = memory_repo.find_same_text(session, content, shared=shared)
         if duplicate is not None:
             memory_repo.merge_into(session, duplicate.id, salience=salience, occurred_at=when)
+            self._ask_after(session, duplicate.id, op, op.ask_after, now)
             if duplicate.id not in report.inserted:
                 report.merged.append(duplicate.id)
             return None
@@ -252,5 +260,6 @@ class MemoryWriter:
             related_table=related_table,
             related_id=related_id,
         )
+        self._ask_after(session, row.id, op, op.ask_after, now)
         report.inserted.append(row.id)
         return None

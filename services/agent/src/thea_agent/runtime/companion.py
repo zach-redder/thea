@@ -38,6 +38,7 @@ from thea_agent.runtime.context_builder import (
 from thea_agent.runtime.loop import CONTINUITY_WINDOW
 from thea_agent.runtime.persona_guard import find_banned
 from thea_agent.runtime.prompt_loader import load_layers
+from thea_agent.runtime.reception import Reception
 from thea_db.db import transaction
 from thea_db.repositories import config_repo, conversation_repo, mode_repo, record_repo
 from thea_db.repositories.config_repo import ConfigSnapshot
@@ -120,9 +121,11 @@ class Companion:
         say: Callable[[str], Awaitable[bool]],
         note: Callable[[str, str], Awaitable[bool]],
         busy: Callable[[], Awaitable[bool]],
+        reception: Reception,
+        hushed: Callable[[], Awaitable[bool]] | None = None,
         clock: Callable[[], datetime] = _utc_now,
     ) -> None:
-        self._factory = factory
+        self.factory = factory
         self._store = store
         self._redis = redis
         self._llm = llm
@@ -130,6 +133,8 @@ class Companion:
         self._say = say
         self._note = note
         self._busy = busy
+        self.reception = reception
+        self._hushed = hushed
         self._clock = clock
         self.dwell_s, self.retry_s = DWELL_S, RETRY_S
         self._trail: deque[Seen] = deque(maxlen=TRAIL)
@@ -209,18 +214,23 @@ class Companion:
             return False
         self._considered = {k: at for k, at in self._considered.items() if now - at < AGAIN_AFTER}
         self._considered[(seen.app, seen.title)] = now
+        if not await self.reception.allows("screen", now):
+            return False
         text = await self._think(situation, seen, now)
         # Things move on while she thinks.
         if not text or self._now is not seen or await self._busy():
             return False
-        return await self.bring_up(text, situation.config, now)
+        return await self.bring_up(text, "screen", situation.config, now)
 
-    async def bring_up(self, text: str, config: ConfigSnapshot, now: datetime) -> bool:
-        """Out loud if that's all right now, else as a note on the desktop. False: not any more."""
+    async def bring_up(self, text: str, kind: str, config: ConfigSnapshot, now: datetime) -> bool:
+        """Out loud if that's all right now, else as a note on the desktop. False: not any more.
+
+        `kind` is what she learns by: whether he answers remarks like it."""
         if not await self.keep(text, config, now):
             return False
         if not await self._speak(text, config, now):
             await self._note("THEA", text)
+        await self.reception.said(kind, self._clock())  # he can only answer once he has heard it
         return True
 
     async def keep(self, text: str, config: ConfigSnapshot, now: datetime) -> bool:
@@ -240,10 +250,12 @@ class Companion:
 
     async def situation(self, now: datetime) -> Situation | None:
         """None: not now."""
+        if await self.reception.quiet() or (self._hushed is not None and await self._hushed()):
+            return None
         return await asyncio.to_thread(self._read, now)
 
     def _read(self, now: datetime) -> Situation | None:
-        with transaction(self._factory) as session:
+        with transaction(self.factory) as session:
             config = config_repo.get_config(session)
             if config is None or not wants_remarks(config):
                 return None
@@ -330,7 +342,7 @@ class Companion:
         return build_request(situation.layers, ChannelKind.DESKTOP, live, history=[], user_message="\n".join(parts))
 
     def _save(self, text: str, config: ConfigSnapshot, now: datetime) -> int | None:
-        with transaction(self._factory) as session:
+        with transaction(self.factory) as session:
             latest = config_repo.get_config(session)
             if latest is None or not wants_remarks(latest):  # switched while she was thinking
                 return None

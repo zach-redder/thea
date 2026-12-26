@@ -47,6 +47,11 @@ def _plain(value: Any) -> str | None:
     return None if rendered is None else " ".join(rendered.replace("<", " ").replace(">", " ").split()) or None
 
 
+def first_name(session: Session) -> str | None:
+    name = session.execute(select(Profile.name).order_by(Profile.id).limit(1)).scalar_one_or_none()
+    return name.split()[0] if name and name.split() else None
+
+
 def get_profile_block(session: Session) -> str:
     sections: list[str] = []
     for title, table in _SECTIONS:

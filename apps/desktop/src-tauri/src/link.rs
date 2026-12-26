@@ -278,6 +278,8 @@ async fn perform(
         }
         Plan::Files(job) => blocking(move || files::run(&job)).await.map(|text| (text, None)),
         Plan::Windows(WindowJob::List) => windows::list().map(|text| (text, None)),
+        Plan::Windows(WindowJob::Clear) => windows::clear().map(|text| (text, None)),
+        Plan::Windows(WindowJob::Restore) => windows::restore().map(|text| (text, None)),
         Plan::Windows(WindowJob::Change { act, title }) => windows::change(act, &title).map(|text| (text, None)),
         Plan::Code { folder, task } => {
             let link = app.state::<Link>();

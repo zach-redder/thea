@@ -28,6 +28,7 @@ STATUSES = (ACTIVE, SUPERSEDED, FORGOTTEN)
 _TS_CONFIG = "english"
 # `source` prefix of memories written from a connected account rather than a conversation.
 ACCOUNT_SOURCE = "integration:"
+CALENDAR_SOURCE = f"{ACCOUNT_SOURCE}calendar"  # a day of his own events in one memory
 # Things sent from the phone's share sheet: page titles and text other people wrote.
 SHARE_SOURCE = "phone:share"
 LIFE_SALIENCE = 3  # the life log leaves out passing details
@@ -47,6 +48,7 @@ class MemoryRow:
     last_recalled_at: datetime | None
     created_at: datetime | None
     has_embedding: bool
+    ask_after: bool = False
 
 
 @dataclass(frozen=True)
@@ -80,6 +82,7 @@ def _row(r: Any) -> MemoryRow:
         last_recalled_at=r["last_recalled_at"],
         created_at=r["created_at"],
         has_embedding=bool(r["has_embedding"]),
+        ask_after=r["notes"] == ASK_AFTER,
     )
 
 
@@ -143,6 +146,39 @@ def insert_memory(
 def get_memory(session: Session, memory_id: int) -> MemoryRow | None:
     r = session.execute(_select().where(_memories.c.id == memory_id)).mappings().first()
     return _row(r) if r else None
+
+
+ASK_AFTER = "ask after"  # in notes: something to come, worth asking about once it's over
+
+
+def set_ask_after(session: Session, memory_id: int, *, on: bool) -> None:
+    session.execute(update(_memories).where(_memories.c.id == memory_id).values(notes=ASK_AFTER if on else None))
+
+
+def to_ask_after(session: Session, begin: datetime, end: datetime) -> list[MemoryRow]:
+    """What she wanted to ask about that happened in that time, what mattered most first."""
+    rows = session.execute(
+        _select()
+        .where(
+            _active(),
+            _shared(False),
+            _memories.c.notes == ASK_AFTER,
+            _memories.c.occurred_at >= begin,
+            _memories.c.occurred_at < end,
+        )
+        .order_by(_memories.c.salience.desc(), _memories.c.occurred_at.desc(), _memories.c.id)
+    ).mappings()
+    return [_row(r) for r in rows]
+
+
+def from_source(session: Session, source: str, begin: datetime, end: datetime) -> list[MemoryRow]:
+    """What an account said about that time, earliest first."""
+    rows = session.execute(
+        _select()
+        .where(_active(), _memories.c.source == source, _memories.c.occurred_at >= begin, _memories.c.occurred_at < end)
+        .order_by(_memories.c.occurred_at, _memories.c.id)
+    ).mappings()
+    return [_row(r) for r in rows]
 
 
 def by_ids(session: Session, ids: Sequence[int], *, lock: bool = False) -> list[MemoryRow]:

@@ -165,7 +165,9 @@ proposed columns, in generator types.
 | `thea.tool_calls` | Phase 1 / 3 | `id`, `conversation_id`, `tool_id` (references thea.tools.id), `arguments` JSONB, `result` JSONB, `status` TEXT (`pending`/`approved`/`denied`/`done`/`error`), `approved_by` TEXT, `created_at` TIMESTAMPTZ |
 | `thea.integration_credentials` | Phase 3 | `id`, `integration_id` (references thea.integrations.id), `encrypted_token` TEXT, `expires_at` TIMESTAMPTZ, `scopes` TEXT[], `updated_at` TIMESTAMPTZ ([ADR 0009](decisions/0009-integration-credentials.md)) |
 | `thea.tools` + `autonomy` | Phase 8 | add `autonomy` INTEGER (0-4, see [agent-runtime.md](agent-runtime.md#autonomy-levels)) |
-| `thea.preferences` | Phase 8 | `id`, `key` TEXT, `value` JSONB, `context` TEXT, `source` TEXT, `updated_at` TIMESTAMPTZ (learned addressee thresholds, per-context behavior) |
+
+A `thea.preferences` table turned out not to be needed: protocols and small switches are `thea.prompts` rows (contexts `protocol` and
+`setting`), and what she learns is daily counts in `stats.metrics` (area `learned`), see [ADR 0028](decisions/0028-attentive.md).
 
 Notes for whoever adds these:
 - Follow the existing conventions: INTEGER identity keys, `TIMESTAMPTZ`,

@@ -202,3 +202,34 @@ async def test_shared_text_never_merges_with_her_own_notes(
     assert sorted(str(m.source) for m in active(db_session_factory)) == [SOURCE, memory_repo.SHARE_SOURCE]
     with transaction(db_session_factory) as session:
         assert memory_repo.near_duplicate_pairs(session, threshold=0.9, limit=10) == []
+
+
+async def test_a_plan_to_ask_after_is_marked_and_stays_so_when_its_day_moves(
+    db_session_factory: sessionmaker[Session],
+) -> None:
+    writer = MemoryWriter(None)
+    plan = remember("Interview at the bakery.", occurred_on="2026-12-22", ask_after=True)
+    past = remember("Had an interview last week.", occurred_on="2026-12-14", ask_after=True)
+    report = await write(db_session_factory, writer, [plan, past])
+
+    def waiting() -> list[str]:
+        with transaction(db_session_factory) as session:
+            found = memory_repo.to_ask_after(session, T0 - timedelta(days=30), T0 + timedelta(days=30))
+        return [m.content for m in found]
+
+    assert waiting() == ["Interview at the bakery."]
+    moved = MemoryOp(
+        op="update_fact", memory_id=report.inserted[0], content="Interview moved.", occurred_on="2026-12-23"
+    )
+    await write(db_session_factory, writer, [moved])
+    assert waiting() == ["Interview moved."]
+
+
+async def test_hearing_of_a_plan_again_can_mark_it(db_session_factory: sessionmaker[Session]) -> None:
+    writer = MemoryWriter(None)
+    await write(db_session_factory, writer, [remember("Interview at the bakery.", occurred_on="2026-12-22")])
+    await write(
+        db_session_factory, writer, [remember("Interview at the bakery", occurred_on="2026-12-22", ask_after=True)]
+    )
+    with transaction(db_session_factory) as session:
+        assert len(memory_repo.to_ask_after(session, T0, T0 + timedelta(days=5))) == 1

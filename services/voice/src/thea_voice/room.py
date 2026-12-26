@@ -20,6 +20,7 @@ import numpy as np
 
 from thea_contracts import RoomActivity, RoomStatus, TranscriptLine, VoicePrint, VoiceUtterance
 from thea_voice.buffer import Audio
+from thea_voice.input.calls import Calls
 from thea_voice.input.computer import ComputerSound, Sound, SoundReader
 from thea_voice.input.stt import HearingUnavailable
 from thea_voice.input.vad import FRAME_SAMPLES, SAMPLE_RATE, VoiceDetector
@@ -87,6 +88,7 @@ class Room:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: str | None = None
         self._problem: str | None = None
+        self._calls = Calls()
         self._muted = False  # told to stop listening, and the agent's switch doesn't say so yet
         self._changed = asyncio.Event()
         self._activity: asyncio.Queue[Doing] = asyncio.Queue()
@@ -163,7 +165,8 @@ class Room:
             self._wake = wanted.wake_word
             self._listener.wake = WakePhrase(wanted.wake_word)
         self._listener.asleep, self._listener.recording = wanted.asleep, wanted.recording
-        self._listener.phrases = frozenset(wanted.phrases)
+        self._listener.phrases, self._listener.name_only = frozenset(wanted.phrases), wanted.name_only
+        self._listener.on_call = await asyncio.to_thread(self._calls.now)
         if self._stream is not None and time.monotonic() - self._last_frame > SILENT_S:
             logger.warning("the microphone stopped; opening it again")
             await asyncio.to_thread(self._close)

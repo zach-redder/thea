@@ -634,6 +634,46 @@ class RemarkSwitch(BaseModel):
     on: bool
 
 
+class ProtocolItem(BaseModel):
+    name: str
+    steps: list[str]  # in words
+    mood: str
+    quiet: bool
+
+
+class ProtocolList(BaseModel):
+    active: str | None
+    items: list[ProtocolItem]
+
+
+class ProtocolRun(BaseModel):
+    name: str | None = Field(default=None, max_length=80)  # None: back to normal
+
+
+class ProtocolSaid(BaseModel):
+    said: str
+
+
+class LearnedRemark(BaseModel):
+    kind: str
+    answered: int
+    ignored: int
+    willing: float  # how often she still says something like it, 0 to 1
+
+
+class LearnedState(BaseModel):
+    """What she makes of how he takes it when she speaks up. Counts only."""
+
+    remarks: list[LearnedRemark]
+    wrong: int  # she answered something that wasn't for her
+    missed: int  # she let something pass that was
+
+
+class AttentionSwitches(BaseModel):
+    name_only: bool  # she only answers in a room when she hears her name
+    prepares: bool  # she opens what he needs, and leaves replies in his drafts
+
+
 class RecordField(BaseModel):
     name: str
     type: str  # text, words, number, yes_no, date; "other" can't be filled in by hand

@@ -16,7 +16,9 @@ router = APIRouter(tags=["control"])
 
 @router.post("/stop")
 async def stop(services: Services) -> StopResponse:
-    cancelled = await services.control.stop_everything(datetime.now(UTC))
+    now = datetime.now(UTC)
+    cancelled = await services.control.stop_everything(now)
+    await services.reception.stopped(now)  # if it was a remark of hers, it came at the wrong moment
     services.live.publish(LiveStop())
     try:
         await services.voice.hush()  # the room may still be saying what was already sent

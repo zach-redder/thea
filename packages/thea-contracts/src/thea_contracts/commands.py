@@ -28,6 +28,7 @@ class RoomSettings(Message):
     wake_word: str | None = None
     asleep: bool = False  # only her name counts, and nothing chimes: the agent decides if it was "wake up"
     phrases: list[str] = Field(default_factory=list)  # as phrase_key() writes them; these need no name
+    name_only: bool = False  # out of the blue only her name counts, however much it sounds meant for her
     recording: bool = (
         False  # a transcript is running: send every sentence, the PC's sound too (POST /api/v1/transcripts/lines)
     )

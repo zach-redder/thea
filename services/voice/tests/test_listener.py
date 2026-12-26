@@ -564,9 +564,9 @@ def test_awake_she_answers_his_voice_without_her_name(room: Room) -> None:
     assert room.speaker.chimes == []  # she may still find it wasn't for her
 
 
-def test_his_muttering_and_chatter_still_go_nowhere(room: Room) -> None:
+def test_his_muttering_still_goes_nowhere(room: Room) -> None:
     room.voice = "owner"
-    for words in ("Where did I put my keys?", "I went to the store yesterday.", "Okay cool.", "Let me just save this."):
+    for words in ("Where did I put my keys?", "Okay cool.", "Let me just save this."):
         room.say(words)
     assert room.sent == []
 
@@ -629,3 +629,50 @@ def test_a_bare_yes_or_no_gets_through_right_after_she_asked(room: Room, words: 
     room.say(words)
     assert [s.transcript for s in room.sent][1:] == [words]
     assert room.sent[-1].speaker != "unclear" and not room.sent[-1].over_her
+
+
+UNCLEAR = "The game starts at eight, I think"
+
+
+def his(room: Room) -> None:
+    room.voice, room.knows = "owner", True
+
+
+def test_what_might_be_for_her_goes_along_as_unclear_and_changes_nothing_here(room: Room) -> None:
+    his(room)
+    room.say(UNCLEAR)
+    [said] = room.sent
+    assert said.uncalled and said.addressed == 0.6 and said.speaker == "owner"
+    assert room.speaker.interrupted == 0 and room.speaker.chimes == []
+
+
+def test_unclear_words_of_others_or_muttering_never_leave(room: Room) -> None:
+    room.say(UNCLEAR)
+    room.knows = True
+    room.say(UNCLEAR)
+    room.voice = "other"
+    room.say(UNCLEAR)
+    his(room)
+    room.say(UNCLEAR)  # in company
+    room.quiet(31)
+    room.say("Where did I put my keys")
+    assert room.sent == []
+
+
+@pytest.mark.parametrize("why", ["on_call", "name_only"])
+def test_on_a_call_or_when_asked_to_only_her_name_counts(room: Room, why: str) -> None:
+    his(room)
+    setattr(room.listener, why, True)
+    room.say("Can you turn the lights off?")
+    room.say(UNCLEAR)
+    assert room.sent == []
+    room.say("Hey Thea, can you turn the lights off?")
+    assert len(room.sent) == 1
+
+
+def test_she_hears_that_it_was_not_for_her(room: Room) -> None:
+    his(room)
+    room.say("Hey Thea, what time is it?")
+    room.quiet(30)
+    room.say("I wasn't talking to you")
+    assert room.sent[-1].transcript == "I wasn't talking to you"

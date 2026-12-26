@@ -35,6 +35,7 @@ from thea_agent.runtime.modes import OFF_REPLY, REPLIES, wanted
 from thea_agent.runtime.persona_guard import find_banned
 from thea_agent.runtime.phone import phone_lines
 from thea_agent.runtime.prompt_loader import load_layers
+from thea_agent.runtime.protocols import Protocol as ActiveProtocol
 from thea_agent.runtime.reflexes import TOOL as REFLEX_TOOL
 from thea_agent.runtime.reflexes import Reflex
 from thea_agent.stats.records import GROUP as RECORDS
@@ -78,7 +79,12 @@ TOOL_TURN_TOKENS = 1000  # a tool's arguments have to fit too, however short the
 PC_WORK = frozenset(f"desktop_{name}" for name in ("screenshot", "input", "command", "files", "windows"))
 KEEPS_WHAT_WAS_SAID = frozenset({"memory_manage", "personal_records", "transcripts", "reminders", "habits"})
 # How she should be is between her and Zach, and a helper started in private may finish after it.
-NOT_FOR_HELPERS = frozenset({"helpers_start", "helpers_status", "mode_switch", "preference_save", "preference_forget"})
+NOT_FOR_HELPERS = frozenset(
+    {
+        *("helpers_start", "helpers_status", "mode_switch", "preference_save", "preference_forget"),
+        *("protocol_run", "protocol_save", "protocol_remove"),
+    }
+)
 # He means what's in front of him, so she looks before answering instead of saying that she will.
 _ABOUT_THE_SCREEN = re.compile(
     r"\b(?:(?:my|the|this|on) (?:screen|monitor)|look at (?:this|that|it)|(?:do|can) you see"
@@ -152,6 +158,12 @@ REFUSAL_REPLY = "I'm not going to help with that one."
 
 class Recaller(Protocol):
     async def recall(self, text: str, *, now: datetime) -> list[Recalled]: ...
+
+
+class ProtocolsLike(Protocol):
+    async def wanted(self, text: str) -> Callable[[ToolContext], Awaitable[str]] | None: ...
+
+    async def active(self) -> ActiveProtocol | None: ...
 
 
 class ReflexLike(Protocol):
@@ -248,10 +260,15 @@ class TurnRunner:
         awareness: AwarenessStore | None = None,
         phone: PhoneStore | None = None,
         reflexes: ReflexLike | None = None,
+        protocols: ProtocolsLike | None = None,
         on_mode: Callable[[str, str], Awaitable[None]] | None = None,
+        on_heard: Callable[[str, datetime], Awaitable[None]] | None = None,
     ) -> None:
+        """`on_heard` gets what Zach surely said to her, once that's clear."""
         self._on_mode = on_mode
+        self._on_heard = on_heard
         self._reflexes = reflexes
+        self._protocols = protocols
         self._phone = phone
         self._awareness = awareness
         self._retriever = retriever
@@ -321,6 +338,11 @@ class TurnRunner:
         finally:  # however it ended: this can't be left to the way out that goes well
             if prepared.may_pass:
                 await asyncio.shield(self._forget(prepared))
+            elif self._on_heard is not None and not unsure:
+                try:
+                    await asyncio.shield(self._on_heard(text, now))
+                except Exception as err:  # what she learns from it is never worth a reply
+                    logger.warning("couldn't take note of an answer (%s)", type(err).__name__)
 
     async def _reply(
         self,
@@ -337,7 +359,13 @@ class TurnRunner:
         asked = prepared.asked
         if prepared.switched_to is not None:
             await self.switched(prepared.switched_to, channel.value)
-        reflex = prepared.settled or (None if unsure else await self._reflex(asked, room, prepared.groups))
+        reflex = prepared.settled
+        awake = prepared.config is None or prepared.config.mode == mode_repo.ACTIVE
+        if not unsure and (reflex is None or (awake and prepared.switched_to is None)):
+            # "Back to normal" is about her mode too; when that's normal already, it means the protocol.
+            reflex = await self._protocol(asked) or reflex
+        if reflex is None and not unsure:
+            reflex = await self._reflex(asked, room, prepared.groups)
         if reflex is not None:
             prepared.may_pass = False
             async for reflex_event in self._act_on(reflex, text, channel, prepared, now):
@@ -370,6 +398,7 @@ class TurnRunner:
             awareness=(*await self._phone_news(config, now), *await self._news(prepared.groups)),
             known=prepared.known.lines,
             unknown=prepared.known.missing if self._keeps_records(prepared) else (),
+            protocol=await self._protocols.active() if self._protocols is not None else None,
         )
         notes = [
             MemoryNote(r.memory.occurred_at, r.memory.content, outside=r.memory.source == memory_repo.SHARE_SOURCE)
@@ -649,6 +678,10 @@ class TurnRunner:
         text = "" if work.ending == STOPPED_REPLY else work.ending or work.texts[-1]
         return Report(text, outside=any(not name.startswith("desktop_") for name in ctx.read_outside))
 
+    async def _protocol(self, text: str) -> Reflex | None:
+        perform = await self._protocols.wanted(text) if self._protocols is not None else None
+        return Reflex("", perform=perform) if perform is not None else None
+
     async def _reflex(self, text: str, room: str | None, groups: dict[str, ToolGroup]) -> Reflex | None:
         """Only where the house may be changed without asking; otherwise the model asks, with a card."""
         spec = self._tools.registry.get(REFLEX_TOOL) if self._tools and self._reflexes else None
@@ -666,9 +699,11 @@ class TurnRunner:
         await self._history(sid)  # fills the cache before this turn is added to it
         await self._store.append_turn(sid, StoredTurn("user", text))
         await self._store.set_current(sid, channel=channel.value)
+        config = prepared.config
+        ctx = ToolContext(sid, now, config.timezone if config else None, config.location if config else None)
+        if reflex.perform is not None:
+            reply = await reflex.perform(ctx)
         if reflex.arguments is not None and self._tools is not None:
-            config = prepared.config
-            ctx = ToolContext(sid, now, config.timezone if config else None, config.location if config else None)
             call = ToolUse(f"reflex_{uuid4().hex}", REFLEX_TOOL, reflex.arguments)
             async for event in self._tools.run(
                 call, ctx=ctx, groups=prepared.groups, offered=[REFLEX_TOOL], turn_started=now

@@ -17,6 +17,7 @@ from typing import Annotated, Protocol
 from zoneinfo import ZoneInfo
 
 import httpx
+import psutil
 from fastapi import Depends, HTTPException, Request, status
 from pydantic import BaseModel
 from redis.asyncio import Redis
@@ -24,7 +25,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.desktop import DesktopLink
-from thea_agent.channels.live import LiveChanged, LiveFeed, LiveHelpers, LiveMode, LiveRemark, LiveShow
+from thea_agent.channels.live import LiveChanged, LiveFeed, LiveHelpers, LiveMode, LiveProtocol, LiveRemark, LiveShow
 from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, send_web_push
 from thea_agent.channels.voice import RoomVoice, VoiceClient, VoiceUnavailable
 from thea_agent.core.config import Settings
@@ -33,6 +34,8 @@ from thea_agent.integrations.credentials import CredentialVault
 from thea_agent.integrations.directions import drive
 from thea_agent.integrations.garmin import Garmin
 from thea_agent.integrations.github import GitHub, GitHubSync, MergedPullRequests
+from thea_agent.integrations.gmail import GROUP as GMAIL_GROUP
+from thea_agent.integrations.gmail import Gmail
 from thea_agent.integrations.google_calendar import GROUP as CALENDAR_GROUP
 from thea_agent.integrations.google_calendar import CalendarSync, Event, GoogleCalendar, OwnEvents
 from thea_agent.integrations.home_assistant import HomeAssistant
@@ -51,16 +54,21 @@ from thea_agent.memory.session_end import SessionCloser
 from thea_agent.memory.tools import memory_tools
 from thea_agent.memory.transcripts import Transcripts, transcript_tools
 from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
+from thea_agent.runtime.addressed import Judge
 from thea_agent.runtime.answers import Answers
 from thea_agent.runtime.arrival import Arrival
 from thea_agent.runtime.companion import Companion, quiet_hours
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.guests import Guests
 from thea_agent.runtime.helpers import Helpers, Report, helper_tools
-from thea_agent.runtime.loop import LLM, TurnEvent, TurnRunner
+from thea_agent.runtime.loop import LLM, TurnRunner
+from thea_agent.runtime.mail_drafts import MailDrafts
 from thea_agent.runtime.modes import mode_tool
 from thea_agent.runtime.moments import Moments
 from thea_agent.runtime.preferences import preference_tools
+from thea_agent.runtime.preparing import Preparing
+from thea_agent.runtime.protocols import Protocols, protocol_tools
+from thea_agent.runtime.reception import Reception
 from thea_agent.runtime.reflexes import Reflexes
 from thea_agent.runtime.whereabouts import Whereabouts
 from thea_agent.scheduler.brief import MorningBrief
@@ -135,6 +143,11 @@ class AppServices:
     live: LiveFeed
     room_turn: asyncio.Lock  # held while someone in a room is being answered
     companion: Companion
+    reception: Reception
+    judge: Judge
+    protocols: Protocols
+    preparing: Preparing
+    mail_drafts: MailDrafts
     helpers: Helpers
     guests: Guests
     nudges: Nudges
@@ -150,6 +163,7 @@ class AppServices:
 
 HTTP_TIMEOUT_S = 10.0
 REPORT_TTL_S = 4 * 60 * 60
+MAX_PLACES = 4
 HELPER_CHARS = 80  # of a task, on the screen
 DEFAULT_TRANSCRIPTS_DIR = Path.home() / "Documents" / "THEA" / "Transcripts"
 DEFAULT_WEB_URL = "http://localhost:3000"
@@ -158,6 +172,13 @@ DEFAULT_VOICE_URL = "http://127.0.0.1:8010"
 
 class Sync(Protocol):
     async def run(self, now: datetime) -> None: ...
+
+
+def places_to_look() -> list[str]:
+    """Where his own files are: his home folder, and the drives Windows isn't on."""
+    home = Path.home().drive.casefold()
+    drives = [p.device for p in psutil.disk_partitions() if p.fstype and "fixed" in p.opts]
+    return ["~", *(d for d in drives if not d.casefold().startswith(home))][:MAX_PLACES]
 
 
 class _NoKeyLLM:
@@ -238,7 +259,25 @@ def assemble_services(
         live.publish(LiveShow(view=view))
         return live.projected
 
+    def on_screen(event: object) -> None:
+        if isinstance(event, ApprovalRequested):
+            from thea_agent.api.v1.turns import as_stream  # the API is built on this module
+
+            live.publish(as_stream(event))
+
+    async def lights() -> list[str]:
+        return [d.id for d in await home.devices() if d.domain == "light"]
+
+    protocols = Protocols(
+        session_factory,
+        redis,
+        lights=lights,
+        on_change=lambda name: live.publish(LiveProtocol(name=name)),
+        on_event=on_screen,
+    )
+
     own = [
+        *protocol_tools(protocols),
         show_tool(show),
         *helper_tools(helpers),
         mode_tool(session_factory, lambda mode, by: switched(mode, by), clock),
@@ -289,6 +328,7 @@ def assemble_services(
         on_changed=changed,
         on_view=lambda view: live.publish(LiveShow(view=view)),
     )
+    protocols.tools = tools
     today = TodayView(session_factory, calendar, habits, awareness, reminders)
     voice = voice or VoiceClient(DEFAULT_VOICE_URL, None)
     live, room_turn = LiveFeed(), asyncio.Lock()
@@ -301,6 +341,7 @@ def assemble_services(
             await control.stop_everything(clock())
             await helpers.stop()
 
+    reception = Reception(session_factory, redis)
     runner = TurnRunner(
         session_factory=session_factory,
         store=store,
@@ -310,17 +351,13 @@ def assemble_services(
         awareness=awareness,
         phone=phone,
         reflexes=Reflexes(home, whereabouts),
+        protocols=protocols,
         on_mode=switched,
+        on_heard=reception.heard,
     )
 
     async def work_alone(task: str, session_id: int, careful: bool) -> Report:
-        def show(event: TurnEvent) -> None:
-            if isinstance(event, ApprovalRequested):
-                from thea_agent.api.v1.turns import as_stream  # the API is built on this module
-
-                live.publish(as_stream(event))
-
-        return await runner.work_alone(task, session_id, careful, show)
+        return await runner.work_alone(task, session_id, careful, on_screen)
 
     helpers.work = work_alone
 
@@ -383,6 +420,8 @@ def assemble_services(
         say=say,
         note=desktop.note,
         busy=in_the_middle_of_something,
+        reception=reception,
+        hushed=protocols.quiet,
         clock=clock,
     )
 
@@ -439,6 +478,14 @@ def assemble_services(
         with transaction(session_factory) as session:
             return config_repo.get_config(session)
 
+    async def may_draft() -> bool:
+        def read() -> bool:
+            with transaction(session_factory) as session:
+                group = tool_repo.tool_groups(session).get(GMAIL_GROUP)
+            return group is not None and group.enabled and group.connected and not group.requires_confirm
+
+        return await asyncio.to_thread(read)
+
     maps = keys.google_maps
     nudges = Nudges(
         session_factory,
@@ -488,9 +535,14 @@ def assemble_services(
         room_turn=room_turn,
         answers=Answers(control, desktop, clock),
         companion=companion,
+        reception=reception,
+        judge=Judge(session_factory, redis, extraction_llm, reception, store),
         helpers=helpers,
         guests=Guests(session_factory, llm, clock),
         nudges=nudges,
+        protocols=protocols,
+        preparing=Preparing(companion, redis, extraction_llm, desktop, calendar=coming_events, places=places_to_look),
+        mail_drafts=MailDrafts(companion, redis, extraction_llm, Gmail(accounts, http), allowed=may_draft),
         moments=Moments(companion, redis, extraction_llm, facts=facts),
         arrival=Arrival(
             session_factory,

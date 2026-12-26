@@ -112,6 +112,13 @@ def remove_message(session: Session, message_id: int) -> None:
     session.execute(delete(_messages).where(_messages.c.id == message_id))
 
 
+def remove_since(session: Session, conversation_id: int, since: datetime) -> None:
+    """Takes back an exchange that was a mistake."""
+    session.execute(
+        delete(_messages).where(_messages.c.conversation_id == conversation_id, _messages.c.created_at >= since)
+    )
+
+
 def append_message(
     session: Session,
     conversation_id: int,

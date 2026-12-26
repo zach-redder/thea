@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from thea_agent.api.v1.schemas import ListeningSwitch, LiveRoom, RoomListening, TranscribeResponse
 from thea_agent.channels.voice import VoiceUnavailable
 from thea_agent.core.services import AppServices, Services
+from thea_agent.runtime import switches
 from thea_contracts import (
     MAX_RECORDING_BYTES,
     RoomActivity,
@@ -40,18 +41,20 @@ def chosen_voice(services: AppServices) -> str | None:
 async def room_settings(services: Services) -> RoomSettings:
     """For the voice service, which asks every couple of seconds. Off closes its microphone."""
 
-    def read() -> tuple[ConfigSnapshot | None, list[str]]:
+    def read() -> tuple[ConfigSnapshot | None, list[str], bool]:
         with transaction(services.session_factory) as session:
-            return config_repo.get_config(session), [phrase_key(p.phrase) for p in phrase_repo.all_phrases(session)]
+            phrases = [phrase_key(p.phrase) for p in phrase_repo.all_phrases(session)]
+            return config_repo.get_config(session), phrases, switches.is_on(session, switches.NAME_ONLY)
 
-    config, phrases = await asyncio.to_thread(read)
+    config, phrases, name_only = await asyncio.to_thread(read)
     if config is None:
         return RoomSettings(listening=False)
     return RoomSettings(
         listening=config.is_listening and config.mode != mode_repo.OFF,
         wake_word=config.wake_word,
         asleep=config.mode == mode_repo.ASLEEP,
-        phrases=phrases,
+        phrases=[*phrases, *await services.protocols.phrases()],
+        name_only=name_only,
         recording=await services.transcripts.started() is not None,
     )
 

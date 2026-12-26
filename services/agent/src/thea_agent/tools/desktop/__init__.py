@@ -209,10 +209,11 @@ def desktop_tools(link: DesktopLink) -> list[ToolSpec]:
         acting(
             "desktop_windows",
             DesktopAction.WINDOWS,
-            "See which windows are open on Zach's PC, or bring one to the front, minimize, maximize or close it.",
+            "See which windows are open on Zach's PC, or bring one to the front, minimize, maximize or close it. "
+            "clear minimizes all but the one in front, restore brings those back.",
             _object(
                 ["do"],
-                do={"type": "string", "enum": ["list", "focus", "minimize", "maximize", "close"]},
+                do={"type": "string", "enum": ["list", "clear", "restore", "focus", "minimize", "maximize", "close"]},
                 window={**_TEXT, "maxLength": 300, "description": "Its title, or a part only it has"},
             ),
             keep=False,

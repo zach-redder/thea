@@ -1,6 +1,6 @@
 [project]
 name = "thea-db"
-version = "0.5.1"
+version = "0.6.0"
 description = "THEA's data layer: Postgres + pgvector schema, generated models, repositories and the Redis session store."
 requires-python = ">=3.12"
 dependencies = [

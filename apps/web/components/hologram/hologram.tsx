@@ -60,6 +60,7 @@ const WAKE_MS = 1_700
 const BACK_MS = 1_100
 const WHEEL_FOLD_MS = 260
 const FLY_MS = 420
+const PROTOCOL_EVERY_MS = 60_000
 const LOOK = 'Take a look at my screen. What stands out?'
 // A click already on its way when a question appears can't be the answer.
 const ARM_MS = 700
@@ -104,6 +105,7 @@ export function Hologram() {
   const [flying, setFlying] = useState(false)
   const [doing, setDoing] = useState<string | null>(null)
   const [helpers, setHelpers] = useState<string[]>([])
+  const [protocol, setProtocol] = useState<string | null>(null)
   const held = useRef(false)
   const watched = useRef<string | null>(null)
   const said = useCaption(talk)
@@ -161,6 +163,10 @@ export function Hologram() {
     const stops = [
       conversation.overhear((event) => {
         if (event.type === 'helpers') setHelpers(event.tasks)
+        if (event.type === 'protocol') {
+          setProtocol(event.name)
+          play(event.name ? 'triumph' : 'close')
+        }
         const next = fromLive(event, Date.now())
         if (next?.shape.kind === 'saved') play('confirm')
         else if (event.type === 'show') play('open')
@@ -196,6 +202,18 @@ export function Hologram() {
       stops.forEach((stop) => stop())
     }
   }, [put])
+
+  // One may have been on before this opened. It also ends by itself, after half a day.
+  useEffect(() => {
+    const look = () =>
+      theaApi
+        .protocols()
+        .then((found) => setProtocol(found.active))
+        .catch(() => {}) // not paired, or she's down; the orb says so already
+    void look()
+    const timer = setInterval(() => void look(), PROTOCOL_EVERY_MS)
+    return () => clearInterval(timer)
+  }, [])
 
   const latest = useRef(items)
   useEffect(() => {
@@ -303,6 +321,16 @@ export function Hologram() {
     look: () => conversation.sendTyped(LOOK),
     day: () => unfold('day'),
     pc: () => unfold('pc'),
+    protocols: () => {
+      play('open')
+      put(show({ kind: 'protocols' }, Date.now()))
+    },
+    normal: () => {
+      theaApi
+        .runProtocol(null)
+        .then((done) => say(done.said))
+        .catch((err: unknown) => say(errorText(err)))
+    },
     clear: () => {
       play('close')
       closeChat()
@@ -325,6 +353,9 @@ export function Hologram() {
     { icon: 'type', label: chat ? 'Close the chat' : 'Type', lit: chat, run: acts.type },
     { icon: 'eye', label: 'Look at my screen', run: acts.look },
     { icon: 'today', label: 'Your day', run: acts.day },
+    protocol
+      ? { icon: 'protocol', label: `End ${protocol}`, lit: true, run: acts.normal }
+      : { icon: 'protocol', label: 'Protocols', run: acts.protocols },
     { icon: 'open', label: 'Dashboard', run: acts.dashboard },
     { icon: 'clear', label: 'Clear the screen', run: acts.clear },
     {
@@ -557,6 +588,7 @@ export function Hologram() {
         controls={controls}
         line={talk.notice ?? talk.activity ?? doing}
         helpers={helpers}
+        protocol={protocol}
         open={open && !wheel}
         waking={waking}
         onOpen={setOpen}

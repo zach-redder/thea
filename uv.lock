@@ -3641,7 +3641,7 @@ wheels = [
 
 [[package]]
 name = "thea-agent"
-version = "0.5.1"
+version = "0.6.0"
 source = { editable = "services/agent" }
 dependencies = [
     { name = "anthropic" },
@@ -3692,7 +3692,7 @@ dev = [
 
 [[package]]
 name = "thea-contracts"
-version = "0.5.1"
+version = "0.6.0"
 source = { editable = "packages/thea-contracts" }
 dependencies = [
     { name = "pydantic" },
@@ -3703,7 +3703,7 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.9" }]
 
 [[package]]
 name = "thea-db"
-version = "0.5.1"
+version = "0.6.0"
 source = { editable = "packages/thea-db" }
 dependencies = [
     { name = "pgvector" },
@@ -3731,7 +3731,7 @@ provides-extras = ["schema"]
 
 [[package]]
 name = "thea-home"
-version = "0.5.1"
+version = "0.6.0"
 source = { editable = "services/home" }
 dependencies = [
     { name = "fastapi" },
@@ -3754,7 +3754,7 @@ requires-dist = [
 
 [[package]]
 name = "thea-vision"
-version = "0.5.1"
+version = "0.6.0"
 source = { editable = "services/vision" }
 dependencies = [
     { name = "fastapi" },
@@ -3784,7 +3784,7 @@ provides-extras = ["models"]
 
 [[package]]
 name = "thea-voice"
-version = "0.5.1"
+version = "0.6.0"
 source = { editable = "services/voice" }
 dependencies = [
     { name = "fastapi" },
@@ -3797,6 +3797,7 @@ dependencies = [
 
 [package.optional-dependencies]
 room = [
+    { name = "psutil", marker = "sys_platform == 'win32'" },
     { name = "pyaudiowpatch", marker = "sys_platform == 'win32'" },
     { name = "sherpa-onnx" },
     { name = "sounddevice" },
@@ -3817,6 +3818,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2" },
     { name = "nvidia-cublas-cu12", marker = "sys_platform == 'win32' and extra == 'stt'", specifier = ">=12,<12.9.3" },
     { name = "nvidia-cudnn-cu12", marker = "sys_platform == 'win32' and extra == 'stt'", specifier = ">=9,<=9.9.0.52" },
+    { name = "psutil", marker = "sys_platform == 'win32' and extra == 'room'", specifier = ">=7" },
     { name = "pyaudiowpatch", marker = "sys_platform == 'win32' and extra == 'room'", specifier = ">=0.2.12" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "sherpa-onnx", marker = "extra == 'room'", specifier = ">=1.12" },

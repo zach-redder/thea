@@ -37,6 +37,7 @@ export type Shape =
   | { kind: 'alert'; title: string; text: string; urgent: boolean }
   | { kind: 'reminder'; id: number; text: string }
   | { kind: 'saved'; title: string; text: string }
+  | { kind: 'protocols' }
 
 export type Item = {
   id: string
@@ -77,7 +78,7 @@ function item(shape: Shape, key: string, now: number, stays: number | null): Ite
   return { id: `h${made++}`, key, shape, born: now, until: stays === null ? null : now + stays }
 }
 
-export function show(view: View, now: number): Item {
+export function show(view: View | { kind: 'protocols' }, now: number): Item {
   const key = view.kind === 'instrument' ? view.name : view.kind
   // Steps are for working through.
   const waits = view.kind === 'sheet' && view.look === 'steps'

@@ -26,7 +26,7 @@ class DesktopAction(StrEnum):
     CODE = "code"  # {folder, task}: a Claude Code session, reported when it ends
     # {do: list|search|read|write|append|move|copy|new_folder|trash, path?, to?, name?, text?, from_line?}
     FILES = "files"
-    WINDOWS = "windows"  # {do: list|focus|minimize|maximize|close, window?}
+    WINDOWS = "windows"  # {do: list|clear|restore|focus|minimize|maximize|close, window?}
 
 
 class Caution(StrEnum):

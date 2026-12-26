@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, time, timedelta
+from random import Random
 from typing import Any
 
 import pytest
@@ -21,6 +22,7 @@ from thea_agent.runtime.companion import (
     Remark,
 )
 from thea_agent.runtime.context_builder import ClaudeRequest
+from thea_agent.runtime.reception import Reception
 from thea_db.models.thea import Config, Messages
 from thea_db.repositories import conversation_repo, mode_repo
 from thea_db.session_store import SessionStore
@@ -66,6 +68,13 @@ class Desk:
         return self.busy
 
 
+class Always(Random):
+    """Whatever she has learned, she gets her chance; test_reception.py is about the rest."""
+
+    def random(self) -> float:
+        return 0.0
+
+
 @pytest.fixture
 async def desk(
     db_session: Session, db_session_factory: sessionmaker[Session], redis_url: str, redis_client: Any
@@ -84,6 +93,7 @@ async def desk(
             say=around.say,
             note=around.note,
             busy=around.is_busy,
+            reception=Reception(db_session_factory, redis, rng=Always()),
             clock=lambda: around.now,
         ),
         around,

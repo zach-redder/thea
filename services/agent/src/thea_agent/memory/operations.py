@@ -23,6 +23,7 @@ class MemoryOp(BaseModel):
     occurred_on: str | None = Field(default=None, description="YYYY-MM-DD when it happened, if not today")
     related_table: str | None = Field(default=None, description="Entity table from the directory, if it's about one")
     related_id: int | None = Field(default=None, description="Entity id from the directory")
+    ask_after: bool = False
 
 
 class Extraction(BaseModel):
@@ -40,6 +41,9 @@ class RememberItem(BaseModel):
     occurred_on: str | None = Field(default=None, description="YYYY-MM-DD when it happens/happened, if not today")
     related_table: str | None = Field(default=None, description="Directory table, if it's about a directory entry")
     related_id: int | None = Field(default=None, description="Directory id, with related_table")
+    ask_after: bool = Field(
+        default=False, description="A dated plan still to come that a good friend would ask about once it's over"
+    )
 
 
 class CorrectionItem(BaseModel):
@@ -87,6 +91,7 @@ class ExtractionOutput(BaseModel):
                     occurred_on=r.occurred_on,
                     related_table=r.related_table,
                     related_id=r.related_id,
+                    ask_after=r.ask_after,
                 )
                 for r in self.remember
             ),
@@ -106,6 +111,7 @@ class ExtractionOutput(BaseModel):
                         occurred_on=op.occurred_on,
                         related_table=op.related_table,
                         related_id=op.related_id,
+                        ask_after=op.ask_after,
                     )
                 )
             elif op.op == "update_fact" and op.memory_id is not None:

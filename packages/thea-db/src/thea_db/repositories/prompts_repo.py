@@ -67,3 +67,28 @@ def remove_preference(session: Session, preference_id: int) -> bool:
         .returning(_prompts.c.id)
     ).first()
     return gone is not None
+
+
+def _kept_name(what: str, name: str) -> str:
+    return f"{what}:{name}"  # so none of them can be taken for a prompt of hers
+
+
+def kept(session: Session, what: str) -> dict[str, str]:
+    """Things kept as rows of their own under a context of their own (protocols, switches): name -> text."""
+    return {p.name.removeprefix(_kept_name(what, "")): p.prompt for p in active_prompts(session, what)}
+
+
+def put_kept(session: Session, what: str, name: str, text: str, *, at: datetime) -> None:
+    remove_kept(session, what, name)
+    session.execute(
+        insert(_prompts).values(name=_kept_name(what, name), context=what, prompt=text, active=True, updated_at=at)
+    )
+
+
+def remove_kept(session: Session, what: str, name: str) -> bool:
+    gone = session.execute(
+        delete(_prompts)
+        .where(_prompts.c.context == what, _prompts.c.name == _kept_name(what, name))
+        .returning(_prompts.c.id)
+    ).first()
+    return gone is not None

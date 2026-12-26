@@ -9,6 +9,7 @@ from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -26,9 +27,10 @@ from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import _NoKeyLLM, assemble_services
 from thea_agent.main import create_app
 from thea_agent.memory.transcripts import SUMMARY_FAILED, TranscriptSummary
+from thea_agent.runtime.reception import AREA, SOURCE
 from thea_contracts import SPEECH_SAMPLE_RATE
 from thea_db.models.thea import Config, Memories, ModeChanges
-from thea_db.repositories import mode_repo
+from thea_db.repositories import metric_repo, mode_repo
 
 pytestmark = pytest.mark.integration
 AUTH = {"Authorization": "Bearer t"}
@@ -91,7 +93,16 @@ def make(
 def test_every_new_endpoint_needs_the_token(make: Callable[..., TestClient], fake_llm: Any) -> None:
     client = make(fake_llm([]))
     client.headers.pop("Authorization")
-    for path in ("/mode", "/phrases", "/preferences", "/transcripts", "/timings"):
+    for path in (
+        "/mode",
+        "/phrases",
+        "/preferences",
+        "/transcripts",
+        "/timings",
+        "/protocols",
+        "/learned",
+        "/attention",
+    ):
         assert client.get(f"/api/v1{path}").status_code == 401, path
     for path in (
         "/mode",
@@ -104,6 +115,10 @@ def test_every_new_endpoint_needs_the_token(make: Callable[..., TestClient], fak
         "/transcripts/lines",
         "/memories",
         "/records/list",
+        "/protocols/run",
+        "/protocols/delete",
+        "/learned/forget",
+        "/attention",
     ):
         assert client.post(f"/api/v1{path}", json={}).status_code == 401, path
 
@@ -151,7 +166,7 @@ def test_phrases_are_kept_and_reach_the_room(make: Callable[..., TestClient], fa
     body = {"phrase": "Movie time!", "request": "dim the lights", "on_button": True}
     added = client.post("/api/v1/phrases", json=body).json()
     assert client.get("/api/v1/phrases").json() == {"items": [added]}
-    assert client.get("/api/v1/voice/room").json()["phrases"] == ["movie time"]
+    assert client.get("/api/v1/voice/room").json()["phrases"] == ["movie time", "movie night"]
     assert client.post("/api/v1/phrases", json={"phrase": "!!", "request": "x"}).status_code == 422
     assert client.post("/api/v1/phrases/delete", params={"id": added["id"]}).json() == {"deleted": True}
     assert client.post("/api/v1/phrases/delete", params={"id": added["id"]}).status_code == 404
@@ -456,3 +471,42 @@ def test_the_page_works_however_this_pcs_address_was_typed(make: Callable[..., T
     client = make(fake_llm([]))
     for origin, code in (("http://127.0.0.1:3000", 200), ("http://localhost:3000", 200), ("https://evil.test", 400)):
         assert client.options("/api/v1/mode", headers={"Origin": origin, **ask}).status_code == code, origin
+
+
+def test_protocols_are_started_ended_and_removed_from_the_dashboard(
+    make: Callable[..., TestClient], fake_llm: Any
+) -> None:
+    client = make(fake_llm([]))
+    listed = client.get("/api/v1/protocols").json()
+    assert listed["active"] is None and [i["name"] for i in listed["items"]] == ["focus", "movie night"]
+    assert "Clear the windows away" in listed["items"][1]["steps"]
+    said = client.post("/api/v1/protocols/run", json={"name": "movie night"}).json()["said"]
+    assert said.startswith("Movie night")
+    assert client.get("/api/v1/protocols").json()["active"] == "movie night"
+    assert "end movie night" in client.get("/api/v1/voice/room").json()["phrases"]
+    assert client.post("/api/v1/protocols/run", json={}).json()["said"].startswith("Back to normal")
+    assert client.get("/api/v1/protocols").json()["active"] is None
+    assert client.post("/api/v1/protocols/run", json={"name": "karaoke"}).status_code == 404
+    assert client.post("/api/v1/protocols/delete?name=focus").json() == {"deleted": True}
+    assert client.post("/api/v1/protocols/delete?name=focus").json() == {"deleted": False}
+
+
+def test_what_she_learned_is_shown_and_can_be_dropped(
+    make: Callable[..., TestClient], fake_llm: Any, db_session: Session
+) -> None:
+    client = make(fake_llm([]))
+    kept: dict[str, Any] = {"area": AREA, "source": SOURCE, "day": datetime.now(UTC).date(), "tz": ZoneInfo("UTC")}
+    metric_repo.add(db_session, name="remark:yes:break:evening", by=1, **kept)
+    metric_repo.add(db_session, name="hearing:wrong", by=2, **kept)
+    found = client.get("/api/v1/learned").json()
+    assert found["wrong"] == 2 and [(r["kind"], r["answered"]) for r in found["remarks"]] == [("break", 1)]
+    client.post("/api/v1/learned/forget")
+    assert client.get("/api/v1/learned").json() == {"remarks": [], "wrong": 0, "missed": 0}
+
+
+def test_she_can_be_told_to_wait_for_her_name(make: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make(fake_llm([]))
+    assert client.get("/api/v1/attention").json() == {"name_only": False, "prepares": True}
+    client.post("/api/v1/attention", json={"name_only": True, "prepares": False})
+    assert client.get("/api/v1/attention").json() == {"name_only": True, "prepares": False}
+    assert client.get("/api/v1/voice/room").json()["name_only"] is True

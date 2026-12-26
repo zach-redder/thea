@@ -15,7 +15,9 @@ from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.runtime.companion import BETWEEN_REMARKS, Companion, Remark
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.moments import ASKED_A_DAY, LONG_STRETCH, THOUGHT_MOST, Moments
+from thea_agent.runtime.reception import Reception
 from thea_db.models.thea import Config, Messages
+from thea_db.repositories import memory_repo
 from thea_db.session_store import SessionStore
 
 pytestmark = pytest.mark.integration
@@ -24,6 +26,8 @@ MINUTE = timedelta(minutes=1)
 
 
 class Around:
+    reception: Reception
+
     def __init__(self) -> None:
         self.now, self.busy, self.fail = NOON, False, False
         self.remark = Remark(worth_saying=True, text="Two hours. The coffee must have been good.")
@@ -64,6 +68,7 @@ async def desk(
         insert(Config).values(name="T", timezone="America/New_York", default_model="big", fast_model="small")
     )
     redis, around = AsyncRedis.from_url(redis_url, decode_responses=True), Around()
+    around.reception = Reception(db_session_factory, redis, rng=Random(4))  # noqa: S311 -- the same every run
     companion = Companion(
         db_session_factory,
         SessionStore(redis),
@@ -74,6 +79,7 @@ async def desk(
         note=around.note,
         busy=around.is_busy,
         clock=lambda: around.now,
+        reception=around.reception,
     )
     rng = Random(4)  # noqa: S311 -- the same every run
     yield Moments(companion, redis, around, facts=around.facts, rng=rng), companion, around
@@ -218,3 +224,95 @@ async def test_what_she_knows_is_fenced_and_what_she_said_lately_is_not_said_aga
     assert around.why.count("<facts>") == around.why.count("</facts>") == 1
     assert "The coffee must have been good." in around.why.split("<said>")[1].split("</said>")[0]
     assert around.asked[-1].tools == []
+
+
+def plan(session: Session, content: str, days_ago: int, *, ask: bool = True) -> int:
+    at = datetime(2026, 12, 28, 12, tzinfo=UTC) - timedelta(days=days_ago)
+    row = memory_repo.insert_memory(
+        session, content=content, occurred_at=at, source="conversation:1", salience=4, created_at=at - timedelta(days=2)
+    )
+    memory_repo.set_ask_after(session, row.id, on=ask)
+    return row.id
+
+
+async def test_the_day_after_she_asks_how_it_went_once(
+    desk: tuple[Moments, Companion, Around], db_session: Session
+) -> None:
+    moments, companion, around = desk
+    moments.thoughts = False
+    plan(db_session, "Interview at the <bakery>.", 1)
+    plan(db_session, "Dinner with Sam.", 0)  # still today
+    plan(db_session, "Old exam.", 9)
+    companion.saw("code.exe", "a")
+    assert await minutes(moments, around, 120) == 1
+    assert "Interview at the bakery" in around.why and "yesterday" in around.why
+    assert "Dinner" not in around.why and "exam" not in around.why
+    around.now += timedelta(days=1)
+    companion.at_it_since = around.now
+    assert await minutes(moments, around, 60) == 1
+    assert "Dinner with Sam" in around.why
+    around.now += timedelta(days=1)
+    companion.at_it_since = around.now
+    assert await minutes(moments, around, 60) == 0
+
+
+async def test_not_at_night_and_what_she_was_told_since_goes_along(
+    desk: tuple[Moments, Companion, Around], db_session: Session
+) -> None:
+    moments, companion, around = desk
+    moments.thoughts = False
+    plan(db_session, "Interview at the bakery.", 1)
+    memory_repo.insert_memory(
+        db_session,
+        content="Got the job.",
+        occurred_at=NOON,
+        source="conversation:2",
+        salience=4,
+        created_at=NOON - timedelta(hours=3),
+    )
+    around.now = datetime(2026, 12, 28, 13, 0, tzinfo=UTC)  # eight in the morning
+    companion.saw("code.exe", "a")
+    assert await minutes(moments, around, 50) == 0 and around.asked == []
+    assert await minutes(moments, around, 30) == 1
+    assert "Got the job." in around.why.split("<since>")[1].split("</since>")[0]
+
+
+async def test_what_she_says_is_counted_and_what_is_never_answered_gets_rarer(
+    desk: tuple[Moments, Companion, Around],
+) -> None:
+    moments, companion, around = desk
+    companion.saw("code.exe", "a")
+    companion.at_it_since = around.now - 2 * LONG_STRETCH
+    assert await minutes(moments, around, 5) == 1
+    [seen] = (await around.reception.learned(around.now)).remarks
+    assert (seen.kind, seen.ignored) == ("long", 1)
+    await around.reception.count("remark:no:long:afternoon", around.now, 60)
+    spoken = 0
+    for _ in range(20):
+        around.now += 11 * MINUTE
+        moments.forget()
+        companion.at_it_since = around.now - 2 * LONG_STRETCH
+        before = len(around.asked)
+        await moments.fire(around.now)
+        spoken += len(around.asked) - before
+    assert spoken <= 7
+
+
+async def test_yesterdays_calendar_will_do_when_nothing_was_marked(
+    desk: tuple[Moments, Companion, Around], db_session: Session
+) -> None:
+    moments, companion, around = desk
+    moments.thoughts = False
+    memory_repo.insert_memory(
+        db_session,
+        content="On the calendar: Pottery class.",
+        occurred_at=NOON.replace(hour=12) - timedelta(days=1),
+        source=memory_repo.CALENDAR_SOURCE,
+        salience=2,
+        created_at=NOON - timedelta(hours=12),
+    )
+    companion.saw("code.exe", "a")
+    assert await minutes(moments, around, 100) == 1 and "Pottery class" in around.why
+    around.now += timedelta(days=1)
+    companion.at_it_since = around.now
+    assert await minutes(moments, around, 60) == 0

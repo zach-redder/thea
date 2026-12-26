@@ -11,13 +11,13 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
 from thea_agent.integrations.home_assistant import EVERYDAY, Device, HomeAssistant
 from thea_agent.runtime.whereabouts import Whereabouts
-from thea_agent.tools.registry import ToolFailure
+from thea_agent.tools.registry import ToolContext, ToolFailure
 
 logger = logging.getLogger(__name__)
 
@@ -57,10 +57,13 @@ _KINDS = {
 
 @dataclass(frozen=True)
 class Reflex:
-    """What to say, and the tool call that makes it true. No arguments: only a question."""
+    """What to say, and the tool call that makes it true. No arguments: only a question.
+
+    `perform`: something bigger than one call; what it returns is what she says."""
 
     reply: str
     arguments: dict[str, Any] | None = None
+    perform: Callable[[ToolContext], Awaitable[str]] | None = None
 
 
 @dataclass(frozen=True)

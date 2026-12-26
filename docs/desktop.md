@@ -85,8 +85,8 @@ keyboard only Stop works.
 
 ### The wheel
 
-Hold the middle mouse button anywhere and the orb comes to the pointer with eight options around it: talk, type, look at the
-screen, your day, dashboard, clear, hands, microphone. Move towards one and let go. Letting go in the middle closes it.
+Hold the middle mouse button anywhere and the orb comes to the pointer with nine options around it: talk, type, look at the
+screen, your day, protocols, dashboard, clear, hands, microphone. Move towards one and let go. Letting go in the middle closes it.
 Clicking and dragging with the middle button work as always. It can be switched off where the keys are.
 
 ### Hands
@@ -160,7 +160,7 @@ something for 20 seconds, she may say one thing about it, and usually doesn't
 | `desktop_screenshot` | One screen, scaled to 1280 px. 1 is the main one |
 | `desktop_command` | PowerShell, up to 60 s |
 | `desktop_files` | List, search, read, write, append, move, copy, new folder, Recycle Bin. A replaced file goes to the Recycle Bin first; move and copy never overwrite |
-| `desktop_windows` | List the open windows; focus, minimize, maximize or close one |
+| `desktop_windows` | List the open windows; focus, minimize, maximize or close one; clear them all away and bring the same ones back |
 | `desktop_input` | Up to 10 clicks, keys or texts, placed on the last screenshot |
 | `desktop_code` | `claude -p` in a folder. She reports back when it's done; up to an hour. It edits files but can't run commands, so no tests, and the folder's own Claude settings, hooks and MCP servers are ignored |
 
