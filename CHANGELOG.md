@@ -6,6 +6,13 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.4.5 (2026-12-25)
+
+### Fixed
+
+- Once she has read something, a command that writes, copies or renames a file asks unless its target is plain to see and isn't a
+  script. Feeding text into a shell asks too, and TypeScript files and a few more settings files count as programs.
+
 ## 0.4.4 (2026-12-25)
 
 ### Fixed

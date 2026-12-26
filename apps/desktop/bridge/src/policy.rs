@@ -585,15 +585,15 @@ fn counts(typed: &str) -> bool {
 
 /// The same, or hides what it is.
 fn slips_past(command: &str, typed: bool) -> bool {
-    counts(command) || DISGUISED.is_match(command) || PUTS_A_SCRIPT.is_match(command) || runs_code(command, typed)
+    counts(command) || DISGUISED.is_match(command) || puts_a_script(command) || runs_code(command, typed)
 }
 
 /// What runs program code from a file, whatever the file is called.
 static INTERPRETER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?i)(?:^|[^\w.])(python[\w.]*|pypy\w*|pyw?|node|deno|bun|ruby|perl|php|lua|tsx|ts-node|npx|uvx|bash|sh|wsl",
+        r"(?i)(?:^|[^\w.])(python[\w.]*|pypy\w*|pyw?|node|deno|bun|ruby|perl|php|lua|tsx|ts-node|npx|uvx|bash|sh|wsl|powershell|pwsh|cmd",
         r"|uv\s+(\S+\s+)*run|(npm|pnpm|yarn)\s+(\S+\s+)*(exec|x|dlx)|bunx|pipx\s+run|(go|cargo|dotnet)\s+(run|test)",
-        r"|(powershell|pwsh|cmd)(\.exe)?\s+[-/]*\w+|(make|just)\s+(\S+\s+)*(-f|--file|--makefile|--justfile))\b",
+        r"|(make|just)\s+(\S+\s+)*(-f|--file|--makefile|--justfile))\b",
     ))
     .expect("a valid pattern")
 });
@@ -623,24 +623,50 @@ static ONLY_NAMED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^\s*(cd|git\s+(add|status|diff|log|show|commit|switch|checkout|mv)|(npm|pnpm|yarn)\s+run\s+[\w:-]+\s*$)(\s|$)")
         .expect("a valid pattern")
 });
-/// A command that makes a script, or turns something into one: that would skip the question for writing it.
-static PUTS_A_SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
+/// A command that puts something in a file or gives a file another name.
+static WRITES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?i)(>|\b(set-content|add-content|out-file|tee-object|tee|new-item|ni|sc|ac|copy-item|copy|cp|cpi|xcopy|move-item",
+        r"(?i)>|\b(set-content|add-content|out-file|tee-object|tee|new-item|ni|sc|ac|copy-item|copy|cp|cpi|xcopy|move-item",
         r"|move|mv|mi|rename-item|ren|rni|writealltext|writealllines|writeallbytes|appendalltext|streamwriter|export-\w+)\b",
-        r"|--?o(ut)?(put|file)?\b)[^;\n]*(\.(ps1|psm1|psd1|bat|cmd|vbs|vbe|js|jse|mjs|cjs|wsf|wsh|hta|reg|pyw?|pth|sh|rb|pl|ahk)",
-        r"|\b(package\.json|\w*makefile|justfile|pyproject\.toml|uv\.toml|setup\.cfg|(pytest|tox|mypy)\.ini))([^\w.]|$)",
+        r"|\s--?o(ut)?(put|file)?\b",
     ))
     .expect("a valid pattern")
 });
+static PATCHES: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\bgit\s+(-\S+\s+(\S+\s+)?)*(apply|am)\b").expect("a valid pattern"));
+/// What says nothing about where something goes: output thrown away, and Windows' own folders.
+static PLAIN_PLACES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\d?>+\s*\$null\b|2>&1|\$(home|env:(userprofile|appdata|localappdata|onedrive|temp|tmp))[\\/]")
+        .expect("a valid pattern")
+});
+/// The name of a script or a project file, as Windows takes it: dots and spaces at the end don't count.
+static SCRIPT_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    let project = PROJECT.join("|").replace('.', r"\.");
+    let (shell, code) = (SHELL.join("|"), CODE.join("|"));
+    Regex::new(&format!(r"(?i)(\.({shell}|{code})|(^|[^\w.])({project}))[.\s]*([^\w.\s]|\s|$)"))
+        .expect("a valid pattern")
+});
+static OPEN_ENDING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.\w*[*?\[]").expect("a valid pattern"));
+
+/// Making a script with a command, or turning a file into one, would skip the question for writing it. So a command that
+/// writes is free only when it names no script anywhere, and nothing in it is worked out while it runs.
+fn puts_a_script(command: &str) -> bool {
+    let rest = PLAIN_PLACES.replace_all(command, " ");
+    let hidden = rest.contains(['$', '(', '@', '`']) || OPEN_ENDING.is_match(&rest);
+    PATCHES.is_match(command) || (WRITES.is_match(&rest) && (hidden || SCRIPT_NAME.is_match(&rest)))
+}
+
 static JUST_STARTS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^\s*(python[\d.]*|py|node)\s*$").expect("a valid pattern"));
+/// What's typed into one of these is judged as a command itself.
+static JUST_A_SHELL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^\s*(powershell|pwsh|cmd)\s*$").expect("a valid pattern"));
 
 /// Whether it may start program code nobody has looked at. `typed`: it goes where words may be just words, but also
 /// where a program that was started takes what's typed next.
 fn runs_code(command: &str, typed: bool) -> bool {
     let named = |text: &str| INTERPRETER.is_match(text) || INTERPRETER.is_match(&text.replace(['"', '\''], ""));
-    if !named(command) || (!typed && JUST_STARTS.is_match(command)) {
+    if !named(command) || JUST_A_SHELL.is_match(command) || (!typed && JUST_STARTS.is_match(command)) {
         return false;
     }
     // Prose, unless the word comes first or right after something that starts it.
@@ -655,39 +681,42 @@ fn runs_code(command: &str, typed: bool) -> bool {
     })
 }
 
+/// The name Windows will use: `a.py.` and `a.py::$DATA` are `a.py`.
+fn real_name(path: &Path) -> String {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    name.split(':').next().unwrap_or_default().trim_end_matches(['.', ' ']).to_string()
+}
+
 fn ends_in(path: &Path, kinds: &[&str]) -> bool {
-    path.extension().is_some_and(|e| kinds.iter().any(|kind| e.eq_ignore_ascii_case(kind)))
+    real_name(path).rsplit_once('.').is_some_and(|(_, ending)| kinds.contains(&ending))
 }
 
 const SHELL: &[&str] = &["ps1", "psm1", "bat", "cmd"];
+const CODE: &[&str] = &[
+    "vbs", "vbe", "js", "jse", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "wsf", "wsh", "hta", "reg", "py", "pyw",
+    "pth", "sh", "rb", "pl", "ahk", "psd1", "scr", "com", "exe", "msi", "jar",
+];
+/// Not scripts by their ending, but what's in them gets run.
+const PROJECT: &[&str] = &[
+    "package.json",
+    "makefile",
+    "gnumakefile",
+    "justfile",
+    ".justfile",
+    "pyproject.toml",
+    "uv.toml",
+    "setup.cfg",
+    "pytest.ini",
+    ".pytest.ini",
+    "pytest.toml",
+    ".pytest.toml",
+    "tox.ini",
+    "mypy.ini",
+    ".mypy.ini",
+];
 
 fn script(path: &Path) -> bool {
-    // Not scripts by their ending, but what's in them gets run.
-    let project = [
-        "package.json",
-        "makefile",
-        "gnumakefile",
-        "justfile",
-        ".justfile",
-        "pyproject.toml",
-        "uv.toml",
-        "setup.cfg",
-        "pytest.ini",
-        ".pytest.ini",
-        "tox.ini",
-        "mypy.ini",
-        ".mypy.ini",
-    ];
-    let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    project.contains(&name.as_str())
-        || ends_in(path, SHELL)
-        || ends_in(
-            path,
-            &[
-                "vbs", "vbe", "js", "jse", "mjs", "cjs", "wsf", "wsh", "hta", "reg", "py", "pyw", "sh", "rb", "pl",
-                "ahk", "psd1", "scr", "com", "exe", "msi", "jar", "pth",
-            ],
-        )
+    PROJECT.contains(&real_name(path).as_str()) || ends_in(path, SHELL) || ends_in(path, CODE)
 }
 
 /// Opens as a program by its name, whatever it points to (`act::pick_app`).
@@ -1448,7 +1477,7 @@ mod tests {
             assert!(write("x = 1").asks(Caution::Screen), "{name}");
             assert!(!write("x = 1").asks(Caution::None), "{name}");
         }
-        for name in ["notes.txt", "page.tsx", "data.json", "style.css"] {
+        for name in ["notes.txt", "page.html", "data.json", "style.css"] {
             let write = Plan::Files(FileJob::Write { path: format!(r"C:\code\{name}").into(), text: "x = 1".into() });
             assert!(!write.asks(Caution::Screen), "{name}");
         }
@@ -1590,6 +1619,52 @@ mod tests {
         let there = |keys: &[&str]| Plan::Input(steps_of(keys)).asks_there(&[], Caution::Screen, Place::Terminal);
         assert!(there(&["python", "+enter"]) && there(&["node", "+enter"]));
         assert!(!there(&["I would like to talk about python and node today"]));
+    }
+
+    #[test]
+    fn a_command_that_writes_is_free_only_with_a_target_that_can_be_seen() {
+        for free in [
+            "Copy-Item *.txt C:\\docs",
+            "mkdir new; Move-Item a.pdf new",
+            "Get-Process | Out-File procs.txt",
+            "Get-ChildItem *.py",
+            "Get-ChildItem | Where-Object { $_.Length -gt 5 }",
+            "dir 2>$null",
+            "powershell",
+        ] {
+            assert!(!run(free).asks(Caution::Screen), "{free}");
+        }
+        for asked in [
+            "Set-Content a.py. 'x'",
+            "Set-Content 'a.py..' 'x'",
+            "echo x > \"a.py. \"",
+            "Set-Content a.py::$DATA x",
+            "$n = 'a.py'; Set-Content $n x",
+            "'a.py' | % { Set-Content $_ x }",
+            "Copy-Item notes.txt ('a.p' + 'y')",
+            "Copy-Item @a",
+            "echo x > $n",
+            "ren *.txt *.p*",
+            "ren notes.txt a.p?",
+            "git apply notes.txt",
+            "git am notes.txt",
+            "Get-Content notes.txt | cmd",
+            "Get-Content notes.txt | powershell",
+            "Get-Content notes.txt | & 'cmd.exe'",
+            r"powershell .\notes",
+            "cmd/c notes",
+            "cmd<notes.txt",
+            "Set-Content vite.config.ts x",
+            "echo x > .pytest.toml",
+        ] {
+            assert!(run(asked).asks(Caution::Screen), "{asked}");
+        }
+        for name in ["pytest.toml", ".pytest.toml", "next.config.ts", "a.mts", "a.tsx", "a.py.", "a.py ", "a.py::$DATA"]
+        {
+            let path = Path::new(r"C:\code").join(name);
+            assert!(script(&path), "{name}");
+        }
+        assert!(!script(Path::new(r"C:\code\a.py.txt")) && !script(Path::new(r"C:\code.py\notes")));
     }
 
     #[test]

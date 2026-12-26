@@ -1,6 +1,6 @@
 [package]
 name = "thea-bridge"
-version = "0.4.4"
+version = "0.4.5"
 description = "What THEA may ask of this PC, what it refuses, and how it does the rest. No window code."
 edition = "2021"
 
