@@ -6,6 +6,14 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.4.6 (2026-12-25)
+
+### Fixed
+
+- Typing an ordinary sentence with a word like "move" or "copy" in it no longer asks because of its punctuation (since 0.4.5).
+- A command that writes files can't hide its target behind quotes or signs: only plain characters are free once she has read
+  something.
+
 ## 0.4.5 (2026-12-25)
 
 ### Fixed

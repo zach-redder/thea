@@ -585,7 +585,7 @@ fn counts(typed: &str) -> bool {
 
 /// The same, or hides what it is.
 fn slips_past(command: &str, typed: bool) -> bool {
-    counts(command) || DISGUISED.is_match(command) || puts_a_script(command) || runs_code(command, typed)
+    counts(command) || DISGUISED.is_match(command) || puts_a_script(command, typed) || runs_code(command, typed)
 }
 
 /// What runs program code from a file, whatever the file is called.
@@ -626,18 +626,27 @@ static ONLY_NAMED: LazyLock<Regex> = LazyLock::new(|| {
 /// A command that puts something in a file or gives a file another name.
 static WRITES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?i)>|\b(set-content|add-content|out-file|tee-object|tee|new-item|ni|sc|ac|copy-item|copy|cp|cpi|xcopy|move-item",
-        r"|move|mv|mi|rename-item|ren|rni|writealltext|writealllines|writeallbytes|appendalltext|streamwriter|export-\w+)\b",
-        r"|\s--?o(ut)?(put|file)?\b",
+        r"(?i)>|\b(set-content|add-content|out-file|tee-object|new-item|copy-item|move-item|rename-item|xcopy|writealltext",
+        r"|writealllines|writeallbytes|appendalltext|streamwriter|export-\w+)\b|\s--?o(ut)?(put|file)?\b",
     ))
     .expect("a valid pattern")
+});
+const SHORT_WRITES: &str = r"(tee|ni|sc|ac|copy|cp|cpi|move|mv|mi|ren|rename|rni)\b";
+static WRITES_SHORT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"(?i)\b{SHORT_WRITES}")).expect("a valid pattern"));
+/// In typed text these are also ordinary words, so there they count only where a command can begin.
+static BEGINS_WITH_A_WRITE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r#"(?i)(^|[\r\n;|&(){{}}=@]|\bdo\s)[\s"'&.]*{SHORT_WRITES}"#)).expect("a valid pattern")
 });
 static PATCHES: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\bgit\s+(-\S+\s+(\S+\s+)?)*(apply|am)\b").expect("a valid pattern"));
 /// What says nothing about where something goes: output thrown away, and Windows' own folders.
 static PLAIN_PLACES: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\d?>+\s*\$null\b|2>&1|\$(home|env:(userprofile|appdata|localappdata|onedrive|temp|tmp))[\\/]")
-        .expect("a valid pattern")
+    Regex::new(concat!(
+        r"(?i)\d?>+\s*\$null\b|2>&1|\$(home|env:(userprofile|appdata|localappdata|onedrive|temp|tmp))[\\/]",
+        r"|%(userprofile|appdata|localappdata|onedrive|temp|tmp)%[\\/]",
+    ))
+    .expect("a valid pattern")
 });
 /// The name of a script or a project file, as Windows takes it: dots and spaces at the end don't count.
 static SCRIPT_NAME: LazyLock<Regex> = LazyLock::new(|| {
@@ -646,14 +655,28 @@ static SCRIPT_NAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"(?i)(\.({shell}|{code})|(^|[^\w.])({project}))[.\s]*([^\w.\s]|\s|$)"))
         .expect("a valid pattern")
 });
-static OPEN_ENDING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.\w*[*?\[]").expect("a valid pattern"));
+/// `*.txt` and `docs\*` say what they are; `a.p?` and `a?py` could turn out to be anything.
+fn open_ending(word: &str) -> bool {
+    let name = word.rsplit(['\\', '/']).next().unwrap_or(word);
+    let ending = name.rsplit_once('.').map(|(_, ending)| ending);
+    let wild = |text: &str| text.contains(['*', '?', '[', ']']);
+    wild(word) && name != "*" && ending.is_none_or(|e| e.is_empty() || wild(e))
+}
 
 /// Making a script with a command, or turning a file into one, would skip the question for writing it. So a command that
-/// writes is free only when it names no script anywhere, and nothing in it is worked out while it runs.
-fn puts_a_script(command: &str) -> bool {
+/// writes is free only when it names no script anywhere, and is made of characters that mean just themselves: what else
+/// PowerShell or cmd could work out while it runs isn't listed here, it asks.
+fn puts_a_script(command: &str, typed: bool) -> bool {
     let rest = PLAIN_PLACES.replace_all(command, " ");
-    let hidden = rest.contains(['$', '(', '@', '`']) || OPEN_ENDING.is_match(&rest);
-    PATCHES.is_match(command) || (WRITES.is_match(&rest) && (hidden || SCRIPT_NAME.is_match(&rest)))
+    // Quotes in the middle of a name aren't part of it.
+    let bare = rest.replace(['"', '\''], "");
+    let short = if typed { &*BEGINS_WITH_A_WRITE } else { &*WRITES_SHORT };
+    let any = |found: &dyn Fn(&str) -> bool| found(&rest) || found(&bare);
+    let plain =
+        rest.chars().all(|c| c.is_alphanumeric() || c.is_whitespace() || r#"\/:._-,;&|<>=+*?[]~#'""#.contains(c));
+    PATCHES.is_match(command)
+        || (any(&|text| WRITES.is_match(text) || short.is_match(text))
+            && (!plain || any(&|text| SCRIPT_NAME.is_match(text) || text.split_whitespace().any(open_ending))))
 }
 
 static JUST_STARTS: LazyLock<Regex> =
@@ -1665,6 +1688,48 @@ mod tests {
             assert!(script(&path), "{name}");
         }
         assert!(!script(Path::new(r"C:\code\a.py.txt")) && !script(Path::new(r"C:\code.py\notes")));
+    }
+
+    #[test]
+    fn a_command_that_writes_says_its_target_in_plain_characters() {
+        for free in [
+            r#"Copy-Item "C:\my docs\a b.txt" 'D:\new folder'"#,
+            "Get-Content a.txt, b.txt | Out-File all.txt; dir",
+            "echo hello > notes.txt",
+            "Copy-Item r\u{e9}sum\u{e9}.pdf docs",
+        ] {
+            assert!(!run(free).asks(Caution::Screen), "{free}");
+        }
+        for asked in [
+            "Set-Content a.p\"y\" x",
+            "Set-Content a.\"py\" x",
+            "Set-Content a.p''y x",
+            "Set-Content a.p\u{201c}y\u{201d} x",
+            "Set-Content package\".json\" x",
+            "ren notes.txt a.p\"?\"",
+            "Get-Item notes.txt | Rename-Item -NewName { 'a.p' + 'y' }",
+            "cmd /c copy notes.txt %n%",
+            "copy notes.txt %n%",
+            "copy notes.txt a.p^y",
+            "copy notes.txt a.!x!",
+            "ren notes.txt notes?py",
+            "copy notes.txt a*py",
+            "Rename-Item notes.txt ('a.{0}' -f 'py')",
+        ] {
+            assert!(run(asked).asks(Caution::Screen), "{asked}");
+        }
+        let typed = |words: &str| Plan::Input(steps_of(&[words])).asks_there(&[], Caution::Screen, Place::Starts);
+        for asked in ["copy notes.txt a.py", "dir; move notes.txt a.py", "dir\ncopy notes.txt a.py", "echo x > a.py"] {
+            assert!(typed(asked), "{asked}");
+        }
+        // A sentence isn't a command.
+        for words in
+            ["Should we move it (maybe) to Friday? I'd copy Sam & Jo, 100%!", "Can you copy me on that {draft}?"]
+        {
+            for place in [Place::Terminal, Place::Starts] {
+                assert!(!Plan::Input(steps_of(&[words])).asks_there(&[], Caution::Screen, place), "{words}");
+            }
+        }
     }
 
     #[test]
