@@ -158,6 +158,33 @@ export class Pinch {
   }
 }
 
+const NEAR_PX = 280
+const APART_PX = 560
+
+/** Two pinches on nothing of hers: pulled apart they open the workshop, pushed together they put it away. */
+export class Stretch {
+  private readonly to: 'open' | 'close'
+  private over = false
+
+  private constructor(to: 'open' | 'close') {
+    this.to = to
+  }
+
+  static from(hands: Point[], open: boolean): Stretch | null {
+    if (open) return new Stretch('close')
+    return Stretch.gap(hands) < NEAR_PX ? new Stretch('open') : null
+  }
+
+  private static gap = ([a, b]: Point[]) => Math.hypot(a.x - b.x, a.y - b.y)
+
+  next(hands: Point[]): 'open' | 'close' | null {
+    const gap = Stretch.gap(hands)
+    if (this.over || (this.to === 'open' ? gap < APART_PX : gap > NEAR_PX)) return null
+    this.over = true
+    return this.to
+  }
+}
+
 export type Side =
   'full' | 'left' | 'right' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
 

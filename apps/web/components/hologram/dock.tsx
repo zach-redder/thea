@@ -11,6 +11,7 @@ import type { Conversation } from '@/lib/conversation'
 import { resting, statusLine } from '@/lib/ears'
 import { MODES, type HerState } from '@/lib/her-state'
 import type { Point, Screen } from '@/lib/hologram'
+import { far, type Job } from '@/lib/jobs'
 import { capital } from '@/lib/learned'
 
 const REACH = 112 // from the middle of the orb to the controls
@@ -30,7 +31,7 @@ export function Dock({
   her,
   controls,
   line,
-  helpers,
+  jobs,
   asking,
   protocol,
   open,
@@ -52,7 +53,8 @@ export function Dock({
   controls: Control[]
   /** What she's doing, in a few words. */
   line: string | null
-  helpers: string[]
+  /** The ones she's working on. */
+  jobs: Job[]
   asking: boolean
   /** Movie night, focus: what's on until he ends it. */
   protocol: string | null
@@ -153,7 +155,7 @@ export function Dock({
         <Orb
           calm
           state={talk.orb}
-          helpers={helpers.length}
+          helpers={jobs.length}
           asking={asking}
           className={`size-full transition-[opacity,filter] duration-1000 ${dim ? 'opacity-45 saturate-50' : ''}`}
         />
@@ -173,9 +175,10 @@ export function Dock({
           }}
           {...drag}
         />
-        {helpers.map((task, i) => (
+        {jobs.length > 0 && <Progress jobs={jobs} />}
+        {jobs.map((job, i) => (
           <span
-            key={task + i}
+            key={job.id}
             aria-hidden
             className="turn pointer-events-none absolute -inset-1 [transform-box:border-box]"
             style={{ '--turn': `${5 + i * 1.7}s`, animationDelay: `${-i * 1.3}s` } as CSSProperties}
@@ -272,6 +275,32 @@ function Assembling() {
             { '--spin': `${i % 2 ? 200 : -240}deg`, animationDelay: `${i * 90}ms` } as CSSProperties
           }
         />
+      ))}
+    </svg>
+  )
+}
+
+/** How far each background job is: an arc of its own around her, filling up. */
+function Progress({ jobs }: { jobs: Job[] }) {
+  return (
+    <svg
+      viewBox="0 0 200 200"
+      className="pointer-events-none absolute -inset-3 -rotate-90"
+      fill="none"
+      aria-hidden
+    >
+      {jobs.map((job, i) => (
+        <g key={job.id} strokeWidth="3.5" strokeLinecap="round">
+          <circle cx="100" cy="100" r={84 - i * 6} className="stroke-line/60" />
+          <circle
+            cx="100"
+            cy="100"
+            r={84 - i * 6}
+            pathLength={1}
+            strokeDasharray={`${far(job) ?? 0.04} 1`}
+            className="stroke-glint transition-[stroke-dasharray] duration-1000"
+          />
+        </g>
       ))}
     </svg>
   )

@@ -36,6 +36,7 @@ class ToolContext:
     read_outside: set[str] = field(default_factory=set)
     relaxed: bool = False  # what she has read doesn't make her ask more; the executor sets it
     went_private: bool = False  # a tool switched her to private during this turn
+    job: str | None = None  # the background job this is part of
 
 
 class ToolFailure(RuntimeError):

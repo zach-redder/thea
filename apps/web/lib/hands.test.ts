@@ -7,6 +7,7 @@ import {
   Grip,
   Pinch,
   Snap,
+  Stretch,
   closes,
   reach,
   readHand,
@@ -183,4 +184,16 @@ test('where a snapped window goes', () => {
   assert.deepEqual(snapArea('full', TWO[1]), { left: 2560, top: 174, width: 1920, height: 1080 })
   assert.deepEqual(snapArea('right', TWO[0]), { left: 1280, top: 0, width: 1280, height: 1440 })
   assert.deepEqual(snapArea('bottom-left', TWO[0]), { left: 0, top: 720, width: 1280, height: 720 })
+})
+
+test('two pinches pulled apart open the workshop, and pushed together they close it', () => {
+  const at = (x: number) => ({ x, y: 400 })
+  const pull = Stretch.from([at(900), at(1050)], false)!
+  assert.equal(pull.next([at(850), at(1100)]), null)
+  assert.equal(pull.next([at(600), at(1300)]), 'open')
+  assert.equal(pull.next([at(500), at(1400)]), null) // once
+  // Far apart is a window being resized, unless there's a workshop to put away.
+  assert.equal(Stretch.from([at(300), at(1200)], false), null)
+  const push = Stretch.from([at(300), at(1200)], true)!
+  assert.equal(push.next([at(690), at(850)]), 'close')
 })

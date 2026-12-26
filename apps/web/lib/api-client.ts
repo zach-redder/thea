@@ -1,4 +1,6 @@
 import { keysToCamel, keysToSnake } from '@/lib/case-convert'
+import type { WorkshopView } from '@/lib/hologram'
+import type { Job } from '@/lib/jobs'
 import { inHologram } from '@/lib/layer'
 import type { LiveEvent } from '@/lib/live'
 
@@ -461,6 +463,18 @@ export const theaApi = {
       'POST',
       `/api/v1/protocols/delete?name=${encodeURIComponent(name)}`,
     ),
+
+  jobs: () => request<{ items: Job[] }>('GET', '/api/v1/jobs'),
+  stopJob: (id: string) => request<Job>('POST', `/api/v1/jobs/stop?id=${encodeURIComponent(id)}`),
+  continueJob: (id: string) =>
+    request<Job>('POST', `/api/v1/jobs/continue?id=${encodeURIComponent(id)}`),
+
+  /** Spreads out everything on something over the hologram. Null: what there is to choose from. */
+  openWorkshop: (topic: string | null) =>
+    request<WorkshopView>('POST', '/api/v1/workshop/open', { topic }),
+  /** Opens a file or page that's in the workshop, on the PC. */
+  launch: (opens: string) =>
+    request<{ opened: boolean }>('POST', '/api/v1/workshop/launch', { opens }),
 
   learned: () => request<Learned>('GET', '/api/v1/learned'),
   forgetLearned: () => request<{ deleted: boolean }>('POST', '/api/v1/learned/forget'),

@@ -30,6 +30,42 @@ export type View =
       rows: { label: string; value: string; amount: number | null }[]
     }
   | { kind: 'instrument'; name: 'day' | 'habits' | 'pc' }
+  | WorkshopView
+
+export type WorkshopRow = {
+  label: string
+  value: string
+  at: string | null
+  /** Has a workshop of its own. */
+  topic: string | null
+  /** Can be opened on the PC. */
+  opens: string | null
+}
+export type Trend = {
+  value: number
+  previous: number | null
+  unit: string | null
+  how: 'average' | 'total' | 'latest'
+  since: string
+  points: (number | null)[]
+}
+export type Panel = {
+  id: string
+  title: string
+  look: 'facts' | 'list' | 'tiles' | 'trend'
+  rows: WorkshopRow[]
+  trend: Trend | null
+}
+/** Everything about one thing, spread out (services/agent: runtime/workshop.py). */
+export type WorkshopView = {
+  kind: 'workshop'
+  topic: string | null
+  title: string
+  panels: Panel[]
+  /** Joins what's up already. */
+  more: boolean
+  closed: boolean
+}
 
 export type Shape =
   | View
@@ -38,6 +74,7 @@ export type Shape =
   | { kind: 'reminder'; id: number; text: string }
   | { kind: 'saved'; title: string; text: string }
   | { kind: 'protocols' }
+  | { kind: 'job'; id: string }
 
 export type Item = {
   id: string
@@ -78,8 +115,12 @@ function item(shape: Shape, key: string, now: number, stays: number | null): Ite
   return { id: `h${made++}`, key, shape, born: now, until: stays === null ? null : now + stays }
 }
 
-export function show(view: View | { kind: 'protocols' }, now: number): Item {
-  const key = view.kind === 'instrument' ? view.name : view.kind
+export function show(
+  view: Exclude<Shape, { kind: 'words' | 'alert' | 'reminder' | 'saved' }>,
+  now: number,
+): Item {
+  const key =
+    view.kind === 'instrument' ? view.name : view.kind === 'job' ? `job-${view.id}` : view.kind
   // Steps are for working through.
   const waits = view.kind === 'sheet' && view.look === 'steps'
   return item(view, key, now, waits ? null : LOOK_MS)
@@ -103,7 +144,7 @@ export function fromNote(
 }
 
 export function fromLive(event: LiveEvent, now: number): Item | null {
-  if (event.type === 'show') return show(event.view, now)
+  if (event.type === 'show') return event.view.kind === 'workshop' ? null : show(event.view, now)
   if (event.type === 'remark')
     return fromNote({ title: 'THEA', body: event.text, tag: 'remark' }, now)
   if (event.type === 'changed' && event.title)
@@ -204,6 +245,56 @@ export function arrange(sizes: Size[], orb: Point, screen: Screen): Point[] {
       y += size.height + GAP
     }
     edge += side * (width + GAP)
+  }
+  return places
+}
+
+/** The workshop after one more message about it. Null: put away. */
+export function bench(now: WorkshopView | null, next: WorkshopView): WorkshopView | null {
+  if (next.closed) return null
+  if (!next.more) return next
+  if (!now || now.topic !== next.topic) return now // too late: it's gone, or about something else
+  const fresh = next.panels.filter((p) => !now.panels.some((had) => had.id === p.id))
+  return { ...now, panels: [...now.panels, ...fresh] }
+}
+
+const EDGE = 36 // from the edge of a screen
+const HEAD = 150 // for the title, on the main screen
+const ORB_ROOM = 130
+
+/** Top left corners for the workshop's panels: in columns over every screen, the middle of the main one first. */
+export function spread(sizes: Size[], screens: Screen[], orb: Point): Point[] {
+  const wide = Math.max(1, ...sizes.map((s) => s.width))
+  const columns = screens.flatMap((s) => {
+    const count = Math.max(1, Math.floor((s.width - 2 * EDGE + GAP) / (wide + GAP)))
+    const left = s.left + (s.width - count * (wide + GAP) + GAP) / 2
+    return Array.from({ length: count }, (_, i) => {
+      const x = left + i * (wide + GAP)
+      let [top, bottom] = [s.top + (s.main ? HEAD : EDGE), s.top + s.height - EDGE]
+      const above = within(orb, s) && x < orb.x + ORB_ROOM && x + wide > orb.x - ORB_ROOM
+      if (above && orb.y > s.top + s.height / 2) bottom = Math.min(bottom, orb.y - ORB_ROOM)
+      else if (above) top = Math.max(top, orb.y + ORB_ROOM)
+      const off = Math.abs(x + wide / 2 - (s.left + s.width / 2)) / s.width
+      return { x, top, bottom, order: (s.main ? 0 : 1) + off, used: 0, held: [] as number[] }
+    })
+  })
+  sizes.forEach((size, index) => {
+    // The emptiest column that has room; among equals the one nearest to the middle.
+    const load = (c: (typeof columns)[0]) => {
+      const room = c.bottom - c.top
+      return (c.used + size.height > room ? 10 : 0) + c.used / room + c.order / 100
+    }
+    const column = columns.reduce((best, c) => (load(c) < load(best) ? c : best))
+    column.held.push(index)
+    column.used += size.height + GAP
+  })
+  const places: Point[] = []
+  for (const c of columns) {
+    let y = c.top + Math.max(0, c.bottom - c.top - c.used + GAP) / 3
+    for (const index of c.held) {
+      places[index] = { x: c.x + (wide - sizes[index].width) / 2, y }
+      y += sizes[index].height + GAP
+    }
   }
   return places
 }

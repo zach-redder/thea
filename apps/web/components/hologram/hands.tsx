@@ -17,6 +17,7 @@ import {
   snapArea,
   Steady,
   type Area,
+  Stretch,
   type Side,
 } from '@/lib/hands'
 import { speedOf, type Point, type Screen, type Step } from '@/lib/hologram'
@@ -33,6 +34,7 @@ const HELP = [
   ['Pinch and move', 'Carry, or snap at an edge'],
   ['Two fingers up', 'Scroll'],
   ['Both hands', 'Resize'],
+  ['Pull a pinch apart', 'Workshop'],
 ]
 const AIM_MS = 80 // a hand moves a little while it closes: it meant where it was before
 const AHEAD_MS = 40
@@ -47,6 +49,10 @@ export type Holding = {
   put: (id: string, to: Area) => void
   drop: (id: string, at: Area, speed: Point) => void
   tap: () => void
+  /** Two pinches pulled apart, or pushed together while the workshop is up. */
+  stretch: () => void
+  /** The workshop is up. */
+  bench: boolean
 }
 
 type Seen = {
@@ -65,6 +71,7 @@ type Scroll = { slot: number; at: Point; y: number; box: Element | null; speed: 
 type Held =
   | { kind: 'press'; pinch: Pinch }
   | { kind: 'reaching' }
+  | { kind: 'stretch'; pull: Stretch }
   | { kind: 'button'; button: HTMLElement }
   | { kind: 'thing' | 'window'; id: string; grip: Grip; path: Step[]; far: number }
 
@@ -352,7 +359,13 @@ export function Hands({
       roll(ms)
       if (held?.kind === 'press') {
         const { pinch } = held
-        if (by.length === 2 || pinch.move(seen[by[0]].point)) lift(pinch.at)
+        const hands = by.map((slot) => seen[slot].point)
+        const pull = hands.length === 2 && Stretch.from(hands, latest.current.holding.bench)
+        if (pull) held = { kind: 'stretch', pull }
+        else if (hands.length === 2 || pinch.move(hands[0])) lift(pinch.at)
+      }
+      if (held?.kind === 'stretch' && by.length === 2) {
+        if (held.pull.next(by.map((slot) => seen[slot].point))) latest.current.holding.stretch()
       }
       if (held && 'grip' in held) {
         const hands = by.map((slot) => seen[slot].point)

@@ -118,6 +118,10 @@ See [modes-and-commands.md](modes-and-commands.md).
 | GET | `/api/v1/protocols` | n/a | `{active, items: [{name, steps, mood, quiet}]}` |
 | POST | `/api/v1/protocols/run` | `{name}` | Start that one, or with null end the one that's on → `{said}` |
 | POST | `/api/v1/protocols/delete` | `?name=` | Remove one |
+| GET | `/api/v1/jobs` | n/a | Background jobs, oldest first: `{items: [{id, title, state, steps, done, now, notes, report, told, tell_at, started_at, ended_at}]}` |
+| POST | `/api/v1/jobs/stop`, `/api/v1/jobs/continue` | `?id=` | Pause one, or go on from where it was. 404 and 409 when that isn't possible |
+| POST | `/api/v1/workshop/open` | `{topic}` | Spread out everything on it over the hologram; null shows the choice. 404 when there's nothing, or no hologram |
+| POST | `/api/v1/workshop/launch` | `{opens}` | Open a file or page that's in the workshop now |
 | GET, POST | `/api/v1/permissions` | `{relaxed}` | How much she asks ([ADR 0025](decisions/0025-relaxed-and-a-spoken-yes.md)); the `desktop_control` row's `requires_confirm`, turned around |
 | GET | `/api/v1/preferences` | n/a | How she should be: `{items: [{id, text}]}`, in the order asked |
 | POST | `/api/v1/preferences` | `{text}` | Add one, at most 200 characters; 422 says what's wrong |

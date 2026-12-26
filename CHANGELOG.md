@@ -6,6 +6,17 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.9.0 (2026-12-26)
+
+- **Long jobs you can watch.** "Look into this and tell me tonight": she makes a plan, works through it in the background for up to an
+  hour, and tells you when you asked to hear it. A panel shows the steps, a progress bar, what she's doing and what she found,
+  and an arc around the orb fills up. Stop one and continue it later. A restart no longer loses it. They're on the Today page too.
+- **The workshop.** "Pull up everything on ..." spreads a project over both screens: records, memories, calendar, reminders, pull
+  requests, files and what's connected. Grab, throw and resize it all, open files from it, or press a tile to go on to the next thing.
+- **It isn't only for projects:** people, goals, places, health with a month of numbers, your wardrobe, your home, and you.
+- Open it by voice, with Ctrl+Alt+W, from the wheel, or with your hands: pinch both close together and pull them apart.
+- The panel you touch now comes to the front.
+
 ## 0.8.0 (2026-12-25)
 
 - **She reacts at once.** When an answer takes a moment you hear "on it" or "let's see" right away instead of silence.

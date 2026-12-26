@@ -66,6 +66,23 @@ can be touched (`layer_solid`); the app watches the pointer and lets everything 
 as `act` events, notes as `note`, and what she shows over the live channel. Only this window, only on her own
 address, may call those few commands.
 
+### Jobs
+
+When she takes on something long, a panel shows her plan as steps with a progress bar, what she's doing right now and what she
+has found. It folds away after a while; an arc around the orb keeps filling. The wheel's **Jobs** brings it back, and the
+Today page has them all. **Stop** keeps what there is, **Continue** goes on from there.
+
+### The workshop
+
+"Pull up everything on the kite" spreads it out over both screens: what's on record, what she remembers, the calendar,
+reminders, pull requests, files on this PC, and what's connected to it. It works for projects, people, goals and places,
+for whole kinds ("my goals"), and for health, wardrobe, home, routines, skills and you. Without a topic it shows all of
+that to choose from.
+
+- Grab, throw, scroll to resize, close: like every panel. What you touch comes to the front.
+- Press a tile to spread that out instead, a file or pull request to open it, any other line to pull it out on its own.
+- Ctrl+Alt+W, the wheel, two hands, or "put it away" close it.
+
 ### Keys
 
 They work in every program. Change or clear them under **Keys and mouse** in the tray menu, or in the orb's mode menu.
@@ -79,6 +96,7 @@ They work in every program. Change or clear them under **Keys and mouse** in the
 | Ctrl+Alt+L | Have her look at the screen |
 | Ctrl+Alt+D | Your day |
 | Ctrl+Alt+P | This computer |
+| Ctrl+Alt+W | Open or put away the workshop |
 | Ctrl+Alt+Backspace | Clear her panels |
 | Ctrl+Alt+S | Asleep, or awake again |
 | Ctrl+Alt+G | Use your hands |
@@ -90,8 +108,8 @@ keyboard only Stop works.
 
 ### The wheel
 
-Hold the middle mouse button anywhere and the orb comes to the pointer with nine options around it: talk, type, look at the
-screen, your day, protocols, dashboard, clear, hands, microphone. Move towards one and let go. Letting go in the middle closes it.
+Hold the middle mouse button anywhere and the orb comes to the pointer with its options around it: talk, type, look at the
+screen, your day, protocols, workshop, jobs (when there are any), dashboard, clear, hands, microphone. Move towards one and let go. Letting go in the middle closes it.
 Clicking and dragging with the middle button work as always. It can be switched off where the keys are.
 
 ### Hands
@@ -106,6 +124,7 @@ Switched on, the webcam follows your hands and two rings show where they are.
 | Let go of a window at the top of a screen, a side or a corner | Fills the screen, half of it or a quarter |
 | Hold two fingers up and move | Scrolls what's under your hand |
 | Do it with both hands | Gets bigger or smaller as you pull them apart |
+| Pinch with both hands close together, then pull them apart | Opens the workshop; pushing them together puts it away |
 | Let go of a panel while moving | Throws it |
 | Pinch the orb and let go | The same as tapping it |
 

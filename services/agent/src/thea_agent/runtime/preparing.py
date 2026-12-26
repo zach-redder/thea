@@ -89,6 +89,32 @@ def rank(paths: Sequence[str], words: Sequence[str]) -> list[str]:
     return sorted(own, key=order)[:MAX_FOUND]
 
 
+async def find_files(link: Link, places: Sequence[str], words: Sequence[str], now: datetime) -> list[str]:
+    """What has one of these words in its name, on his PC."""
+
+    async def one(place: str, word: str) -> list[str]:
+        arguments: dict[str, object] = {"do": "search", "path": place, "name": word}
+        try:
+            result = await link.ask(DesktopAction.FILES, arguments, since=now, limit_s=SEARCH_S, caution=Caution.NONE)
+        except ToolFailure:
+            return []
+        return [] if isinstance(result, str) or result.status != "done" else result.output.splitlines()
+
+    found = await asyncio.gather(*(one(place, word) for place in places for word in words))
+    return [line.strip() for lines in found for line in lines]
+
+
+async def open_on_pc(link: Link, target: str, now: datetime) -> bool:
+    kind = "url" if target.startswith("https://") else "file"
+    try:
+        result = await link.ask(
+            DesktopAction.OPEN, {"kind": kind, "target": target}, since=now, limit_s=OPEN_S, caution=Caution.NONE
+        )
+    except ToolFailure:  # the app only opens folders and documents, and says so
+        return False
+    return not isinstance(result, str) and result.status == "done"
+
+
 class Preparing:
     def __init__(
         self,
@@ -127,12 +153,12 @@ class Preparing:
             return
         if not await companion.reception.allows("prepared", now):
             return
-        found = rank(await self._search(words, now), words)
+        found = rank(await find_files(self._link, self._places(), words, now), words)
         pick = await self._pick(event, found, now, model) if found else None
         if pick is None or not companion.here or await companion.busy():
             return
         chosen = [found[n - 1] for n in dict.fromkeys(pick.open) if 1 <= n <= len(found)][:MAX_OPENED]
-        opened = [path for path in chosen if await self._open(path, now)]
+        opened = [path for path in chosen if await open_on_pc(self._link, path, now)]
         if not opened:
             return
         text = " ".join(pick.say.split())
@@ -154,20 +180,6 @@ class Preparing:
             if await self._redis.set(f"prepared:{name}", "1", nx=True, ex=24 * 3600):
                 return event
         return None
-
-    async def _search(self, words: list[str], now: datetime) -> list[str]:
-        async def one(place: str, word: str) -> list[str]:
-            arguments: dict[str, object] = {"do": "search", "path": place, "name": word}
-            try:
-                result = await self._link.ask(
-                    DesktopAction.FILES, arguments, since=now, limit_s=SEARCH_S, caution=Caution.NONE
-                )
-            except ToolFailure:
-                return []
-            return [] if isinstance(result, str) or result.status != "done" else result.output.splitlines()
-
-        found = await asyncio.gather(*(one(place, word) for place in self._places() for word in words))
-        return [line.strip() for lines in found for line in lines]
 
     async def _pick(self, event: Event, found: list[str], now: datetime, model: str) -> Pick | None:
         assert isinstance(event.start, datetime)
@@ -193,12 +205,3 @@ class Preparing:
         except LLMUnavailable as err:
             logger.warning("couldn't get things ready: %s", err)
             return None
-
-    async def _open(self, path: str, now: datetime) -> bool:
-        try:
-            result = await self._link.ask(
-                DesktopAction.OPEN, {"kind": "file", "target": path}, since=now, limit_s=OPEN_S, caution=Caution.NONE
-            )
-        except ToolFailure:  # the app only opens folders and documents, and says so
-            return False
-        return not isinstance(result, str) and result.status == "done"

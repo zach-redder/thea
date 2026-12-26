@@ -30,8 +30,8 @@ from thea_agent.memory.retrieval import Recalled
 from thea_agent.runtime import context_builder
 from thea_agent.runtime.context_builder import ClaudeRequest, LiveContext, MemoryNote, PromptLayers, Turn
 from thea_agent.runtime.delivery import Tone, Tones, untoned
-from thea_agent.runtime.helpers import Report
 from thea_agent.runtime.intent_router import asks_for_action, route
+from thea_agent.runtime.jobs import Job, Report, so_far
 from thea_agent.runtime.modes import OFF_REPLY, REPLIES, wanted
 from thea_agent.runtime.persona_guard import find_banned
 from thea_agent.runtime.phone import phone_lines
@@ -75,6 +75,7 @@ DEEP_REPLY_WORDS = 60
 # Tool rounds per turn before she stops and says so; a runaway loop costs money on every round.
 MAX_TOOL_ROUNDS = 12
 PC_TOOL_ROUNDS = 30  # looking and clicking takes many small steps
+JOB_ROUNDS = 80
 PC_REPLY_TOKENS = 4000  # room to write a file
 TOOL_TURN_TOKENS = 1000  # a tool's arguments have to fit too, however short the reply
 # Work on the PC that takes judgment: from here on the better model does it.
@@ -83,7 +84,8 @@ KEEPS_WHAT_WAS_SAID = frozenset({"memory_manage", "personal_records", "transcrip
 # How she should be is between her and Zach, and a helper started in private may finish after it.
 NOT_FOR_HELPERS = frozenset(
     {
-        *("helpers_start", "helpers_status", "mode_switch", "preference_save", "preference_forget"),
+        *("job_start", "job_status", "job_stop", "job_continue"),
+        *("mode_switch", "preference_save", "preference_forget"),
         *("protocol_run", "protocol_save", "protocol_remove"),
     }
 )
@@ -126,7 +128,9 @@ CHECK_ACTED = (
 HELPER = (
     "You're working on this by yourself in the background; they're busy with something else and can't answer you.\n"
     "<job>\n{task}\n</job>\n"
-    "Do all of it with your tools. When something fails, try another way. Check the result before you call it done. "
+    "{so_far}First give your plan with job_progress, three to seven steps in a few words each. Then do all of it with "
+    "your tools, and say with job_progress each time a step is done and what you found that matters. When something "
+    "fails, try another way. Check the result before you call it done. "
     "Then write the one message they'll get from you: what came of it, in one to four sentences, said as you'd say it "
     "to them. Say plainly what you couldn't do. If there's a lot to read, put it in a file and say where it is."
 )
@@ -645,12 +649,10 @@ class TurnRunner:
             # Only ever added to: the model refuses a history that changed under its own thinking.
             work.messages.append({"role": "user", "content": results})
 
-    async def work_alone(
-        self, task: str, session_id: int, careful: bool, on_event: Callable[[TurnEvent], None]
-    ) -> Report:
-        """One job handed to a helper: the same tools and instructions, its own thread of thought, and only its
+    async def work_alone(self, job: Job, on_event: Callable[[TurnEvent], None]) -> Report:
+        """A job in the background: the same tools and instructions, its own thread of thought, and only its
         report comes back. It can't hand work on."""
-        now = self._clock()
+        now, session_id = self._clock(), job.session_id
 
         def read() -> tuple[ConfigSnapshot | None, PromptLayers, dict[str, ToolGroup], bool]:
             with transaction(self._factory) as session:
@@ -671,18 +673,20 @@ class TurnRunner:
             ChannelKind.DESKTOP,
             live,
             history=[],
-            user_message=HELPER.format(task=task),
+            user_message=HELPER.format(task=job.task, so_far=f"{before}\n" if (before := so_far(job)) else ""),
             tools=self._tools.registry.definitions(listed),
         )
-        ctx = ToolContext(session_id=session_id, now=now, timezone=config.timezone, location=config.location)
-        if careful:
+        ctx = ToolContext(
+            session_id=session_id, now=now, timezone=config.timezone, location=config.location, job=job.id
+        )
+        if job.careful:
             ctx.read_outside.add("the task")
-        work = _Work(list(request.messages), model, PC_TOOL_ROUNDS, better=config.default_model, effort="medium")
+        work = _Work(list(request.messages), model, JOB_ROUNDS, better=config.default_model, effort="medium")
         able = [name for name in listed if name not in NOT_FOR_HELPERS]
         if private:  # it may outlast the mode, and what was said in private is never written down
             specs = {name: self._tools.registry.get(name) for name in able}
             able = [name for name, spec in specs.items() if spec is not None and spec.group not in KEEPS_WHAT_WAS_SAID]
-        async for event in self._work(work, request, ctx, groups, able, max_tokens=PC_REPLY_TOKENS, asked=task):
+        async for event in self._work(work, request, ctx, groups, able, max_tokens=PC_REPLY_TOKENS, asked=job.task):
             if not isinstance(event, TextDelta):
                 on_event(event)
         if work.failed is not None or not (work.texts or work.ending):

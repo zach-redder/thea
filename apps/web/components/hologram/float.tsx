@@ -18,6 +18,7 @@ export function Float({
   carried,
   side,
   leaving,
+  layer,
   onSize,
   onScale,
   onHold,
@@ -34,6 +35,8 @@ export function Float({
   carried: boolean
   side: 1 | -1
   leaving: boolean
+  /** Higher lies on top. */
+  layer: number
   onSize: (size: Size) => void
   onScale: (scale: number) => void
   onHold: (held: boolean) => void
@@ -87,6 +90,7 @@ export function Float({
       style={
         {
           '--side': side,
+          zIndex: layer || undefined,
           transform: `translate(${at?.x ?? 0}px, ${at?.y ?? 0}px) scale(${scale})`,
           transformOrigin: '0 0',
           opacity: at ? 1 : 0, // still being measured. Not `visibility`: the chat takes the keyboard meanwhile

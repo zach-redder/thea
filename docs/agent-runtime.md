@@ -92,11 +92,14 @@ do it or to say plainly that it wasn't. When one way fails she's told to look fo
 **Words that may not be for her.** Heard without her name, a turn may be answered with only `PASS`. Then nothing is
 said, and the words are removed from the conversation, however the turn ended.
 
-## Helpers
+## Jobs
 
-A long job goes to a helper (`helpers_start`): the same model and tools in a turn of its own, while she keeps
-talking. Its result comes back as a remark she can use. A helper can't start helpers or switch modes. What it read
-from other people counts as outside text for whoever uses the result, and in private mode it writes nothing down.
+Long work becomes a job (`job_start`): the same model and tools in a turn of its own for up to an hour, while she keeps
+talking. It gives a plan first, ticks off its steps and notes what it finds (`job_progress`), which every open screen
+shows as a `jobs` event. It goes on after a restart. Its result comes back as a remark she can use, at once or at the time
+asked for (`tell_at`). `job_stop` and `job_continue` pause it and go on. A job can't start jobs or switch modes. What it
+read from other people counts as outside text for whoever uses the result, and in private mode it writes nothing down.
+See [ADR 0030](decisions/0030-jobs-and-the-workshop.md).
 
 ## What she knows about Zach
 

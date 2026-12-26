@@ -1,5 +1,6 @@
 import type { Mode, PendingApproval, StreamEvent } from '@/lib/api-client'
 import type { View } from '@/lib/hologram'
+import type { Job } from '@/lib/jobs'
 
 type RoomState = 'idle' | 'listening' | 'hearing' | 'speaking'
 
@@ -17,8 +18,8 @@ export type LiveEvent =
   | { type: 'changed'; area: string; title?: string | null; detail?: string | null }
   /** Something to look at while she talks; the hologram shows it. */
   | { type: 'show'; view: View }
-  /** What her helpers are working on; empty once they're done. */
-  | { type: 'helpers'; tasks: string[] }
+  /** All of her background jobs, whenever something about one changes. */
+  | { type: 'jobs'; jobs: Job[] }
   /** Movie night, focus: which protocol is on now. Null: back to normal. */
   | { type: 'protocol'; name: string | null }
   | StreamEvent

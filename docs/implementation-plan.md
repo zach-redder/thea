@@ -495,7 +495,7 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
 - [x] Claude Code dispatch: start a session (always confirmed), report back when it
   finishes.
 - [x] Far fewer questions: deleting, sending and what can't be judged ask, the rest just
-  happens (ADR 0020). She checks her own claims and hands long jobs to helpers.
+  happens (ADR 0020). She checks her own claims and hands long jobs to helpers (since 0.9.0 jobs with a plan, progress and a restart, ADR 0030).
 - [x] One THEA: a mode switched anywhere shows everywhere; awake, Zach's voice needs no
   name; she runs in the background without the app (`just thea start`).
 - [x] About you: what she knows of Zach's life, to fill in and correct; the short version

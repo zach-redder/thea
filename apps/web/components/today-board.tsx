@@ -5,15 +5,37 @@ import { useEffect, useState } from 'react'
 
 import { DayDial } from '@/components/day-dial'
 import { HabitRing, streakText } from '@/components/habit-ring'
+import { JobCard } from '@/components/job-card'
 import { LoadGate } from '@/components/load-gate'
 import { ProjectTiles } from '@/components/project-tiles'
 import { ReminderList } from '@/components/reminder-list'
 import { theaApi, type AgendaItem, type Habit, type Today } from '@/lib/api-client'
 import { formatDay, formatTime } from '@/lib/dates'
 import { useHabitLog } from '@/lib/use-habit-log'
+import { useJobs } from '@/lib/use-jobs'
 import { useLoaded } from '@/lib/use-loaded'
 
 const LINK = 'font-semibold text-arc underline-offset-4 hover:underline'
+
+/** What she's working on in the background, the newest first. */
+function JobList() {
+  const jobs = useJobs().toReversed()
+  if (jobs.length === 0) return null
+  return (
+    <section aria-labelledby="jobs" className="flex flex-col gap-3">
+      <h2 id="jobs" className="text-lg font-semibold">
+        In the background
+      </h2>
+      <ul className="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
+        {jobs.map((job) => (
+          <li key={job.id} className="frame p-6">
+            <JobCard job={job} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 /** The daily glance: what's on, what's left to do, what's new. */
 export function TodayBoard() {
@@ -35,6 +57,7 @@ export function TodayBoard() {
         </h1>
         {data && <p className="text-muted">{glance(data)}</p>}
       </header>
+      {state !== 'unpaired' && <JobList />}
       {(state !== 'ready' || !data) && (
         <LoadGate state={state} error={error} onRetry={reload} rows={4} />
       )}

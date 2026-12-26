@@ -19,6 +19,7 @@ from thea_agent.api.v1 import (
     transcripts,
     triggers,
     voice,
+    workbench,
 )
 from thea_agent.core.security import require_token
 
@@ -40,6 +41,7 @@ for module in (
     modes,
     transcripts,
     records,
+    workbench,
 ):
     router.include_router(module.router, dependencies=[Depends(require_token)])
 # Browsers can't send headers on a WebSocket, so /ws checks the token in its first message (realtime.py).

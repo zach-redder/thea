@@ -5,11 +5,13 @@ import { useEffect, useState } from 'react'
 import { DayDial } from '@/components/day-dial'
 import { HabitRing } from '@/components/habit-ring'
 import { Icon } from '@/components/icons'
+import { JobCard } from '@/components/job-card'
 import { Protocols } from '@/components/protocols'
 import { theaApi } from '@/lib/api-client'
 import { formatDay, formatTime } from '@/lib/dates'
 import type { Shape, View } from '@/lib/hologram'
 import { useHabitLog } from '@/lib/use-habit-log'
+import { useJobs } from '@/lib/use-jobs'
 import { useLoaded } from '@/lib/use-loaded'
 import { useNow } from '@/lib/use-now'
 import { useTold } from '@/lib/use-told'
@@ -37,6 +39,10 @@ export function Instrument({ shape, onDone }: { shape: Shape; onDone: () => void
           <Protocols brief />
         </section>
       )
+    case 'job':
+      return <OneJob id={shape.id} />
+    case 'workshop':
+      return null // spread out by the page itself
     case 'words':
       return (
         <div className="max-w-sm min-w-48">
@@ -51,6 +57,11 @@ export function Instrument({ shape, onDone }: { shape: Shape; onDone: () => void
     case 'saved':
       return <Saved {...shape} />
   }
+}
+
+function OneJob({ id }: { id: string }) {
+  const job = useJobs().find((j) => j.id === id)
+  return <div className="w-88">{job && <JobCard job={job} />}</div>
 }
 
 function Heading({ children }: { children: React.ReactNode }) {

@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, SerializeAsAny
@@ -53,11 +54,28 @@ class LiveShow(BaseModel):
     view: SerializeAsAny[BaseModel]  # tools/views.py
 
 
-class LiveHelpers(BaseModel):
-    """What her helpers are working on right now; empty once they're all done."""
+class JobView(BaseModel):
+    """A background job, as the screen shows it."""
 
-    type: Literal["helpers"] = "helpers"
-    tasks: list[str]
+    id: str
+    title: str
+    state: Literal["running", "paused", "done", "failed"]
+    steps: list[str]
+    done: int
+    now: str
+    notes: list[str]
+    report: str
+    told: bool
+    tell_at: datetime | None
+    started_at: datetime
+    ended_at: datetime | None
+
+
+class LiveJobs(BaseModel):
+    """All of her background jobs, whenever something about one changes."""
+
+    type: Literal["jobs"] = "jobs"
+    jobs: list[JobView]
 
 
 class LiveProtocol(BaseModel):

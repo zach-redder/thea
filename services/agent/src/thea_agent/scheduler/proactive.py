@@ -42,6 +42,8 @@ NUDGE_JOB = "nudges"
 NUDGE_EVERY_SECONDS = 60
 MOMENT_JOB = "moments"
 MOMENT_EVERY_SECONDS = 60
+JOBS_JOB = "background_jobs"
+JOBS_EVERY_SECONDS = 20
 PREPARE_JOB = "prepare"
 PREPARE_EVERY_SECONDS = 60
 REMINDER_JOB = "reminders"
@@ -104,6 +106,7 @@ def build_scheduler(
     nudges: Reminders | None = None,
     moments: Reminders | None = None,
     preparing: Sequence[Reminders] = (),
+    jobs: Reminders | None = None,
     recording: Recording | None = None,
     on: Callable[[], Awaitable[bool]] = _always,
 ) -> AsyncIOScheduler:
@@ -160,6 +163,15 @@ def build_scheduler(
             IntervalTrigger(seconds=MOMENT_EVERY_SECONDS, timezone=UTC),
             id=MOMENT_JOB,
             name=MOMENT_JOB,
+            max_instances=1,
+            coalesce=True,
+        )
+    if jobs is not None:
+        scheduler.add_job(
+            _guarded(JOBS_JOB, _firing(jobs), on),
+            IntervalTrigger(seconds=JOBS_EVERY_SECONDS, timezone=UTC),
+            id=JOBS_JOB,
+            name=JOBS_JOB,
             max_instances=1,
             coalesce=True,
         )

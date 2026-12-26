@@ -10,6 +10,7 @@ import { Float, LARGEST, SMALLEST } from '@/components/hologram/float'
 import { Hands, type Holding } from '@/components/hologram/hands'
 import { Instrument } from '@/components/hologram/instruments'
 import { Wheel, type Option } from '@/components/hologram/wheel'
+import { WorkshopPanel } from '@/components/hologram/workshop'
 import { Transcript } from '@/components/transcript'
 import { theaApi, type Mode, type PendingApproval } from '@/lib/api-client'
 import { conversation, useConversation, type Conversation } from '@/lib/conversation'
@@ -18,6 +19,7 @@ import { herState, lookAgain } from '@/lib/her-state'
 import {
   add,
   arrange,
+  bench as benchAfter,
   expire,
   fromLive,
   fromNote,
@@ -25,12 +27,14 @@ import {
   home,
   screenAt,
   show,
+  spread,
   staysFor,
   roomySide,
   type Item,
   type Point,
   type Screen,
   type Size,
+  type WorkshopView,
 } from '@/lib/hologram'
 import {
   hide,
@@ -44,8 +48,10 @@ import {
   type Act,
   type Turn,
 } from '@/lib/layer'
+import { news } from '@/lib/jobs'
 import { play } from '@/lib/sound'
 import { useApiToken } from '@/lib/use-api-token'
+import { useJobs } from '@/lib/use-jobs'
 import { errorText } from '@/lib/use-loaded'
 import { useHerState } from '@/lib/use-her-state'
 import { aimed, wheelAt } from '@/lib/wheel'
@@ -99,13 +105,15 @@ export function Hologram() {
   const [shown, setShown] = useState(true) // the app hides it while he's in the dashboard or a game
   const [scales, setScales] = useState<Record<string, number>>({})
   const [byHand, setByHand] = useState(false)
+  const [front, setFront] = useState<string | null>(null) // what was touched last lies on top
   const [carried, setCarried] = useState<string | null>(null)
   const [wheel, setWheel] = useState<{ press: Point; at: Point } | null>(null)
   const [aim, setAim] = useState<number | null>(null)
   const [picked, setPicked] = useState<number | null>() // undefined: still open
   const [flying, setFlying] = useState(false)
   const [doing, setDoing] = useState<string | null>(null)
-  const [helpers, setHelpers] = useState<string[]>([])
+  const [bench, setBench] = useState<WorkshopView | null>(null)
+  const jobs = useJobs()
   const [protocol, setProtocol] = useState<string | null>(null)
   const [shock, setShock] = useState<{ id: number; name: string | null } | null>(null)
   const held = useRef(false)
@@ -117,9 +125,9 @@ export function Hologram() {
     if (next) setItems((all) => add(all, next, Date.now()))
   }, [])
   const unfold = useCallback(
-    (name: 'day' | 'pc') => {
+    (...what: Parameters<typeof show>[0][]) => {
       play('open')
-      put(show({ kind: 'instrument', name }, Date.now()))
+      what.forEach((shape) => put(show(shape, Date.now())))
     },
     [put],
   )
@@ -159,6 +167,10 @@ export function Hologram() {
     }
   }, [put])
 
+  const latestJobs = useRef(jobs)
+  useEffect(() => {
+    latestJobs.current = jobs
+  }, [jobs])
   const latest = useRef(items)
   useEffect(() => {
     latest.current = items
@@ -169,7 +181,27 @@ export function Hologram() {
     let quiet: ReturnType<typeof setTimeout> | undefined
     const stops = [
       conversation.overhear((event) => {
-        if (event.type === 'helpers') setHelpers(event.tasks)
+        if (event.type === 'jobs') {
+          const ids = news(latestJobs.current, event.jobs)
+          if (ids.length) play('open')
+          ids.forEach((id) => put(show({ kind: 'job', id }, Date.now())))
+        }
+        // The job's own panel shows it.
+        if (
+          event.type === 'remark' &&
+          latestJobs.current.some((j) => j.report === event.text && !j.told)
+        )
+          return
+        if (event.type === 'show' && event.view.kind === 'workshop') {
+          const { view } = event
+          if (!view.more) {
+            play(view.closed ? 'close' : 'triumph')
+            setPlaces((all) =>
+              Object.fromEntries(Object.entries(all).filter(([id]) => !id.startsWith('bench-'))),
+            )
+          }
+          return setBench((now) => benchAfter(now, view))
+        }
         if (event.type === 'protocol') {
           setProtocol(event.name)
           setShock((last) => ({ id: (last?.id ?? 0) + 1, name: event.name }))
@@ -314,6 +346,10 @@ export function Hologram() {
     }
     lookAgain()
   }
+  const shut = () => {
+    play('close')
+    setBench(null)
+  }
   const asleep = resting(talk.her)
   const acts: Record<string, () => void> = {
     talk: () => conversation.tap(),
@@ -330,20 +366,23 @@ export function Hologram() {
       keys(true)
     },
     look: () => conversation.sendTyped(LOOK),
-    day: () => unfold('day'),
-    pc: () => unfold('pc'),
-    protocols: () => {
-      play('open')
-      put(show({ kind: 'protocols' }, Date.now()))
-    },
+    day: () => unfold({ kind: 'instrument', name: 'day' }),
+    pc: () => unfold({ kind: 'instrument', name: 'pc' }),
+    protocols: () => unfold({ kind: 'protocols' }),
     normal: () => {
       theaApi
         .runProtocol(null)
         .then((done) => say(done.said))
         .catch((err: unknown) => say(errorText(err)))
     },
+    workshop: () => {
+      if (bench) return shut()
+      theaApi.openWorkshop(null).catch((err: unknown) => say(errorText(err)))
+    },
+    jobs: () => unfold(...jobs.slice(-3).map((j) => ({ kind: 'job' as const, id: j.id }))),
     clear: () => {
       play('close')
+      setBench(null)
       closeChat()
       said.fold()
       setPlaces({})
@@ -367,6 +406,13 @@ export function Hologram() {
     protocol
       ? { icon: 'protocol', label: `End ${protocol}`, lit: true, run: acts.normal }
       : { icon: 'protocol', label: 'Protocols', run: acts.protocols },
+    {
+      icon: 'workshop',
+      label: bench ? 'Put the workshop away' : 'Workshop',
+      lit: bench !== null,
+      run: acts.workshop,
+    },
+    ...(jobs.length ? [{ icon: 'jobs', label: 'Jobs', run: acts.jobs } as const] : []),
     { icon: 'open', label: 'Dashboard', run: acts.dashboard },
     { icon: 'clear', label: 'Clear the screen', run: acts.clear },
     {
@@ -441,14 +487,35 @@ export function Hologram() {
     { icon: 'hide', label: 'Hide. The tray icon brings her back', press: hide },
   ]
 
-  type Slot = { id: string; at?: Point; node: React.ReactNode; close: () => void }
+  type Slot = {
+    id: string
+    at?: Point
+    bench?: boolean
+    node: React.ReactNode
+    close: () => void
+  }
   const own = (id: string, node: React.ReactNode, close: () => void): Slot => ({
     id,
     at: places[id],
     node,
     close,
   })
+  const benched: Slot[] = (bench?.panels ?? []).map((panel) => ({
+    ...own(
+      `bench-${bench?.topic}-${panel.id}`,
+      <WorkshopPanel
+        panel={panel}
+        onPull={(title, text) => put(fromNote({ title, body: text, tag: 'pulled' }, Date.now()))}
+      />,
+      () => {
+        play('close')
+        setBench((now) => now && { ...now, panels: now.panels.filter((p) => p.id !== panel.id) })
+      },
+    ),
+    bench: true,
+  }))
   const slots: Slot[] = [
+    ...benched,
     ...(chat ? [own('chat', <Chat talk={talk} onClose={closeChat} />, closeChat)] : []),
     ...(chat
       ? []
@@ -472,7 +539,16 @@ export function Hologram() {
       },
     })),
   ]
-  const loose = slots.filter((s) => !s.at)
+  const benchSpots = spread(
+    // As big as it was at first: making one larger doesn't push the others around.
+    benched.map((s) => {
+      const [size, scale] = [sizes[s.id] ?? { width: 384, height: 220 }, scales[s.id] ?? 1]
+      return { width: size.width / scale, height: size.height / scale }
+    }),
+    screens,
+    orb,
+  )
+  const loose = slots.filter((s) => !s.at && !s.bench)
   const spots = arrange(
     loose.map((s) => sizes[s.id] ?? { width: 320, height: 160 }),
     orb,
@@ -490,7 +566,8 @@ export function Hologram() {
       })
   }
 
-  const placeOf = (s: Slot): Point | null => s.at ?? (sizes[s.id] ? spots[loose.indexOf(s)] : null)
+  const spotOf = (s: Slot) => (s.bench ? benchSpots[benched.indexOf(s)] : spots[loose.indexOf(s)])
+  const placeOf = (s: Slot): Point | null => s.at ?? (sizes[s.id] ? spotOf(s) : null)
   const scaleTo = (id: string, scale: number) => setScales((all) => ({ ...all, [id]: scale }))
   const drop = (s: Slot, to: Point, speed: Point) => {
     const size = sizes[s.id] ?? { width: 0, height: 0 }
@@ -515,6 +592,7 @@ export function Hologram() {
     },
     put: (id, to) => {
       setCarried(id)
+      setFront(id)
       const middle = { x: to.left + to.width / 2, y: to.top + to.height / 2 }
       if (id === 'orb') return setOrb(middle)
       const size = sizes[id]
@@ -535,7 +613,10 @@ export function Hologram() {
       setCarried(null)
       conversation.tap()
     },
+    stretch: () => acts.workshop(),
+    bench: bench !== null,
   }
+  const main = screens.find((s) => s.main) ?? screens[0]
 
   return (
     <div
@@ -546,8 +627,37 @@ export function Hologram() {
       <Wired run={(action) => acts[action]?.()} turn={turned} wire={wire} />
       <Effects />
       {shock && <Shock key={shock.id} from={orb} name={shock.name} onDone={() => setShock(null)} />}
+      {bench && (
+        <>
+          <div aria-hidden className="bench-floor" />
+          <header
+            key={bench.topic}
+            data-solid
+            className="bench-title"
+            style={{ left: main.left + main.width / 2, top: main.top + 36 }}
+          >
+            <h1 className="glow text-4xl font-extralight tracking-tight">{bench.title}</h1>
+            <nav className="flex gap-2">
+              {bench.topic && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void theaApi.openWorkshop(null).catch((err) => say(errorText(err)))
+                  }
+                >
+                  Something else
+                </button>
+              )}
+              <button type="button" onClick={shut}>
+                Put away
+              </button>
+            </nav>
+          </header>
+        </>
+      )}
       <svg className="pointer-events-none absolute inset-0 size-full" aria-hidden>
         {slots.map((s) => {
+          if (s.bench) return null
           const at = s.at ?? spots[loose.indexOf(s)]
           const size = sizes[s.id]
           if (!size || leaving.has(s.id) || wheel) return null
@@ -579,7 +689,11 @@ export function Hologram() {
             side={at && s.at ? (at.x + size.width / 2 > orb.x ? 1 : -1) : side}
             leaving={leaving.has(s.id)}
             onSize={(found) => setSizes((all) => ({ ...all, [s.id]: found }))}
-            onHold={hold}
+            layer={s.id.startsWith('ask-') ? 2 : front === s.id ? 1 : 0}
+            onHold={(on) => {
+              hold(on)
+              if (on) setFront(s.id)
+            }}
             onWatch={(is) => (watched.current = is ? s.id : null)}
             onMove={(to) => move(s.id, to)}
             onDrop={(to, speed) => drop(s, to, speed)}
@@ -599,7 +713,7 @@ export function Hologram() {
         her={her}
         controls={controls}
         line={talk.notice ?? talk.activity ?? doing}
-        helpers={helpers}
+        jobs={jobs.filter((j) => j.state === 'running')}
         asking={
           talk.approvals.length > 0 || items.some((i) => i.shape.kind === 'alert' && i.shape.urgent)
         }

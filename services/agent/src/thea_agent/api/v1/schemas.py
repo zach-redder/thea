@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from thea_agent.channels.base import ChannelKind
+from thea_agent.channels.live import JobView
 from thea_agent.channels.push import is_push_service
 from thea_agent.integrations.oauth import Revocation
 from thea_contracts import Delivery
@@ -671,6 +672,18 @@ class ProtocolRun(BaseModel):
 
 class ProtocolSaid(BaseModel):
     said: str
+
+
+class JobList(BaseModel):
+    items: list[JobView]  # oldest first
+
+
+class WorkshopOpen(BaseModel):
+    topic: str | None = Field(default=None, max_length=120)  # None: what there is to choose from
+
+
+class WorkshopLaunch(BaseModel):
+    opens: str = Field(max_length=64)
 
 
 class LearnedRemark(BaseModel):

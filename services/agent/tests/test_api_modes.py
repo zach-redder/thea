@@ -24,13 +24,14 @@ from thea_agent.api.v1.schemas import StreamApproval, StreamDone
 from thea_agent.channels.push import Note, Notifier
 from thea_agent.channels.voice import VoiceClient
 from thea_agent.core.config import Settings, get_settings
-from thea_agent.core.services import _NoKeyLLM, assemble_services
+from thea_agent.core.services import AppServices, _NoKeyLLM, assemble_services
 from thea_agent.main import create_app
 from thea_agent.memory.transcripts import SUMMARY_FAILED, TranscriptSummary
+from thea_agent.runtime.jobs import Job
 from thea_agent.runtime.reception import AREA, SOURCE
 from thea_contracts import SPEECH_SAMPLE_RATE
-from thea_db.models.thea import Config, Memories, ModeChanges
-from thea_db.repositories import metric_repo, mode_repo
+from thea_db.models.thea import Config, Conversations, Memories, ModeChanges
+from thea_db.repositories import conversation_repo, metric_repo, mode_repo
 
 pytestmark = pytest.mark.integration
 AUTH = {"Authorization": "Bearer t"}
@@ -102,6 +103,7 @@ def test_every_new_endpoint_needs_the_token(make: Callable[..., TestClient], fak
         "/protocols",
         "/learned",
         "/attention",
+        "/jobs",
     ):
         assert client.get(f"/api/v1{path}").status_code == 401, path
     for path in (
@@ -119,6 +121,10 @@ def test_every_new_endpoint_needs_the_token(make: Callable[..., TestClient], fak
         "/protocols/delete",
         "/learned/forget",
         "/attention",
+        "/jobs/stop?id=x",
+        "/jobs/continue?id=x",
+        "/workshop/open",
+        "/workshop/launch",
     ):
         assert client.post(f"/api/v1{path}", json={}).status_code == 401, path
 
@@ -510,3 +516,36 @@ def test_she_can_be_told_to_wait_for_her_name(make: Callable[..., TestClient], f
     client.post("/api/v1/attention", json={"name_only": True, "prepares": False})
     assert client.get("/api/v1/attention").json() == {"name_only": True, "prepares": False}
     assert client.get("/api/v1/voice/room").json()["name_only"] is True
+
+
+def test_a_jobs_report_lands_once_in_the_conversation_going_on_even_when_it_cant_be_said(
+    make: Callable[..., TestClient], fake_llm: Any, db_session: Session
+) -> None:
+    client = make(fake_llm(["The second one is the best."]))
+    services: AppServices = client.app.state.services  # type: ignore[attr-defined]
+    now = datetime.now(UTC)
+    old = conversation_repo.create_conversation(db_session, channel="web", started_at=now)
+    db_session.execute(update(Conversations).where(Conversations.id == old.id).values(ended_at=now))
+    job = Job(title="Compare tents", task="compare them", session_id=old.id, careful=False, started_at=now)
+
+    async def work() -> None:
+        await services.jobs.start([job])
+        await services.jobs.finished()
+        await services.jobs.fire(datetime.now(UTC))  # the next look must not tell it again
+
+    assert client.portal is not None
+    client.portal.call(work)
+    (shown,) = client.get("/api/v1/jobs").json()["items"]
+    assert (shown["state"], shown["told"], shown["report"]) == ("done", True, "The second one is the best.")
+    current = conversation_repo.latest_active_conversation(db_session, now=datetime.now(UTC), idle=timedelta(hours=1))
+    assert current is not None and current.id != old.id
+    assert [m.content for m in conversation_repo.list_messages(db_session, current.id)] == [shown["report"]]
+    assert client.post(f"/api/v1/jobs/stop?id={job.id}").status_code == 404  # it isn't running
+    assert client.post(f"/api/v1/jobs/continue?id={job.id}").status_code == 409
+
+
+def test_the_workshop_needs_the_hologram(make: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make(fake_llm([]))
+    answer = client.post("/api/v1/workshop/open", json={"topic": None})
+    assert answer.status_code == 404 and "hologram" in answer.text
+    assert client.post("/api/v1/workshop/launch", json={"opens": "C:\\x.exe"}).status_code == 404

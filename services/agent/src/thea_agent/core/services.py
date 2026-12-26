@@ -7,8 +7,9 @@ Creating them doesn't connect anywhere; the first query or command does.
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -25,8 +26,18 @@ from redis.asyncio import Redis
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from thea_agent.channels.base import ChannelKind
 from thea_agent.channels.desktop import DesktopLink
-from thea_agent.channels.live import LiveChanged, LiveFeed, LiveHelpers, LiveMode, LiveProtocol, LiveRemark, LiveShow
+from thea_agent.channels.live import (
+    JobView,
+    LiveChanged,
+    LiveFeed,
+    LiveJobs,
+    LiveMode,
+    LiveProtocol,
+    LiveRemark,
+    LiveShow,
+)
 from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, send_web_push
 from thea_agent.channels.voice import RoomVoice, VoiceClient, VoiceUnavailable
 from thea_agent.core.config import Settings
@@ -34,7 +45,8 @@ from thea_agent.core.machine import machine_lines, read_machine
 from thea_agent.integrations.credentials import CredentialVault
 from thea_agent.integrations.directions import drive
 from thea_agent.integrations.garmin import Garmin
-from thea_agent.integrations.github import GitHub, GitHubSync, MergedPullRequests
+from thea_agent.integrations.github import GROUP as GITHUB_GROUP
+from thea_agent.integrations.github import GitHub, GitHubSync, MergedPullRequests, PullRequest
 from thea_agent.integrations.gmail import GROUP as GMAIL_GROUP
 from thea_agent.integrations.gmail import Gmail
 from thea_agent.integrations.google_calendar import GROUP as CALENDAR_GROUP
@@ -61,18 +73,19 @@ from thea_agent.runtime.arrival import Arrival
 from thea_agent.runtime.companion import Companion, quiet_hours
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.guests import Guests
-from thea_agent.runtime.helpers import Helpers, Report, helper_tools
-from thea_agent.runtime.loop import LLM, TurnRunner
+from thea_agent.runtime.jobs import Job, JobRows, Jobs, Report, job_tools
+from thea_agent.runtime.loop import CONTINUITY_WINDOW, LLM, TurnRunner
 from thea_agent.runtime.mail_drafts import MailDrafts
 from thea_agent.runtime.modes import mode_tool
 from thea_agent.runtime.moments import Moments
 from thea_agent.runtime.preferences import preference_tools
-from thea_agent.runtime.preparing import Preparing
+from thea_agent.runtime.preparing import Preparing, find_files, open_on_pc
 from thea_agent.runtime.protocols import Protocols, protocol_tools
 from thea_agent.runtime.reactions import Reactions
 from thea_agent.runtime.reception import Reception
 from thea_agent.runtime.reflexes import Reflexes
 from thea_agent.runtime.whereabouts import Whereabouts
+from thea_agent.runtime.workshop import Sources, Workshop, workshop_tool
 from thea_agent.scheduler.brief import MorningBrief
 from thea_agent.scheduler.jobs.daily_synthesis import DailySynthesis
 from thea_agent.scheduler.nudges import Nudges
@@ -85,10 +98,10 @@ from thea_agent.stats.today import TodayView
 from thea_agent.tools.cards import Card
 from thea_agent.tools.catalog import build_registry, make_platforms
 from thea_agent.tools.desktop import app_opener, desktop_tools
-from thea_agent.tools.executor import ApprovalRequested, ToolExecutor
+from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolStarted
 from thea_agent.tools.registry import ToolContext, ToolFailure
 from thea_agent.tools.views import show_tool
-from thea_contracts import Delivery
+from thea_contracts import Delivery, DesktopAction
 from thea_db.awareness_store import AwarenessStore
 from thea_db.control_store import ControlStore
 from thea_db.db import make_engine, make_session_factory, transaction
@@ -151,7 +164,8 @@ class AppServices:
     protocols: Protocols
     preparing: Preparing
     mail_drafts: MailDrafts
-    helpers: Helpers
+    jobs: Jobs
+    workshop: Workshop
     guests: Guests
     nudges: Nudges
     moments: Moments
@@ -165,13 +179,19 @@ class AppServices:
     background: set[asyncio.Task[None]] = field(default_factory=set)  # answers being given in a room
 
 
+logger = logging.getLogger(__name__)
+
 HTTP_TIMEOUT_S = 10.0
 REPORT_TTL_S = 4 * 60 * 60
 MAX_PLACES = 4
-HELPER_CHARS = 80  # of a task, on the screen
 DEFAULT_TRANSCRIPTS_DIR = Path.home() / "Documents" / "THEA" / "Transcripts"
 DEFAULT_WEB_URL = "http://localhost:3000"
 DEFAULT_VOICE_URL = "http://127.0.0.1:8010"
+
+
+def job_view(job: Job) -> JobView:
+    kept_back = {} if job.told or job.tell_at is None else {"report": ""}  # they asked to hear it later
+    return JobView.model_validate(job.model_dump(include=set(JobView.model_fields)) | kept_back)
 
 
 class Sync(Protocol):
@@ -252,12 +272,8 @@ def assemble_services(
     reminders = ReminderBook(session_factory, notifier)
     writer = MemoryWriter(embedder)
     transcripts = Transcripts(TranscriptStore(redis), session_factory, extraction_llm, transcripts_dir)
-    helpers = Helpers(lambda session_id, report: tell(session_id, report))
-
-    def helping() -> None:
-        live.publish(LiveHelpers(tasks=[j.task[:HELPER_CHARS] for j in helpers.jobs if j.state == "running"]))
-
-    helpers.on_change = helping
+    jobs = Jobs(JobRows(session_factory), lambda session_id, report: tell(session_id, report), clock)
+    jobs.on_change = lambda: live.publish(LiveJobs(jobs=[job_view(j) for j in jobs.all]))
 
     def show(view: BaseModel) -> bool:
         live.publish(LiveShow(view=view))
@@ -280,10 +296,46 @@ def assemble_services(
         on_event=on_screen,
     )
 
+    async def remembered(text: str, now: datetime) -> list[tuple[str, datetime | None]]:
+        return [(r.memory.content, r.memory.occurred_at) for r in await retriever.recall(text, now=now)]
+
+    async def on_calendar(begin: datetime, end: datetime, query: str | None) -> list[Event]:
+        return await calendar.events(begin, end, query) if await usable(CALENDAR_GROUP) else []
+
+    async def open_prs() -> list[PullRequest]:
+        if not github.configured or not await usable(GITHUB_GROUP):
+            return []
+        found = await github.overview()
+        return [*found.mine, *found.to_review]
+
+    async def find(words: Sequence[str], now: datetime) -> list[str]:
+        if not desktop.allows(DesktopAction.FILES):
+            return []
+        return await find_files(desktop, await asyncio.to_thread(places_to_look), words, now)
+
+    async def to_remind() -> list[tuple[str, datetime]]:
+        return [(r.text, r.due_at) for r in await reminders.open()]
+
+    workshop = Workshop(
+        session_factory,
+        Sources(
+            recall=remembered,
+            events=on_calendar,
+            prs=open_prs,
+            find=find,
+            open=lambda target, now: open_on_pc(desktop, target, now),
+            reminders=to_remind,
+            jobs=lambda: jobs.all,
+            stats=stats,
+        ),
+        show,
+    )
+
     own = [
         *protocol_tools(protocols),
         show_tool(show),
-        *helper_tools(helpers),
+        *job_tools(jobs),
+        workshop_tool(workshop),
         mode_tool(session_factory, lambda mode, by: switched(mode, by), clock),
         *habit_tools(habits),
         stats_tool(stats),
@@ -343,7 +395,7 @@ def assemble_services(
             companion.forget()
         if mode == mode_repo.OFF:
             await control.stop_everything(clock())
-            await helpers.stop()
+            await jobs.pause_all()
 
     reception = Reception(session_factory, redis)
     runner = TurnRunner(
@@ -360,10 +412,15 @@ def assemble_services(
         on_heard=reception.heard,
     )
 
-    async def work_alone(task: str, session_id: int, careful: bool) -> Report:
-        return await runner.work_alone(task, session_id, careful, on_screen)
+    async def work_alone(job: Job) -> Report:
+        def happened(event: object) -> None:
+            if isinstance(event, ToolStarted) and event.name != "job_progress":
+                jobs.doing(job, event.activity)
+            on_screen(event)
 
-    helpers.work = work_alone
+        return await runner.work_alone(job, happened)
+
+    jobs.work = work_alone
 
     async def in_the_middle_of_something() -> bool:
         return runner.running or room_turn.locked() or await transcripts.started() is not None
@@ -389,16 +446,24 @@ def assemble_services(
             return False
         return True
 
-    async def tell(session_id: int, report: Report) -> None:
-        """A helper's report: into the conversation, onto every screen, and out loud if he can be spoken to."""
+    async def tell(session_id: int, report: Report) -> bool:
+        """A job's report: into the conversation, onto every screen, and out loud if he can be spoken to."""
 
         text = report.text
 
         def save() -> ConfigSnapshot | None:
+            nonlocal session_id
             with transaction(session_factory) as session:
                 config = config_repo.get_config(session)
                 if config is None or config.mode == mode_repo.OFF:
                     return None
+                talk = conversation_repo.get_conversation(session, session_id)
+                if talk is not None and talk.ended_at is not None and not talk.private:  # told hours later
+                    now = clock()
+                    current = conversation_repo.latest_active_conversation(
+                        session, now=now, idle=CONTINUITY_WINDOW
+                    ) or conversation_repo.create_conversation(session, channel="desktop", started_at=now)
+                    session_id = current.id
                 conversation_repo.append_message(
                     session, session_id, role="assistant", content=text, channel="desktop", created_at=clock()
                 )
@@ -406,14 +471,19 @@ def assemble_services(
 
         config = await asyncio.to_thread(save)
         if config is None:
-            return
+            return False
         if await store.get_turns(session_id) is not None:
             await store.append_turn(session_id, Turn("assistant", text))
         await store.add_remark(session_id, text, outside=report.outside)
+        await store.set_current(session_id, channel=ChannelKind.DESKTOP.value)
         live.publish(LiveRemark(session_id=session_id, text=text))
         silent = config.mode == mode_repo.ASLEEP or config.do_not_disturb or quiet_hours(config, clock())
-        if silent or not await say(text):
-            await notifier.notify(Note("THEA", text[:200], tag="helper"), ttl_s=REPORT_TTL_S)
+        try:
+            if silent or not await say(text):
+                await notifier.notify(Note("THEA", text[:200], tag="job"), ttl_s=REPORT_TTL_S)
+        except Exception as err:  # it's in the conversation, so it counts as told: again would be twice
+            logger.warning("couldn't say a job's report (%s)", type(err).__name__)
+        return True
 
     companion = Companion(
         session_factory,
@@ -435,13 +505,18 @@ def assemble_services(
         except VoiceUnavailable:
             return False
 
-    async def coming_events(begin: datetime, end: datetime) -> list[Event]:
-        def connected() -> bool:
-            with transaction(session_factory) as session:
-                group = tool_repo.tool_groups(session).get(CALENDAR_GROUP)
-            return group is not None and group.enabled and group.connected
+    async def usable(name: str) -> bool:
+        """Switched on, and signed in if it needs that."""
 
-        return await calendar.events(begin, end) if await asyncio.to_thread(connected) else []
+        def read() -> bool:
+            with transaction(session_factory) as session:
+                group = tool_repo.tool_groups(session).get(name)
+            return group is not None and group.enabled and (group.connected or name == GITHUB_GROUP)
+
+        return await asyncio.to_thread(read)
+
+    async def coming_events(begin: datetime, end: datetime) -> list[Event]:
+        return await on_calendar(begin, end, None)
 
     async def facts() -> list[str]:
         """What she reports when the PC starts. Event titles stay out: it's said out loud."""
@@ -541,7 +616,8 @@ def assemble_services(
         companion=companion,
         reception=reception,
         judge=Judge(session_factory, redis, extraction_llm, reception, store),
-        helpers=helpers,
+        jobs=jobs,
+        workshop=workshop,
         guests=Guests(session_factory, llm, clock),
         nudges=nudges,
         protocols=protocols,
@@ -609,7 +685,7 @@ def build_services(settings: Settings) -> AppServices:
 
 async def close_services(services: AppServices) -> None:
     await services.companion.close()
-    await services.helpers.stop()
+    await services.jobs.close()
     for task in services.background:
         task.cancel()
     await asyncio.gather(*services.background, return_exceptions=True)

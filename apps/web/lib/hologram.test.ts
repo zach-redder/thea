@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import {
   add,
   arrange,
+  bench,
   expire,
   fromLive,
   fromNote,
@@ -11,6 +12,7 @@ import {
   home,
   screenAt,
   speedOf,
+  spread,
   staysFor,
   type Item,
   type Screen,
@@ -153,4 +155,47 @@ test('the speed of a throw is that of its last moments, also when the browser re
     ).x,
     0,
   )
+})
+
+test('the workshop spreads over the screens, clear of the orb and of each other', () => {
+  const sizes = Array.from({ length: 12 }, (_, i) => ({ width: 380, height: 180 + (i % 4) * 60 }))
+  const orb = { x: 2404, y: 1244 }
+  const places = spread(sizes, [MAIN, SIDE], orb)
+  const boxes = places.map((at, i) => ({ ...at, ...sizes[i] }))
+  const apart = (a: (typeof boxes)[0], b: (typeof boxes)[0]) =>
+    a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
+  boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => assert.ok(apart(a, b))))
+  for (const b of boxes) {
+    assert.ok(apart(b, { x: orb.x - 100, y: orb.y - 100, width: 200, height: 200 }))
+    assert.ok(
+      [MAIN, SIDE].some(
+        (s) =>
+          b.x >= s.left &&
+          b.x + b.width <= s.left + s.width &&
+          b.y >= s.top &&
+          b.y + b.height <= s.top + s.height,
+      ),
+    )
+  }
+  assert.ok(boxes.some((b) => b.x >= SIDE.left) && boxes.some((b) => b.x < SIDE.left))
+})
+
+test('a few panels stay together in the middle of the main screen', () => {
+  const [one] = spread([{ width: 400, height: 200 }], [MAIN, SIDE], { x: 2404, y: 1244 })
+  assert.ok(Math.abs(one.x + 200 - 1280) < 230)
+})
+
+test('what follows joins the workshop, another topic takes its place', () => {
+  const panel = (id: string) => ({ id, title: id, look: 'list' as const, rows: [], trend: null })
+  const view = { kind: 'workshop' as const, topic: 'a', title: 'A', more: false, closed: false }
+  const first = bench(null, { ...view, panels: [panel('x')] })
+  const both = bench(first, { ...view, more: true, panels: [panel('y'), panel('x')] })
+  assert.deepEqual(
+    both?.panels.map((p) => p.id),
+    ['x', 'y'],
+  )
+  assert.equal(bench(both, { ...view, topic: 'b', more: true, panels: [panel('z')] }), both)
+  assert.equal(bench(null, { ...view, more: true, panels: [panel('z')] }), null) // closed meanwhile
+  assert.deepEqual(bench(both, { ...view, topic: 'b', panels: [panel('z')] })?.panels.length, 1)
+  assert.equal(bench(both, { ...view, closed: true, panels: [] }), null)
 })

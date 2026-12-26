@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from thea_agent.channels.base import ChannelKind
 from thea_agent.llm.claude_client import Done, LLMUnavailable, StreamEvent, TextDelta, ToolUse, Usage
 from thea_agent.runtime.context_builder import ClaudeRequest
+from thea_agent.runtime.jobs import Job
 from thea_agent.runtime.loop import (
     GAVE_UP_REPLY,
     MAX_TOOL_ROUNDS,
@@ -705,6 +706,10 @@ async def test_screens_get_the_picture_that_comes_with_an_answer(
     assert "Playing Song" in tool_results(llm.calls[1])[0]["content"]
 
 
+def a_job(session_id: int) -> Job:
+    return Job(title="It", task="do it", session_id=session_id, careful=False, started_at=NOW)
+
+
 async def test_a_helper_in_a_private_conversation_can_write_nothing_down(
     config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], redis_async: AsyncRedis
 ) -> None:
@@ -716,9 +721,9 @@ async def test_a_helper_in_a_private_conversation_can_write_nothing_down(
     runner, _ = make_runner(db_session_factory, redis_async, ScriptedLLM(*steps, *steps), registry)
     open_, private = (conversation_repo.create_conversation(db_session, channel="web", started_at=NOW) for _ in "ab")
     conversation_repo.mark_private(db_session, private.id)
-    report = await runner.work_alone("do it", private.id, False, lambda e: None)
+    report = await runner.work_alone(a_job(private.id), lambda e: None)
     assert (report.text, report.outside, write.calls) == ("Finished.", True, [])
-    await runner.work_alone("do it", open_.id, False, lambda e: None)
+    await runner.work_alone(a_job(open_.id), lambda e: None)
     assert len(write.calls) == 1
 
 
@@ -859,7 +864,7 @@ async def test_a_helper_started_while_private_writes_nothing_down(
         db_session_factory, redis_async, ScriptedLLM([("remember", {})], "Finished."), ToolRegistry([keep])
     )
     convo = conversation_repo.create_conversation(db_session, channel="web", started_at=NOW)
-    await runner.work_alone("do it", convo.id, False, lambda e: None)
+    await runner.work_alone(a_job(convo.id), lambda e: None)
     assert write.calls == []
 
 
@@ -882,7 +887,7 @@ async def test_a_helper_never_changes_how_she_should_be(
     convo = conversation_repo.create_conversation(db_session, channel="web", started_at=NOW)
     if private:  # it's over by the time the helper gets round to it
         mode_repo.switch(db_session, mode_repo.ACTIVE, at=NOW, by="web")
-    await runner.work_alone("do it", convo.id, False, lambda e: None)
+    await runner.work_alone(a_job(convo.id), lambda e: None)
     assert prompts_repo.preferences(db_session) == [kept]
 
 

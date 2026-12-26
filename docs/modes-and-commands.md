@@ -34,7 +34,7 @@ One mode at a time, in `thea.mode_changes`: one row per stretch, the open row is
 short-term store or a microphone that should be open doesn't work.
 
 - There's one THEA and one mode. Whoever switches it (the dashboard, a sentence, the microphone in a room), the
-  microphones, the scheduler, the helpers and every open screen follow within a second; the desktop app and the
+  microphones, the scheduler, the background jobs and every open screen follow within a second; the desktop app and the
   phone only show it. She runs in the background, so it holds with no app open.
 - Awake, Zach's own voice is enough and her name isn't needed, once she has learned it
   ([ADR 0019](decisions/0019-knowing-his-voice.md)). When it wasn't meant for her she stays quiet and keeps nothing.
