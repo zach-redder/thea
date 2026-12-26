@@ -35,6 +35,7 @@ from thea_agent.runtime.modes import OFF_REPLY, REPLIES, wanted
 from thea_agent.runtime.persona_guard import find_banned
 from thea_agent.runtime.phone import phone_lines
 from thea_agent.runtime.prompt_loader import load_layers
+from thea_agent.runtime.protocols import MARK
 from thea_agent.runtime.protocols import Protocol as ActiveProtocol
 from thea_agent.runtime.reflexes import TOOL as REFLEX_TOOL
 from thea_agent.runtime.reflexes import Reflex
@@ -390,6 +391,7 @@ class TurnRunner:
             fast_model=config.fast_model,
             deep_thread=len(last_reply.split()) >= DEEP_REPLY_WORDS,
         )
+        on = await self._protocols.active() if self._protocols is not None else None
         live = LiveContext(
             now=now,
             timezone=config.timezone,
@@ -398,7 +400,7 @@ class TurnRunner:
             awareness=(*await self._phone_news(config, now), *await self._news(prepared.groups)),
             known=prepared.known.lines,
             unknown=prepared.known.missing if self._keeps_records(prepared) else (),
-            protocol=await self._protocols.active() if self._protocols is not None else None,
+            protocol=on,
         )
         notes = [
             MemoryNote(r.memory.occurred_at, r.memory.content, outside=r.memory.source == memory_repo.SHARE_SOURCE)
@@ -419,6 +421,8 @@ class TurnRunner:
             ctx.read_outside.add("shared page")
         if unsure:
             ctx.read_outside.add("heard over her")
+        if on is not None and on.careful:
+            ctx.read_outside.add(MARK)  # its mood is in front of her
         remarks = await self._store.remarks(sid)
         if any(t.role == "assistant" and t.content in remarks for t in history):
             # A window title made her say it, and that title may have been written to steer her: "yes" to it,

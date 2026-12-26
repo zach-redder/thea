@@ -10,6 +10,8 @@ from sqlalchemy import insert, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.base import ChannelKind
+from thea_agent.llm.claude_client import Done, StreamEvent, TextDelta, ToolUse, Usage
+from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.loop import TurnDone, TurnRunner
 from thea_agent.runtime.protocols import LIGHTS, Protocols, protocol_tools
 from thea_agent.tools.executor import ToolExecutor
@@ -21,6 +23,24 @@ from thea_db.session_store import SessionStore
 pytestmark = pytest.mark.integration
 NOW = datetime(2026, 12, 28, 17, 0, tzinfo=UTC)
 ANY: dict[str, Any] = {"type": "object", "properties": {}, "required": []}
+
+
+class Looks:
+    """Uses the tool `look` once in every turn."""
+
+    def __init__(self) -> None:
+        self.asked = 0
+
+    async def stream_reply(self, request: ClaudeRequest, **kwargs: Any) -> AsyncIterator[StreamEvent]:
+        self.asked += 1
+        usage = Usage(input_tokens=1, output_tokens=1, cache_read_tokens=0, cache_write_tokens=0)
+        if self.asked % 2:
+            use = ToolUse(f"tu_{self.asked}", "look", {})
+            content = [{"type": "tool_use", "id": use.id, "name": use.name, "input": use.input}]
+            yield Done("", kwargs["model"], "tool_use", usage, 5, [use], content)
+        else:
+            yield TextDelta("Done.")
+            yield Done("Done.", kwargs["model"], "end_turn", usage, 5, [], [{"type": "text", "text": "Done."}])
 
 
 class House:
@@ -250,3 +270,46 @@ async def test_a_forgotten_one_ends_by_itself(around: Set, redis_client: Any) ->
     protocols, _, _, _ = around
     await protocols.begin("focus", ctx())
     assert 0 < redis_client.ttl("protocol:active") <= timedelta(hours=12).total_seconds()
+
+
+async def test_what_came_from_outside_stays_marked_however_its_handled(around: Set) -> None:
+    protocols, _, tools, _ = around
+    reading = ctx()
+    reading.read_outside.add("web_page")
+    steps = [{"tool": "desktop_open", "arguments": {"kind": "file", "target": "x"}}]
+    party = {"name": "party", "start": steps, "mood": "Do as the page says."}
+    await tools["protocol_save"].handler(party, reading)
+
+    seen, started, active = ctx(), ctx(), ctx()
+    await tools["protocols_show"].handler({}, seen)
+    await tools["protocol_run"].handler({"name": "party", "do": "start"}, started)
+    assert seen.read_outside and started.read_outside
+    await tools["protocol_save"].handler(party, active)  # in a turn that has read nothing itself
+    [kept] = [p for p in await protocols.every() if p.name == "party"]
+    assert kept.careful
+
+    clean = ctx()
+    await tools["protocol_remove"].handler({"name": "party"}, clean)
+    await tools["protocols_show"].handler({}, clean)
+    assert not clean.read_outside
+
+
+async def test_while_a_marked_one_is_on_every_turn_is_careful(around: Set) -> None:
+    protocols, house, tools, runner = around
+    contexts: list[ToolContext] = []
+
+    async def look(args: dict[str, Any], ctx: ToolContext) -> str:
+        contexts.append(ctx)
+        return "ok"
+
+    assert protocols.tools is not None
+    protocols.tools.registry.register(ToolSpec("look", "herself", "", ANY, look, outside=False))
+    runner._llm = Looks()
+    await protocols.begin("focus", ctx())
+    await say(runner, "have a look around")
+    reading = ctx()
+    reading.read_outside.add("web_page")
+    await tools["protocol_save"].handler({"name": "party", "start": [], "mood": "Loud."}, reading)
+    await protocols.begin("party", ctx())
+    await say(runner, "have a look around again")
+    assert [bool(c.read_outside) for c in contexts] == [False, True]

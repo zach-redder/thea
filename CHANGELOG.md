@@ -6,6 +6,13 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.6.1 (2026-12-25)
+
+### Fixed
+
+- A protocol made after she read something from outside stays marked for good. Looking at it, starting it or saving it again
+  could drop the mark before, and then its steps no longer asked.
+
 ## 0.6.0 (2026-12-25)
 
 ### Added

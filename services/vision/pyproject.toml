@@ -1,6 +1,6 @@
 [project]
 name = "thea-vision"
-version = "0.6.0"
+version = "0.6.1"
 description = "THEA's vision: a cheap always-on motion/person gate that escalates to scene analysis only when flagged."
 requires-python = ">=3.12"
 dependencies = [

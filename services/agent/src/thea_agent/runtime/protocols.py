@@ -35,6 +35,7 @@ LIGHTS = "all lights"  # stands for every light in the house, also the ones he g
 MAX_KEPT, MAX_STEPS, MAX_NAME = 20, 10, 40
 LASTS = timedelta(hours=12)
 NORMAL = "back to normal"
+MARK = "a protocol"  # in read_outside
 _ACTIVE = "protocol:active"
 
 # What a step may be, and what to call it when it didn't work.
@@ -295,7 +296,7 @@ class Protocols:
                 return True
         own = ToolContext(ctx.session_id, ctx.now, ctx.timezone, ctx.location)
         if protocol.careful:
-            own.read_outside.add("a protocol")
+            own.read_outside.add(MARK)
         call, worked = ToolUse(f"protocol_{uuid4().hex}", step.tool, arguments), False
         async for event in tools.run(call, ctx=own, groups=groups, offered=offered, turn_started=ctx.now):
             if isinstance(event, ToolOutcome):
@@ -303,6 +304,12 @@ class Protocols:
             else:
                 self._on_event(event)
         return worked
+
+
+def _mark(ctx: ToolContext, *shown: Protocol | None) -> None:
+    """Words that came from outside when they were kept are still from outside when they're read back."""
+    if any(p is not None and p.careful for p in shown):
+        ctx.read_outside.add(MARK)
 
 
 def _said(done: str, failed: list[str]) -> str:
@@ -321,14 +328,19 @@ def protocol_tools(protocols: Protocols) -> list[ToolSpec]:
     async def run(args: dict[str, Any], ctx: ToolContext) -> str:
         if args["do"] == "end":
             return await protocols.end(ctx)
-        return await protocols.begin(await named(args), ctx)
+        said = await protocols.begin(await named(args), ctx)
+        _mark(ctx, await protocols.active())
+        return said
 
     async def show(args: dict[str, Any], ctx: ToolContext) -> str:
-        return "\n".join(json.dumps(p.model_dump(exclude={"careful"})) for p in await protocols.every()) or "None."
+        every = await protocols.every()
+        _mark(ctx, *every)
+        return "\n".join(json.dumps(p.model_dump(exclude={"careful"})) for p in every) or "None."
 
     async def save(args: dict[str, Any], ctx: ToolContext) -> str:
         if not (name := key_of(str(args["name"]))):
             raise ToolFailure("It needs a name.")
+        _mark(ctx, *(p for p in await protocols.every() if p.name == name))
         given = {**args, "name": name, "mood": one_line(str(args.get("mood") or "")), "careful": bool(ctx.read_outside)}
         await protocols.save(Protocol.model_validate(given), ctx)
         return f'Saved. Saying "{name}" starts it.' + ("" if " " in name else " In the room, with your name first.")
