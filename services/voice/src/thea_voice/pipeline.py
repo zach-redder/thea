@@ -81,6 +81,8 @@ class Speaker(Protocol):
 
     def asked(self, at: float) -> None: ...
 
+    def murmured(self, words: str) -> bool: ...  # it's only her "mm-hm" coming back
+
 
 @dataclass
 class _Heard:
@@ -292,7 +294,7 @@ class Listener:
         except Exception as err:  # one bad moment must not end the listening
             logger.warning("couldn't transcribe (%s)", type(err).__name__)
             return
-        if not words or only_her_name(words):
+        if not words or only_her_name(words) or self._speaker.murmured(words):
             return
         request = self.wake.after(words)
         called = request is not None

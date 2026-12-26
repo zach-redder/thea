@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 
 from thea_contracts import SPEECH_SAMPLE_RATE as RATE
+from thea_contracts import phrase_key
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,14 @@ CHIMES = {
 }
 
 
+AFTER_MURMUR = bytes(round(0.12 * RATE) * 2)  # a breath between "mm-hm" and the answer
+MURMUR_ECHO_S = 4.0
+
+
+def _key(words: str) -> str:
+    return phrase_key(words.replace("-", " "))
+
+
 ECHO_LASTS_S = 10.0  # how long after a sentence the microphone may still be busy with it
 
 
@@ -58,6 +67,8 @@ class RoomSpeaker:
         self._lock = threading.Lock()
         self._speech = bytearray()
         self._chime = bytearray()
+        self._murmur = bytearray()
+        self._murmured = ("", 0.0)  # the last one, and when
         self._odd = b""  # half a sample, waiting for its other half
         self._reply: str | None = None
         self._refused: str | None = None
@@ -103,6 +114,27 @@ class RoomSpeaker:
     def speaking(self) -> bool:
         return bool(self._speech)
 
+    @property
+    def queued(self) -> float:
+        """Seconds until something added now would be heard."""
+        return (len(self._murmur) + len(self._speech)) / 2 / RATE
+
+    def murmur(self, text: str, pcm: bytes, reply_id: str | None) -> None:
+        """A sign that she heard, before the answer. Whoever goes on talking isn't interrupting her."""
+        with self._lock:
+            if reply_id is not None and reply_id == self._refused:
+                raise Interrupted
+            self._reply, self._odd = reply_id, b""
+            self._murmur[:] = pcm[: len(pcm) - len(pcm) % 2] + AFTER_MURMUR
+            self._murmured = (_key(text), time.monotonic() + len(pcm) / 2 / RATE)
+            if self._asked_at is not None:
+                logger.info("reacted %.0f ms after they stopped talking", (time.monotonic() - self._asked_at) * 1000)
+
+    def murmured(self, words: str) -> bool:
+        """Whether these words are only the microphone hearing that."""
+        text, over = self._murmured
+        return bool(text) and _key(words) == text and time.monotonic() - over < MURMUR_ECHO_S
+
     def write(self, pcm: bytes, reply_id: str | None) -> None:
         with self._lock:
             if reply_id is not None and reply_id == self._refused:
@@ -123,6 +155,7 @@ class RoomSpeaker:
     def interrupt(self) -> None:
         with self._lock:
             self._speech.clear()
+            self._murmur.clear()
             for sentence in self._sentences:
                 sentence.ends = self._written if sentence.ends is None else sentence.ends
             self._played()
@@ -137,8 +170,11 @@ class RoomSpeaker:
         """The sound card asking for the next samples (16-bit mono). Called from its own thread."""
         size = len(out)
         with self._lock:
-            speech = bytes(self._speech[:size])
-            del self._speech[:size]
+            speech = bytes(self._murmur[:size])
+            del self._murmur[:size]
+            room = size - len(speech)
+            speech += bytes(self._speech[:room])
+            del self._speech[:room]
             self._played()
             chime = bytes(self._chime[:size])
             del self._chime[:size]

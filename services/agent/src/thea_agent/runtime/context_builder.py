@@ -24,11 +24,19 @@ from zoneinfo import ZoneInfo
 
 from thea_agent.channels.base import ChannelKind
 
+# What it means and where it goes: runtime/delivery.py.
+SPOKEN_STYLE = (
+    " You can set how a sentence sounds by starting it with one of these: [dry] for a joke or a tease, [warm] for "
+    "something kind, [soft] when it's late or tender, [quick] when it can't wait. Most sentences need none. It's never "
+    "heard or shown. A short 'mm-hm' or 'on it' has usually been said for you by now, so don't open with one: go "
+    "straight to the answer or the doing."
+)
+
 # One persona, different density per surface (docs/persona.md#channel-adjustments).
 CHANNEL_STYLES: dict[ChannelKind, str] = {
     ChannelKind.VOICE: (
         "You're speaking out loud. Keep it to a sentence or two. No markdown, lists, links or symbols; "
-        "say numbers, dates and times the way a person would."
+        "say numbers, dates and times the way a person would." + SPOKEN_STYLE
     ),
     ChannelKind.PHONE: "You're on their phone. Keep it short. A link is fine when it actually helps.",
     ChannelKind.WEB: (

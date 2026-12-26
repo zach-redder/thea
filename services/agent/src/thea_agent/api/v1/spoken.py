@@ -12,12 +12,14 @@ from thea_agent.api.v1.schemas import (
     StreamDelta,
     StreamError,
     StreamEvent,
+    StreamSaying,
     StreamSpeechFailed,
+    StreamTone,
     StreamTool,
 )
 from thea_agent.channels.voice import VoiceUnavailable
 from thea_agent.runtime.speech import SentenceSplitter, speakable
-from thea_contracts import SPEECH_SAMPLE_RATE
+from thea_contracts import SPEECH_SAMPLE_RATE, Delivery
 
 logger = logging.getLogger(__name__)
 
@@ -25,10 +27,25 @@ logger = logging.getLogger(__name__)
 MAX_SPOKEN_CHARS = 1200
 # No new words for this long and the sentence reads as finished: say it. It's usually a lookup being written.
 SETTLE_S = 0.12
+# Nothing to say after this long, and she lets on that she heard. Lights and the like are done sooner than that.
+REACT_S = 0.3
 
 
 class Mouth(Protocol):
-    def synthesize(self, text: str, voice: str, previous_text: str | None) -> AsyncIterator[bytes]: ...
+    starts_in: float  # seconds until the last sentence is heard, when it plays somewhere else
+
+    def synthesize(
+        self,
+        text: str,
+        voice: str,
+        previous_text: str | None,
+        delivery: Delivery | None = None,
+        reaction: bool = False,
+    ) -> AsyncIterator[bytes]: ...
+
+
+def audio(chunk: bytes) -> StreamAudio:
+    return StreamAudio(data=base64.b64encode(chunk).decode(), sample_rate=SPEECH_SAMPLE_RATE)
 
 
 class _Stopwatch:
@@ -66,26 +83,45 @@ async def _with_pauses(events: AsyncIterator[StreamEvent], pause_s: float) -> As
 
 
 async def speak_along(
-    events: AsyncIterator[StreamEvent], client: Mouth, voice: str | None
+    events: AsyncIterator[StreamEvent],
+    client: Mouth,
+    voice: str | None,
+    *,
+    reaction: str | None = None,
+    usual: Delivery | None = None,
 ) -> AsyncIterator[StreamEvent]:
     """Passes a turn's events through untouched and adds the audio of each sentence as it's finished.
 
     Text never waits for speech, so `done` usually arrives while audio is still coming; the stream ends
-    after both. Losing the voice is reported once and costs nothing else.
+    after both. Losing the voice is reported once and costs nothing else. `reaction` is said if there's nothing
+    else to say yet; `usual` is how she sounds where she didn't choose herself.
     """
     watch = _Stopwatch()
     out: asyncio.Queue[StreamEvent | None] = asyncio.Queue()
-    sentences: asyncio.Queue[str | None] = asyncio.Queue()
+    sentences: asyncio.Queue[tuple[str, Delivery | None] | None] = asyncio.Queue()
+
+    something = asyncio.Event()  # to say, or nothing more to come
 
     async def read() -> None:
         splitter = SentenceSplitter()
         announced = False  # she has said something, so a lookup needs no introduction
+        tone: Delivery | None = None
+
+        async def add(ready: list[str]) -> None:
+            nonlocal announced, tone
+            for sentence in ready:
+                await sentences.put((sentence, tone or usual))
+                something.set()
+                announced, tone = True, None
+
         try:
             async for event in _with_pauses(events, SETTLE_S):
                 if event is None:
-                    for sentence in splitter.settle():
-                        announced = True
-                        await sentences.put(sentence)
+                    await add(splitter.settle())
+                    continue
+                if isinstance(event, StreamTone):
+                    await add(splitter.flush())
+                    tone = event.delivery
                     continue
                 await out.put(event)
                 ready: list[str] = []
@@ -98,18 +134,31 @@ async def speak_along(
                         ready = [f"{event.label}."]
                 elif isinstance(event, StreamError) and event.reply:
                     ready = [*splitter.flush(), event.reply]
-                for sentence in ready:
-                    announced = True
-                    await sentences.put(sentence)
-            for sentence in splitter.flush():
-                await sentences.put(sentence)
+                await add(ready)
+            await add(splitter.flush())
         finally:
             await sentences.put(None)
+            something.set()
+
+    async def react(words: str, voice: str) -> None:
+        try:
+            # Quiet at night too; otherwise there'd be four of each to make.
+            async for chunk in client.synthesize(words, voice, None, usual, reaction=True):
+                watch.mark("reaction")
+                await out.put(audio(chunk))
+        except VoiceUnavailable as err:
+            logger.info("couldn't react (%s)", err.status)  # if it matters, the answer will say so
 
     async def say() -> None:
         previous: str | None = None
         spoken = 0
-        while (sentence := await sentences.get()) is not None:
+        if reaction is not None and voice is not None:
+            try:
+                await asyncio.wait_for(something.wait(), REACT_S)
+            except TimeoutError:
+                await react(reaction, voice)
+        while (following := await sentences.get()) is not None:
+            sentence, delivery = following
             watch.mark("first_sentence")
             text = speakable(sentence)
             if not any(c.isalnum() for c in text):
@@ -118,9 +167,15 @@ async def speak_along(
                 return
             if voice is None:
                 raise VoiceUnavailable("No voice is chosen in THEA's settings.")
-            async for chunk in client.synthesize(text, voice, previous):
+            begun = False
+            async for chunk in client.synthesize(text, voice, previous, delivery):
                 watch.mark("first_audio")
-                await out.put(StreamAudio(data=base64.b64encode(chunk).decode(), sample_rate=SPEECH_SAMPLE_RATE))
+                if not begun:
+                    begun = True
+                    await out.put(StreamSaying(text=text))
+                await out.put(audio(chunk))
+            if not begun:  # it plays in a room
+                await out.put(StreamSaying(text=text, in_ms=round(client.starts_in * 1000)))
             previous, spoken = text, spoken + len(text)
 
     async def say_safely() -> None:

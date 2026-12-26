@@ -1,7 +1,9 @@
 """The voice service's two jobs for clients: text -> ElevenLabs audio, and recorded audio -> text."""
 
+import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from pathlib import Path
 
 import httpx
 import pytest
@@ -11,7 +13,8 @@ from pydantic import SecretStr
 from thea_voice.config import Settings, get_settings
 from thea_voice.input.stt import HearingUnavailable, UnreadableAudio
 from thea_voice.main import create_app
-from thea_voice.output.tts import ElevenLabs
+from thea_voice.output.kept import Kept
+from thea_voice.output.tts import ElevenLabs, SpeechUnavailable
 
 AUTH = {"Authorization": "Bearer t"}
 SAY = {"text": "Hello.", "voice": "voice-1"}
@@ -124,3 +127,66 @@ def test_an_oversized_recording_is_refused() -> None:
 @pytest.mark.parametrize("path", ["/api/v1/synthesize", "/api/v1/transcribe"])
 def test_both_need_the_token(path: str) -> None:
     assert client().post(path, json=SAY).status_code == 401
+
+
+# --- delivery and quick reactions
+
+
+def spoken(command: dict[str, object]) -> dict[str, object]:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=b"\x01\x00")
+
+    assert client(handler).post("/api/v1/synthesize", json={**SAY, **command}, headers=AUTH).status_code == 200
+    body: dict[str, object] = json.loads(seen[0].content)
+    return body
+
+
+def test_how_she_says_it_becomes_a_direction_and_a_pace() -> None:
+    plain, dry, quick, soft = (spoken({"delivery": d}) for d in (None, "dry", "quick", "soft"))
+    assert plain["text"] == "Hello." and "voice_settings" not in plain
+    assert dry["text"] == "[deadpan] Hello."
+    assert quick["voice_settings"]["speed"] > 1 > soft["voice_settings"]["speed"]  # type: ignore[index]
+
+
+def test_an_unknown_delivery_is_refused() -> None:
+    assert client().post("/api/v1/synthesize", json={**SAY, "delivery": "[shouts]"}, headers=AUTH).status_code == 422
+
+
+async def test_a_reaction_is_made_once_and_then_kept(tmp_path: Path) -> None:
+    made: list[str] = []
+
+    class Mouth:
+        name = "hers"
+
+        async def stream(
+            self, text: str, voice: str, previous_text: str | None = None, delivery: str | None = None
+        ) -> AsyncIterator[bytes]:
+            made.append(text)
+            yield b"\x01\x00"
+            yield b"\x02\x00"
+
+    for _ in range(2):  # the second time she was started again
+        kept = Kept(Mouth(), tmp_path)
+        assert await kept.get("Mm-hm.", "v") == b"\x01\x00\x02\x00"
+        assert await kept.get("Mm-hm.", "v") == b"\x01\x00\x02\x00"
+    assert made == ["Mm-hm."]
+    await Kept(Mouth(), tmp_path).get("Mm-hm.", "another")
+    assert len(made) == 2
+
+
+def test_half_a_reaction_is_not_kept(tmp_path: Path) -> None:
+    class Broken:
+        name = "hers"
+
+        async def stream(
+            self, text: str, voice: str, previous_text: str | None = None, delivery: str | None = None
+        ) -> AsyncIterator[bytes]:
+            yield b"\x01\x00"
+            raise SpeechUnavailable("gone")
+
+    with pytest.raises(SpeechUnavailable):
+        asyncio.run(Kept(Broken(), tmp_path).get("Mm-hm.", "v"))
+    assert not list(tmp_path.iterdir())

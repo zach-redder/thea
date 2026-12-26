@@ -12,8 +12,10 @@ import httpx
 
 from thea_contracts import (
     SPEECH_SAMPLE_RATE,
+    Delivery,
     RoomStatus,
     SpeakCommand,
+    SpeakResult,
     SynthesizeCommand,
     Transcript,
     VoicePrint,
@@ -57,8 +59,19 @@ class VoiceClient:
             raise _failure(response)
         return Transcript.model_validate(response.json())
 
-    async def synthesize(self, text: str, voice: str, previous_text: str | None) -> AsyncIterator[bytes]:
-        command = SynthesizeCommand(text=text, voice=voice, previous_text=previous_text)
+    starts_in = 0.0  # what comes from here is played by whoever asked for it
+
+    async def synthesize(
+        self,
+        text: str,
+        voice: str,
+        previous_text: str | None,
+        delivery: Delivery | None = None,
+        reaction: bool = False,
+    ) -> AsyncIterator[bytes]:
+        command = SynthesizeCommand(
+            text=text, voice=voice, previous_text=previous_text, delivery=delivery, reaction=reaction
+        )
         try:
             async with self._http.stream(
                 "POST",
@@ -74,7 +87,7 @@ class VoiceClient:
         except httpx.HTTPError as err:
             raise VoiceUnavailable(OFFLINE) from err
 
-    async def speak(self, command: SpeakCommand) -> None:
+    async def speak(self, command: SpeakCommand) -> SpeakResult:
         """Say one sentence in a room; returns once it's queued to play. Status 409: someone interrupted."""
         try:
             response = await self._http.post(
@@ -84,6 +97,7 @@ class VoiceClient:
             raise VoiceUnavailable(OFFLINE) from err
         if not response.is_success:
             raise _failure(response)
+        return SpeakResult.model_validate(response.json())
 
     async def room(self) -> RoomStatus:
         try:
@@ -136,17 +150,31 @@ class RoomVoice:
         self._room = room
         self.reply_id = reply_id
         self.interrupted = False
+        self.starts_in = 0.0  # seconds until the last sentence is heard
 
     def carry_on(self) -> None:
         """He answered a question of hers. That silenced this reply, so the rest of it goes on as a new one."""
         self.reply_id = uuid.uuid4().hex
 
-    async def synthesize(self, text: str, voice: str, previous_text: str | None) -> AsyncIterator[bytes]:
+    async def synthesize(
+        self,
+        text: str,
+        voice: str,
+        previous_text: str | None,
+        delivery: Delivery | None = None,
+        reaction: bool = False,
+    ) -> AsyncIterator[bytes]:
         command = SpeakCommand(
-            text=text, rooms=[self._room], voice=voice, reply_id=self.reply_id, previous_text=previous_text
+            text=text,
+            rooms=[self._room],
+            voice=voice,
+            reply_id=self.reply_id,
+            previous_text=previous_text,
+            delivery=delivery,
+            reaction=reaction,
         )
         try:
-            await self._client.speak(command)
+            self.starts_in = (await self._client.speak(command)).starts_in
         except VoiceUnavailable as err:
             self.interrupted = err.status == httpx.codes.CONFLICT
             raise

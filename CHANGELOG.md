@@ -6,6 +6,17 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.8.0 (2026-12-25)
+
+- **She reacts at once.** When an answer takes a moment you hear "on it" or "let's see" right away instead of silence.
+- **Her voice fits the moment:** dry for a joke, quick when you have to leave, soft late at night.
+- **What she talks about lights up.** Going through your day or a list, the row she's on glows and the rest waits.
+- **Protocols feel like something happens.** A wave of light runs from the orb over both screens and the panels fold away. Ending one
+  runs it back.
+- **The orb has moods:** calm, thinking harder the longer it takes, alert when she needs an answer, tired at night.
+- **She no longer goes silent when ElevenLabs runs out.** A second voice that runs on this PC takes over until hers is back. It's free
+  and works offline, but sounds plainer.
+
 ## 0.7.0 (2026-12-25)
 
 - **Your hands work like a mouse.** A quick pinch clicks, two of them double-click, a long pinch right-clicks, and two fingers up

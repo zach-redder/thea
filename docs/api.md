@@ -69,7 +69,8 @@ See [security.md](security.md).
 - **Spoken replies (SSE only):** with `speak: true` the stream also carries
   `audio {data, sample_rate}`: base64 of raw 16-bit little-endian mono samples,
   to be played in order. Audio can keep arriving after `done`; the stream
-  closes when there's no more. `speech_failed {detail}` means the rest won't be
+  closes when there's no more. `saying {text, in_ms}`
+  comes just before a sentence is heard. `speech_failed {detail}` means the rest won't be
   voiced; the written reply isn't affected.
 - **WebSocket:** after auth the server sends `{"type":"ready"}`. Send
   `{"type":"chat", message, session_id?, channel?}` frames; turns run one at a

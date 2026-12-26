@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from thea_agent.channels.base import ChannelKind
 from thea_agent.channels.push import is_push_service
 from thea_agent.integrations.oauth import Revocation
+from thea_contracts import Delivery
 
 
 class HealthResponse(BaseModel):
@@ -107,6 +108,22 @@ class StreamAudio(BaseModel):
     sample_rate: int
 
 
+class StreamSaying(BaseModel):
+    """She begins this sentence in so many milliseconds, so a screen can light up what it's about. With `audio`
+    events it comes just before the first of that sentence."""
+
+    type: Literal["saying"] = "saying"
+    text: str
+    in_ms: int = 0
+
+
+class StreamTone(BaseModel):
+    """How the next sentence is said. For her voice; `speak_along` takes it out."""
+
+    type: Literal["tone"] = "tone"
+    delivery: Delivery
+
+
 class StreamSpeechFailed(BaseModel):
     """She couldn't say the rest out loud. The written reply isn't affected."""
 
@@ -138,6 +155,8 @@ StreamEvent = (
     | StreamTool
     | StreamApproval
     | StreamAudio
+    | StreamSaying
+    | StreamTone
     | StreamSpeechFailed
 )
 

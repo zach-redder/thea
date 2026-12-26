@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react'
 
 import { ApprovalCard } from '@/components/approval-card'
 import { Composer } from '@/components/composer'
@@ -55,6 +55,7 @@ const WOKEN_KEY = 'thea.hologram_woken'
 const TOUCH_EVERY_MS = 120
 const TICK_MS = 400
 const FOLD_MS = 340
+const SHOCK_MS = 1_900
 const LINE_MS = 4_500
 const WAKE_MS = 1_700
 const BACK_MS = 1_100
@@ -106,6 +107,7 @@ export function Hologram() {
   const [doing, setDoing] = useState<string | null>(null)
   const [helpers, setHelpers] = useState<string[]>([])
   const [protocol, setProtocol] = useState<string | null>(null)
+  const [shock, setShock] = useState<{ id: number; name: string | null } | null>(null)
   const held = useRef(false)
   const watched = useRef<string | null>(null)
   const said = useCaption(talk)
@@ -157,6 +159,11 @@ export function Hologram() {
     }
   }, [put])
 
+  const latest = useRef(items)
+  useEffect(() => {
+    latest.current = items
+  }, [items])
+
   // What there is to show.
   useEffect(() => {
     let quiet: ReturnType<typeof setTimeout> | undefined
@@ -165,7 +172,15 @@ export function Hologram() {
         if (event.type === 'helpers') setHelpers(event.tasks)
         if (event.type === 'protocol') {
           setProtocol(event.name)
+          setShock((last) => ({ id: (last?.id ?? 0) + 1, name: event.name }))
           play(event.name ? 'triumph' : 'close')
+          // The room is cleared for it. What Zach put somewhere, or has to see, stays.
+          if (event.name)
+            fold(
+              latest.current
+                .filter((i) => !i.at && i.shape.kind !== 'alert' && i.shape.kind !== 'reminder')
+                .map((i) => i.id),
+            )
         }
         const next = fromLive(event, Date.now())
         if (next?.shape.kind === 'saved') play('confirm')
@@ -201,7 +216,7 @@ export function Hologram() {
       clearTimeout(quiet)
       stops.forEach((stop) => stop())
     }
-  }, [put])
+  }, [put, fold])
 
   // One may have been on before this opened. It also ends by itself, after half a day.
   useEffect(() => {
@@ -215,10 +230,6 @@ export function Hologram() {
     return () => clearInterval(timer)
   }, [])
 
-  const latest = useRef(items)
-  useEffect(() => {
-    latest.current = items
-  }, [items])
   useEffect(() => {
     const timer = setInterval(() => {
       const left = expire(latest.current, Date.now(), watched.current)
@@ -534,6 +545,7 @@ export function Hologram() {
     >
       <Wired run={(action) => acts[action]?.()} turn={turned} wire={wire} />
       <Effects />
+      {shock && <Shock key={shock.id} from={orb} name={shock.name} onDone={() => setShock(null)} />}
       <svg className="pointer-events-none absolute inset-0 size-full" aria-hidden>
         {slots.map((s) => {
           const at = s.at ?? spots[loose.indexOf(s)]
@@ -588,6 +600,9 @@ export function Hologram() {
         controls={controls}
         line={talk.notice ?? talk.activity ?? doing}
         helpers={helpers}
+        asking={
+          talk.approvals.length > 0 || items.some((i) => i.shape.kind === 'alert' && i.shape.urgent)
+        }
         protocol={protocol}
         open={open && !wheel}
         waking={waking}
@@ -611,6 +626,34 @@ export function Hologram() {
           }}
         />
       )}
+    </div>
+  )
+}
+
+/** A protocol begins: light runs out from her over every screen. When it ends, it comes back in. */
+function Shock({ from, name, onDone }: { from: Point; name: string | null; onDone: () => void }) {
+  const done = useRef(onDone)
+  useEffect(() => {
+    done.current = onDone
+  })
+  useEffect(() => {
+    const timer = setTimeout(() => done.current(), SHOCK_MS)
+    return () => clearTimeout(timer)
+  }, [])
+  const reach = Math.hypot(
+    Math.max(from.x, window.innerWidth - from.x),
+    Math.max(from.y, window.innerHeight - from.y),
+  )
+  return (
+    <div
+      aria-hidden
+      className="shock"
+      data-ending={name === null || undefined}
+      style={{ left: from.x, top: from.y, '--reach': reach / 280 } as CSSProperties}
+    >
+      <span />
+      <span />
+      <span />
     </div>
   )
 }

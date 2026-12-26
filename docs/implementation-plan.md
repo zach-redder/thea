@@ -531,6 +531,8 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
 - [x] Standing wishes ("shorter answers") kept for good, listed in Settings.
 - [x] Asks how something went; opens what he needs and drafts replies; protocols; learns from ignored remarks
   ([ADR 0028](decisions/0028-attentive.md)).
+- [x] Reacts at once, says things in a tone that fits, panels follow what she says, a backup voice
+  ([ADR 0029](decisions/0029-how-she-talks.md)).
 - [ ] The same gate for other events (PRs, doors); meeting suppression.
 - [x] Morning brief as a notification (`scheduler/brief.py`).
 - [ ] Speak the brief in the room he's in; `stale_data_check`, evening wrap-up,

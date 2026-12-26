@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react'
 
 import { ApiError, type Mode, type PendingApproval, theaApi } from '@/lib/api-client'
 import { audioContext, SpeechPlayer } from '@/lib/audio-out'
+import { saying, unsaid } from '@/lib/telling'
 import { resting } from '@/lib/ears'
 import { lookAgain } from '@/lib/her-state'
 import { ELSEWHERE, watch, type LiveEvent } from '@/lib/live'
@@ -190,6 +191,8 @@ class ConversationStore {
     this.audience.forEach((l) => l(event))
     if (event.type === 'changed') return reloadAll()
     if (event.type === 'mode') return this.switched(event.mode, event.by)
+    if (event.type === 'saying') return saying(event.text, event.inMs)
+    if (event.type === 'heard' || (event.type === 'room' && event.state === 'hearing')) unsaid()
     if (event.type === 'stop') {
       if (performance.now() - this.stoppedAt > OWN_STOP_MS) this.silence()
       return
@@ -337,6 +340,9 @@ class ConversationStore {
             this.player.enqueue(ev.data, ev.sampleRate)
             if (this.state.orb !== 'speaking') this.listenOver()
             this.set({ orb: 'speaking' })
+            break
+          case 'saying':
+            if (!turn.silenced) saying(ev.text, this.player.ahead() + ev.inMs)
             break
           case 'speech_failed':
             this.set({ notice: ev.detail })
@@ -710,6 +716,7 @@ class ConversationStore {
 
   /** Silences her; a reply that's still being written is stopped too. */
   private hush(): void {
+    unsaid()
     this.player.stop()
     const turn = this.turn
     if (!turn) return
@@ -731,6 +738,7 @@ class ConversationStore {
   // --- control
 
   private silence(): void {
+    unsaid()
     if (this.turn) this.turn.silenced = true
     this.player.stop()
   }

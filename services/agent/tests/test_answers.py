@@ -206,7 +206,7 @@ class Speaker:
             self.said.append(json.loads(request.content)["text"])
         if request.url.path == "/api/v1/room":
             return httpx.Response(200, json={"room": "office", "listening": True})
-        return httpx.Response(200, json={"status": "ok"})
+        return httpx.Response(200, json={"starts_in": 0.4})
 
 
 @pytest.fixture

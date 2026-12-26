@@ -7,6 +7,10 @@ from pydantic import AwareDatetime, Field
 
 from thea_contracts._base import Message
 
+# How a sentence is said: a joke with a straight face, kindly, quietly (late, or something tender), or without
+# losing time. The voice service knows what that sounds like.
+Delivery = Literal["dry", "warm", "soft", "quick"]
+
 
 class SpeakCommand(Message):
     """Say something out loud. Handled by the voice service (POST /api/v1/speak)."""
@@ -18,6 +22,16 @@ class SpeakCommand(Message):
     # Sentences of one reply share this. Once someone interrupts it, the rest are refused (409).
     reply_id: str | None = Field(default=None, max_length=64)
     previous_text: str | None = None  # the sentence before, so the intonation carries on
+    delivery: Delivery | None = None
+    # "Mm-hm" while the answer is being thought up. Kept once made, and it doesn't count as her talking.
+    reaction: bool = False
+
+
+class SpeakResult(Message):
+    """The sentence is queued, and begins this many seconds from now (0: it already has)."""
+
+    kind: Literal["speak_result"] = "speak_result"
+    starts_in: float = 0.0
 
 
 class RoomSettings(Message):
@@ -89,6 +103,8 @@ class SynthesizeCommand(Message):
     text: str = Field(min_length=1, max_length=2000)
     voice: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")  # it becomes part of a URL
     previous_text: str | None = None  # what she just said, so the intonation carries on
+    delivery: Delivery | None = None
+    reaction: bool = False  # as in SpeakCommand
 
 
 class Transcript(Message):

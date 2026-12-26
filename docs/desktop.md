@@ -49,6 +49,11 @@ What shows up: the weather, your agenda, music, your day, habits, the PC, facts,
 herself (`show_on_screen`), reminders and alerts, what she saved or noticed, her words while you talk, and questions that wait for
 a yes. While she uses the mouse and keyboard you see where.
 
+- **It follows what she says.** Going through a list or your day, the row she's on lights up.
+- **The orb shows how she is.** Calm by day, dim and slow late at night, livelier the longer she thinks, bright when she
+  waits for your answer.
+- **A protocol is an event.** A wave runs over every screen and the panels fold away, except the ones you placed.
+
 - **It doesn't get in the way.** Clicks go through to your windows except on the orb and the panels. It never takes the
   keyboard, unless you open the chat. It hides while something fills the whole screen, like a game or a film.
 - **It stays private.** Windows leaves it out of screenshots, recordings and shared screens, hers included.

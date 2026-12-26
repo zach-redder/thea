@@ -31,6 +31,7 @@ export function Dock({
   controls,
   line,
   helpers,
+  asking,
   protocol,
   open,
   waking,
@@ -52,6 +53,7 @@ export function Dock({
   /** What she's doing, in a few words. */
   line: string | null
   helpers: string[]
+  asking: boolean
   /** Movie night, focus: what's on until he ends it. */
   protocol: string | null
   /** The pointer is on it. */
@@ -151,6 +153,8 @@ export function Dock({
         <Orb
           calm
           state={talk.orb}
+          helpers={helpers.length}
+          asking={asking}
           className={`size-full transition-[opacity,filter] duration-1000 ${dim ? 'opacity-45 saturate-50' : ''}`}
         />
         {(open || waking || away || talk.orb !== 'idle') && <Marks />}

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react'
 
 import { conversation, type OrbState } from '@/lib/conversation'
+import { moodOf } from '@/lib/orb-mood'
 import { OrbScene } from '@/lib/orb-scene'
 
 const CALM_MS = 60
@@ -12,18 +13,24 @@ export function Orb({
   state,
   className = '',
   calm = false,
+  helpers = 0,
+  asking = false,
 }: {
   state: OrbState
   className?: string
   /** Always on screen: she moves in fewer steps while nothing is going on. */
   calm?: boolean
+  /** Jobs going on in the background. */
+  helpers?: number
+  /** She needs an answer, or something can't wait. */
+  asking?: boolean
 }) {
   const hostRef = useRef<HTMLSpanElement>(null)
   const glowRef = useRef<HTMLSpanElement>(null)
-  const stateRef = useRef(state)
+  const now = useRef({ state, helpers, asking })
   useEffect(() => {
-    stateRef.current = state
-  }, [state])
+    now.current = { state, helpers, asking }
+  }, [state, helpers, asking])
 
   useEffect(() => {
     // A canvas can only ever give one context, so each mount makes its own.
@@ -46,24 +53,29 @@ export function Orb({
     let frame = 0
     let rest: ReturnType<typeof setTimeout> | undefined
     let last = performance.now()
-    const draw = (now: number) => {
-      const mode = stateRef.current
+    let thinkingSince: number | null = null
+    const draw = (time: number) => {
+      const { state: mode, helpers, asking } = now.current
+      thinkingSince = mode === 'thinking' ? (thinkingSince ?? time) : null
       // Resting, it doesn't even ask for a frame in between: each one redraws the window, and the hologram's
       // covers every screen. The dashboard rests like that while you're in another window.
-      const resting = mode === 'idle' && (calm || !document.hasFocus())
+      const resting = mode === 'idle' && !asking && (calm || !document.hasFocus())
       if (resting) rest = setTimeout(() => (frame = requestAnimationFrame(draw)), CALM_MS)
       else frame = requestAnimationFrame(draw)
-      const seconds = Math.min((now - last) / 1000, resting ? 0.1 : 0.05)
-      last = now
+      const seconds = Math.min((time - last) / 1000, resting ? 0.1 : 0.05)
+      last = time
       const heard = Math.min(1, conversation.level() * 5)
       // A typed reply has no sound, so she murmurs along instead.
-      const voice = mode === 'speaking' && heard < 0.02 ? 0.14 + 0.1 * Math.sin(now / 160) : heard
+      const voice = mode === 'speaking' && heard < 0.02 ? 0.14 + 0.1 * Math.sin(time / 160) : heard
       scene.frame(
-        {
-          voice: mode === 'listening' ? voice * 0.6 : voice,
-          think: mode === 'thinking' ? 1 : 0,
-          listen: mode === 'listening' ? 1 : 0,
-        },
+        moodOf({
+          state: mode,
+          level: voice,
+          thinkingFor: thinkingSince === null ? 0 : time - thinkingSince,
+          helpers,
+          asking,
+          hour: new Date().getHours(),
+        }),
         // Reduced motion: she still reacts, but nothing drifts or spins by itself.
         still.matches && mode === 'idle' ? 0 : still.matches ? seconds * 0.25 : seconds,
       )

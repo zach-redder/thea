@@ -5,6 +5,7 @@ import json
 import time
 from collections.abc import Callable
 from pathlib import Path
+from tempfile import mkdtemp
 from types import SimpleNamespace
 from typing import Any
 
@@ -86,7 +87,7 @@ def client(speaker: RoomSpeaker | None, handler: Callable[[httpx.Request], httpx
 
     settings = Settings(thea_api_token=SecretStr("t"), voice_room=None)
     http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    app = create_app(mouth=ElevenLabs("key", http), ears=Ears(), speaker=speaker)
+    app = create_app(mouth=ElevenLabs("key", http), ears=Ears(), speaker=speaker, reactions=Path(mkdtemp()))
     app.dependency_overrides[get_settings] = lambda: settings
     return TestClient(app)
 
@@ -314,3 +315,49 @@ async def test_the_dashboard_can_silence_the_room() -> None:
     assert app.post("/api/v1/room/hush").status_code == 401
     assert app.post("/api/v1/room/hush", headers=AUTH).status_code == 202
     assert not speaker.speaking
+
+
+# --- "mm-hm": she reacts before she answers
+
+
+def test_a_reaction_is_not_her_answering_and_the_answer_waits_for_it() -> None:
+    speaker = RoomSpeaker()
+    speaker.murmur("Mm-hm.", np.full(2400, 500, dtype="<i2").tobytes(), "r1")
+    assert not speaker.speaking
+    speaker.write(SECOND, "r1")
+    assert speaker.queued == pytest.approx(1.1 + 0.12, abs=0.01)
+    heard = played(speaker, 1.5)
+    assert (heard[:2400] == 500).all() and heard.max() == 1000  # one after the other, never both at once
+    assert (heard == 1000).sum() == 24_000
+
+
+def test_nobody_reacts_to_what_was_already_interrupted() -> None:
+    speaker = RoomSpeaker()
+    speaker.murmur("Mm-hm.", SECOND, "r1")
+    speaker.interrupt()
+    assert (played(speaker, 0.5) == 0).all()
+    with pytest.raises(Interrupted):
+        speaker.murmur("Mm-hm.", SECOND, "r1")
+
+
+def test_the_microphone_hearing_her_reaction_is_recognised() -> None:
+    speaker = RoomSpeaker()
+    speaker.murmur("Let's see.", SECOND, "r1")
+    assert speaker.murmured("Let\u2019s see")
+    assert not speaker.murmured("let's see what's on tonight")
+
+
+def test_speak_says_when_the_sentence_begins() -> None:
+    speaker = RoomSpeaker()
+    api = client(speaker, lambda r: httpx.Response(200, content=SECOND))
+    body = {"text": "Hello.", "voice": "v", "reply_id": "r1"}
+    assert api.post("/api/v1/speak", json=body, headers=AUTH).json()["starts_in"] == 0
+    assert 0.5 < api.post("/api/v1/speak", json=body, headers=AUTH).json()["starts_in"] <= 1
+
+
+def test_a_reaction_in_the_room_does_not_count_as_talking() -> None:
+    speaker = RoomSpeaker()
+    api = client(speaker, lambda r: httpx.Response(200, content=SECOND))
+    body = {"text": "Mm-hm.", "voice": "v", "reply_id": "r1", "reaction": True}
+    assert api.post("/api/v1/speak", json=body, headers=AUTH).status_code == 200
+    assert not speaker.speaking and speaker.queued > 1

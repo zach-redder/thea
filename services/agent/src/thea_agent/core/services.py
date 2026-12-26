@@ -11,6 +11,7 @@ import uuid
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Protocol
@@ -68,6 +69,7 @@ from thea_agent.runtime.moments import Moments
 from thea_agent.runtime.preferences import preference_tools
 from thea_agent.runtime.preparing import Preparing
 from thea_agent.runtime.protocols import Protocols, protocol_tools
+from thea_agent.runtime.reactions import Reactions
 from thea_agent.runtime.reception import Reception
 from thea_agent.runtime.reflexes import Reflexes
 from thea_agent.runtime.whereabouts import Whereabouts
@@ -86,6 +88,7 @@ from thea_agent.tools.desktop import app_opener, desktop_tools
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor
 from thea_agent.tools.registry import ToolContext, ToolFailure
 from thea_agent.tools.views import show_tool
+from thea_contracts import Delivery
 from thea_db.awareness_store import AwarenessStore
 from thea_db.control_store import ControlStore
 from thea_db.db import make_engine, make_session_factory, transaction
@@ -158,6 +161,7 @@ class AppServices:
     room_voice: tuple[RoomVoice, str] | None = None
     answering: Answering | None = None  # the newest spoken turn
     answering_guest: Answering | None = None  # and the newest answer to someone who isn't surely Zach
+    reactions: Reactions = field(default_factory=Reactions)
     background: set[asyncio.Task[None]] = field(default_factory=set)  # answers being given in a room
 
 
@@ -369,7 +373,7 @@ def assemble_services(
             config = config_repo.get_config(session)
             return config.voice if config else None
 
-    async def say(text: str) -> bool:
+    async def say(text: str, delivery: Delivery | None = None) -> bool:
         """Out loud in the room, if one is listening: he has to be able to answer."""
         chosen = await asyncio.to_thread(her_voice)
         if chosen is None:
@@ -379,7 +383,7 @@ def assemble_services(
                 room = await voice.room()
                 if room.room is None or not room.listening:
                     return False
-                async for _ in RoomVoice(voice, room.room, uuid.uuid4().hex).synthesize(text, chosen, None):
+                async for _ in RoomVoice(voice, room.room, uuid.uuid4().hex).synthesize(text, chosen, None, delivery):
                     pass
         except VoiceUnavailable:
             return False
@@ -494,7 +498,7 @@ def assemble_services(
         phone,
         calendar=coming_events,
         travel=(lambda origin, destination: drive(maps, http, origin, destination)) if maps else None,
-        say=say,
+        say=partial(say, delivery="quick"),  # time to go
         busy=in_the_middle_of_something,
     )
     return AppServices(

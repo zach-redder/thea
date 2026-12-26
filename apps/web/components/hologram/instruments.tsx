@@ -12,6 +12,7 @@ import type { Shape, View } from '@/lib/hologram'
 import { useHabitLog } from '@/lib/use-habit-log'
 import { useLoaded } from '@/lib/use-loaded'
 import { useNow } from '@/lib/use-now'
+import { useTold } from '@/lib/use-told'
 
 const PC_EVERY_MS = 2_500
 const FAHRENHEIT = new Set(['US', 'BS', 'BZ', 'KY', 'LR', 'PW'])
@@ -212,6 +213,7 @@ function Agenda({ events }: View & { kind: 'agenda' }) {
   const now = useNow(30_000)?.getTime() ?? 0
   const day = (iso: string) => (iso.length === 10 ? iso : new Date(iso).toLocaleDateString('en-CA'))
   const days = [...new Set(events.map((e) => day(e.start)))]
+  const told = useTold(events.map((e) => e.title))
   return (
     <section className="w-76">
       {days.map((d) => (
@@ -226,7 +228,11 @@ function Agenda({ events }: View & { kind: 'agenda' }) {
                 const running = !e.allDay && from <= now && now < to
                 const gone = !e.allDay && to <= now
                 return (
-                  <li key={i} className={`flex gap-3 ${gone ? 'opacity-50' : ''}`}>
+                  <li
+                    key={i}
+                    data-told={told(events.indexOf(e))}
+                    className={`flex gap-3 ${gone ? 'opacity-50' : ''}`}
+                  >
                     <span
                       aria-hidden
                       className={`relative w-0.5 shrink-0 rounded-full ${running ? 'bg-line' : 'bg-arc shadow-[0_0_10px_var(--color-arc)]'}`}
@@ -417,6 +423,7 @@ function Music({ title, by }: View & { kind: 'music' }) {
 
 function Sheet({ title, look, rows }: View & { kind: 'sheet' }) {
   const [done, setDone] = useState<number[]>([])
+  const told = useTold(rows.map((r) => r.label))
   const most = Math.max(1, ...rows.map((r) => r.amount ?? 0))
   return (
     <section className="w-80">
@@ -426,7 +433,7 @@ function Sheet({ title, look, rows }: View & { kind: 'sheet' }) {
           {rows.map((r, i) => {
             const ticked = done.includes(i)
             return (
-              <li key={i}>
+              <li key={i} data-told={told(i)}>
                 <button
                   type="button"
                   aria-pressed={ticked}
@@ -452,7 +459,7 @@ function Sheet({ title, look, rows }: View & { kind: 'sheet' }) {
       ) : (
         <dl className="flex flex-col gap-2.5">
           {rows.map((r, i) => (
-            <div key={i}>
+            <div key={i} data-told={told(i)}>
               <div className="flex items-baseline justify-between gap-4">
                 <dt className="text-sm text-muted">{r.label}</dt>
                 <dd className="text-right leading-snug font-medium">{r.value || r.amount}</dd>

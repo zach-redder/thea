@@ -22,6 +22,7 @@ voice:
 # Download the 25 MB model that tells voices apart, for the computer with the room microphone (ADR 0019)
 voice-model:
     uv run python services/voice/scripts/get_speaker_model.py
+    uv run python services/voice/scripts/get_backup_voice.py
 
 # A pretend Home Assistant on :8123 (HOME_ASSISTANT_URL=http://127.0.0.1:8123, HOME_ASSISTANT_TOKEN=fake-home)
 fake-home:

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.base import ChannelKind
 from thea_agent.llm.claude_client import TextDelta
+from thea_agent.runtime.delivery import Tone
 from thea_agent.runtime.loop import FALLBACK_REPLY, TurnDone, TurnFailed, TurnRunner, TurnStarted
 from thea_db.models.thea import Config
 from thea_db.repositories import conversation_repo
@@ -278,3 +279,20 @@ async def test_a_recall_failure_never_breaks_the_reply(
     turns = TurnRunner(session_factory=db_session_factory, store=store, llm=llm, clock=clock, retriever=Broken())
     events = await run(turns, "what do you remember about my week?")
     assert isinstance(events[-1], TurnDone)
+
+
+async def test_how_to_say_it_is_neither_shown_nor_remembered(
+    db_session_factory: sessionmaker[Session],
+    store: SessionStore,
+    fake_llm: Callable[..., Any],
+    clock: Clock,
+    config_row: None,
+) -> None:
+    llm = fake_llm(["[dry] Third time today."])
+    events = await run(runner(db_session_factory, store, llm, clock), "open it again", ChannelKind.VOICE)
+    assert "".join(e.text for e in events if isinstance(e, TextDelta)).strip() == "Third time today."
+    assert [e.name for e in events if isinstance(e, Tone)] == ["dry"]
+    [done] = [e for e in events if isinstance(e, TurnDone)]
+    assert done.reply == "Third time today."
+    turns = await store.get_turns(done.session_id)
+    assert turns is not None and turns[-1].content == "Third time today."

@@ -57,6 +57,8 @@ export type StreamEvent =
   | ({ type: 'approval' } & PendingApproval)
   /** A piece of her voice (base64 PCM). These can keep coming after `done`. */
   | { type: 'audio'; data: string; sampleRate: number }
+  /** She begins this sentence in so many milliseconds; with audio, just before its first piece. */
+  | { type: 'saying'; text: string; inMs: number }
   | { type: 'speech_failed'; detail: string }
 
 export type SessionSummary = {

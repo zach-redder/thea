@@ -34,9 +34,10 @@ from thea_agent.channels.voice import RoomVoice
 from thea_agent.core.services import Answering, AppServices
 from thea_agent.runtime.addressed import SORRY, not_for_her
 from thea_agent.runtime.answers import SAY
+from thea_agent.runtime.companion import quiet_hours
 from thea_agent.runtime.modes import REPLIES, wanted
 from thea_agent.stats.habits import utc_now
-from thea_contracts import VoiceUtterance
+from thea_contracts import Delivery, VoiceUtterance
 from thea_db.db import transaction
 from thea_db.repositories import config_repo, mode_repo
 
@@ -78,7 +79,10 @@ async def answer(
         speaker = RoomVoice(services.voice, room, uuid.uuid4().hex)
         chosen = await asyncio.to_thread(voice_id)
         services.room_voice = (speaker, chosen) if chosen else None
-        spoken = speak_along(events, speaker, chosen)
+        # Said over someone else's conversation it would be an interruption, so only when it was surely for her.
+        reaction = None if heard.uncalled else services.reactions.to(request.message)
+        usual = await asyncio.to_thread(usual_delivery, services)
+        spoken = speak_along(events, speaker, chosen, reaction=reaction, usual=usual)
         waiting: list[StreamEvent] | None = [] if heard.uncalled else None  # she may find it wasn't for her
         if waiting is None:
             services.live.publish(LiveHeard(room=room, text=request.message))
@@ -163,6 +167,13 @@ def _mode(services: AppServices) -> str:
     with transaction(services.session_factory) as session:
         config = config_repo.get_config(session)
         return config.mode if config else mode_repo.ACTIVE
+
+
+def usual_delivery(services: AppServices) -> Delivery | None:
+    """Quieter in the quiet hours, unless she chooses otherwise."""
+    with transaction(services.session_factory) as session:
+        config = config_repo.get_config(session)
+    return "soft" if config is not None and quiet_hours(config, utc_now()) else None
 
 
 def _wake(services: AppServices) -> bool:

@@ -6,7 +6,7 @@ from concurrent.futures import Future
 import numpy as np
 import pytest
 
-from thea_contracts import TriggerSource, VoiceUtterance
+from thea_contracts import TriggerSource, VoiceUtterance, phrase_key
 from thea_voice.input.vad import FRAME_SAMPLES
 from thea_voice.input.voiceprint import Who
 from thea_voice.input.wake_word import WakePhrase
@@ -20,6 +20,7 @@ class FakeSpeaker:
         self.speaking = False
         self.asked_back = False
         self.her_words = ""
+        self.murmurs: list[str] = []
         self.interrupted = 0
         self.chimes: list[str] = []
 
@@ -31,6 +32,9 @@ class FakeSpeaker:
         self.chimes.append(name)
 
     def asked(self, at: float) -> None: ...
+
+    def murmured(self, words: str) -> bool:
+        return phrase_key(words.replace("-", " ")) in self.murmurs
 
 
 class Room:
@@ -676,3 +680,12 @@ def test_she_hears_that_it_was_not_for_her(room: Room) -> None:
     room.quiet(30)
     room.say("I wasn't talking to you")
     assert room.sent[-1].transcript == "I wasn't talking to you"
+
+
+def test_her_mm_hm_does_not_come_back_as_more_of_the_request(room: Room) -> None:
+    room.say("Hey Thea, look up the train times.")
+    room.speaker.murmurs = ["mm hm"]
+    room.say("Mm-hm.")
+    assert len(room.sent) == 1
+    room.say("For tomorrow morning.")
+    assert room.sent[-1].continues

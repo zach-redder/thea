@@ -29,6 +29,7 @@ from thea_agent.llm.claude_client import Done, Effort, LLMUnavailable, StreamEve
 from thea_agent.memory.retrieval import Recalled
 from thea_agent.runtime import context_builder
 from thea_agent.runtime.context_builder import ClaudeRequest, LiveContext, MemoryNote, PromptLayers, Turn
+from thea_agent.runtime.delivery import Tone, Tones, untoned
 from thea_agent.runtime.helpers import Report
 from thea_agent.runtime.intent_router import asks_for_action, route
 from thea_agent.runtime.modes import OFF_REPLY, REPLIES, wanted
@@ -198,7 +199,7 @@ class TurnFailed:
     reason: str
 
 
-TurnEvent = TurnStarted | TextDelta | TurnDone | TurnFailed | ToolStarted | ApprovalRequested | ToolFinished
+TurnEvent = TurnStarted | TextDelta | Tone | TurnDone | TurnFailed | ToolStarted | ApprovalRequested | ToolFinished
 
 
 @dataclass
@@ -297,8 +298,15 @@ class TurnRunner:
         self._running += 1
         try:
             turn = self._turn(text, channel, session_id, room, unsure, uncalled)
+            tones = Tones()
             async with aclosing(turn):
                 async for event in turn:
+                    if isinstance(event, TextDelta):
+                        for piece in tones.feed(event.text):
+                            yield piece
+                        continue
+                    for piece in tones.rest():
+                        yield piece
                     yield event
         finally:
             self._running -= 1
@@ -500,7 +508,7 @@ class TurnRunner:
             return
         assert done is not None  # a stop before round 1 can't happen: round 0 always runs
         done = Done(
-            text="\n\n".join(texts),
+            text=untoned("\n\n".join(texts)),
             model=done.model,
             stop_reason=done.stop_reason,
             usage=usage,

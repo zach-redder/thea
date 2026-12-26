@@ -65,8 +65,13 @@ agent → POST /api/v1/speak {text, rooms[], voice?} → output/tts.py (ElevenLa
 
 - `rooms` empty means "wherever the user is". The agent works out presence and
   passes it in. Voice doesn't detect presence.
-- `voice` defaults to `thea.config.voice`. Put a local TTS (for example Piper)
-  behind the same interface as an offline fallback.
+- `voice` defaults to `thea.config.voice`. When ElevenLabs can't speak (out of credits,
+  offline, no key), `output/backup.py` does, with a voice on this computer.
+  `just voice-model` downloads it once.
+- `delivery` is how to say it: `dry`, `warm`, `soft` or `quick`.
+- `reaction` marks a short "on it" while she's still thinking. It's made once and kept in
+  `services/voice/models/reactions/`. What and when: [ADR 0029](decisions/0029-how-she-talks.md).
+- The answer's `starts_in` says when the sentence will be heard, so the screen can keep up.
 - `reply_id` ties sentences together: once someone interrupts, the rest of that
   reply gets a 409 and the agent stops sending. The written reply is kept.
 
@@ -89,8 +94,7 @@ text → POST /api/v1/chat/stream {channel: "voice", speak: true}
   while she speaks interrupts her. "Stop" or "that's all" ends it, and so do 90
   quiet seconds.
 - She isn't listening while she speaks, so she can't hear herself.
-- Losing the voice (no key, no credits, service down) never costs the written
-  reply.
+- Losing both voices never costs the written reply.
 - **Credits:** spoken messages are always answered aloud. Typed ones are silent
   unless the speaker icon in the message box is on. A reply stops being read
   out after 1,200 characters.

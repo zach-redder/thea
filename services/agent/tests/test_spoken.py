@@ -17,7 +17,9 @@ class Mouth:
     def __init__(self) -> None:
         self.said: list[str] = []
 
-    async def synthesize(self, text: str, voice: str, previous_text: str | None) -> AsyncIterator[bytes]:
+    async def synthesize(
+        self, text: str, voice: str, previous_text: str | None, *delivery: str | None
+    ) -> AsyncIterator[bytes]:
         self.said.append(text)
         yield b"\x01\x02"
 

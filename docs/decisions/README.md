@@ -33,4 +33,5 @@ next number, and never rewrite an accepted ADR; supersede it with a new one.
 | [0025](0025-relaxed-and-a-spoken-yes.md) | A switch for how much she asks, games by name, and a yes can be spoken |
 | [0026](0026-the-hologram.md) | The hologram is one see-through window that shows a page of the web app |
 | [0027](0027-keys-a-wheel-and-hands.md) | Shortcuts, a menu under the middle mouse button, and hands followed on the PC only |
-| [0028](0028-attentive.md) | Knowing who's meant, following up, getting things ready, protocols, learning when to be quiet | Accepted |
+| [0028](0028-attentive.md) | Knowing who's meant, following up, getting things ready, protocols, learning when to be quiet |
+| [0029](0029-how-she-talks.md) | Reacting at once, a tone that fits, panels that follow what she says, a backup voice |

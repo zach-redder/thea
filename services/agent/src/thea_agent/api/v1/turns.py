@@ -12,9 +12,11 @@ from thea_agent.api.v1.schemas import (
     StreamError,
     StreamEvent,
     StreamSession,
+    StreamTone,
     StreamTool,
 )
 from thea_agent.llm.claude_client import TextDelta
+from thea_agent.runtime.delivery import Tone
 from thea_agent.runtime.loop import TurnDone, TurnFailed, TurnRunner, TurnStarted
 from thea_agent.tools.executor import ApprovalRequested, ToolFinished, ToolStarted
 
@@ -35,6 +37,8 @@ async def stream_turn(
                 yield StreamSession(session_id=sid)
             case TextDelta(text=text):
                 yield StreamDelta(text=text)
+            case Tone(name=name):
+                yield StreamTone(delivery=name)
             case TurnDone(session_id=sid, reply=reply, created_at=at):
                 yield StreamDone(session_id=sid, reply=reply, created_at=at)
             case TurnFailed(session_id=sid, reply=reply, reason=reason):

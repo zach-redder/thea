@@ -63,7 +63,7 @@ class FakeVoice:
             if self.interrupted_after is not None and len(self.in_room) >= self.interrupted_after:
                 return httpx.Response(409, json={"detail": "interrupted"})
             self.in_room.append(json.loads(request.content))
-            return httpx.Response(200, json={"status": "ok"})
+            return httpx.Response(200, json={"starts_in": 0.4})
         self.said.append(json.loads(request.content))
         return httpx.Response(200, content=b"\x01\x02" * 3000)
 
@@ -733,3 +733,27 @@ def test_answering_a_remark_is_noticed(make_client: Callable[..., TestClient], f
     client.post("/api/v1/chat", json={"message": "true enough"}, headers=AUTH)
     learned = client.portal.call(reception.learned, datetime.now(UTC))  # type: ignore[union-attr]
     assert [(s.kind, s.answered) for s in learned.remarks] == [("thought", 1)]
+
+
+def test_a_request_from_a_room_is_acknowledged_while_she_thinks(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    llm = fake_llm(["You have one meeting."])
+    answered = llm.stream_reply
+
+    async def slowly(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(0.6)
+        async for event in answered(*args, **kwargs):
+            yield event
+
+    llm.stream_reply = slowly
+    client = make_client(llm)
+    hear(client, "what's on my calendar tomorrow?")
+    until(lambda: len(voice.in_room) == 2)
+    assert [s["reaction"] for s in voice.in_room] == [True, False]
+    assert voice.in_room[0]["text"] in ("Let's see.", "Hmm.")
+    voice.in_room.clear()
+    # Said to nobody in particular, it may not be for her, and then she'd better not make a sound.
+    hear(client, "what's on my calendar tomorrow?", source="ambient", speaker="owner", addressed=0.87, uncalled=True)
+    until(lambda: bool(voice.in_room))
+    assert not voice.in_room[0]["reaction"]

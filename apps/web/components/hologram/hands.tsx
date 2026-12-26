@@ -455,10 +455,7 @@ export function Hands({
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0">
       {main && (
-        <dl
-          className="hand-help"
-          style={{ left: main.left + main.width / 2, top: main.top + 56 }}
-        >
+        <dl className="hand-help" style={{ left: main.left + main.width / 2, top: main.top + 56 }}>
           {HELP.map(([how, what]) => (
             <div key={how}>
               <dt>{how}</dt>

@@ -48,6 +48,11 @@ export class SpeechPlayer {
     source.onended = () => this.playing.delete(source)
   }
 
+  /** How long until what's added next will be heard, in milliseconds. */
+  ahead(): number {
+    return context ? Math.max(0, this.nextAt - context.currentTime) * 1000 : 0
+  }
+
   level(): number {
     if (!this.analyser || this.playing.size === 0) return 0
     this.analyser.getFloatTimeDomainData(this.window)
