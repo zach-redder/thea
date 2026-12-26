@@ -111,7 +111,12 @@ async def listening_status(services: Services) -> RoomListening:
     except VoiceUnavailable as err:
         room = RoomStatus(problem=str(err))
     return RoomListening(
-        on=config is not None and config.is_listening, room=room.room, listening=room.listening, problem=room.problem
+        on=config is not None and config.is_listening,
+        room=room.room,
+        listening=room.listening,
+        problem=room.problem,
+        needs_name=room.needs_name,
+        call=room.call,
     )
 
 

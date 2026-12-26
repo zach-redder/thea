@@ -369,6 +369,10 @@ export type RoomListening = {
   room: string | null
   listening: boolean
   problem: string | null
+  /** Why most sentences need her name first. Null: she goes by Zach's voice. */
+  needsName: 'setting' | 'call' | 'voice' | null
+  /** The program that has the microphone. */
+  call: string | null
 }
 
 /** Whether the room knows Zach's voice, or how much of it she has heard so far (seconds of `needed`). */

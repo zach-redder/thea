@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { micButton, statusLine, type Ears } from './ears.ts'
+import { micButton, needsName, statusLine, type Ears } from './ears.ts'
 
 const base: Ears = {
   desktop: false,
@@ -36,4 +36,14 @@ test('the line under the orb says how she is and what a tap does', () => {
   assert.match(statusLine({ ...base, desktop: true, ears: true }), /Just talk/)
   assert.equal(statusLine({ ...base, her: 'asleep', orb: 'speaking' }), 'Tap to interrupt')
   assert.equal(statusLine({ ...base, orb: 'thinking', activity: 'Looking' }), 'Looking')
+})
+
+test('it says why she waits for her name, and nothing when she does not', () => {
+  const now = { listening: true, needsName: null, call: null }
+  assert.equal(needsName(now), null)
+  assert.match(needsName({ ...now, needsName: 'call', call: 'Discord' })!, /^Discord has your mic/)
+  assert.match(needsName({ ...now, needsName: 'call' })!, /^Another app has your mic/)
+  assert.match(needsName({ ...now, needsName: 'voice' })!, /know your voice/)
+  assert.match(needsName({ ...now, needsName: 'setting' })!, /THEA/)
+  assert.equal(needsName({ ...now, listening: false, needsName: 'voice' }), null)
 })

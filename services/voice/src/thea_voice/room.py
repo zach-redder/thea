@@ -89,6 +89,7 @@ class Room:
         self._wake: str | None = None
         self._problem: str | None = None
         self._calls = Calls()
+        self._call: str | None = None  # the program that has the microphone now
         self._muted = False  # told to stop listening, and the agent's switch doesn't say so yet
         self._changed = asyncio.Event()
         self._activity: asyncio.Queue[Doing] = asyncio.Queue()
@@ -96,7 +97,11 @@ class Room:
 
     def status(self) -> RoomStatus:
         return RoomStatus(
-            room=self._name, listening=self._stream is not None, problem=self._problem or self._sound_problem
+            room=self._name,
+            listening=self._stream is not None,
+            problem=self._problem or self._sound_problem,
+            needs_name=self._listener.needs_name,
+            call=self._call,
         )
 
     async def run(self) -> None:
@@ -166,7 +171,8 @@ class Room:
             self._listener.wake = WakePhrase(wanted.wake_word)
         self._listener.asleep, self._listener.recording = wanted.asleep, wanted.recording
         self._listener.phrases, self._listener.name_only = frozenset(wanted.phrases), wanted.name_only
-        self._listener.on_call = await asyncio.to_thread(self._calls.now)
+        self._call = await asyncio.to_thread(self._calls.now)
+        self._listener.on_call = self._call is not None
         if self._stream is not None and time.monotonic() - self._last_frame > SILENT_S:
             logger.warning("the microphone stopped; opening it again")
             await asyncio.to_thread(self._close)

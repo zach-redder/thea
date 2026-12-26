@@ -1,6 +1,6 @@
 """Whether another program is using the microphone, from what Windows keeps about it."""
 
-from thea_voice.input.calls import Use, on_a_call
+from thea_voice.input.calls import Use, called, on_a_call
 
 HOUR = 3600.0
 NOW = 100 * HOUR
@@ -23,3 +23,8 @@ def test_one_that_has_let_go_of_it_is_not() -> None:
 def test_neither_is_she_herself_nor_what_always_listens() -> None:
     assert not on_a_call([use("H:#thea#.venv#Scripts#python.exe"), use("C:#EdgeWebView#msedgewebview2.exe")], NOW)
     assert not on_a_call([use("C:#NVIDIA Broadcast.exe", started=NOW - 9 * HOUR)], NOW)
+
+
+def test_the_program_has_a_name_to_show() -> None:
+    assert called("C:#Users#x#AppData#Local#Discord#app-1.0.9275#Discord.exe") == "Discord"
+    assert called("MSTeams_8wekyb3d8bbwe") == "MSTeams"

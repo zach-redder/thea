@@ -14,7 +14,7 @@ import { WorkshopPanel } from '@/components/hologram/workshop'
 import { Transcript } from '@/components/transcript'
 import { theaApi, type Mode, type PendingApproval } from '@/lib/api-client'
 import { conversation, useConversation, type Conversation } from '@/lib/conversation'
-import { resting } from '@/lib/ears'
+import { needsName, resting } from '@/lib/ears'
 import { herState, lookAgain } from '@/lib/her-state'
 import {
   add,
@@ -68,6 +68,8 @@ const BACK_MS = 1_100
 const WHEEL_FOLD_MS = 260
 const FLY_MS = 420
 const PROTOCOL_EVERY_MS = 60_000
+const NEEDS_EVERY_MS = 10_000
+const TOLD_MS = 8_000
 const LOOK = 'Take a look at my screen. What stands out?'
 const WHAT = 'What’s this, where I’m pointing?'
 // A click already on its way when a question appears can't be the answer.
@@ -116,6 +118,8 @@ export function Hologram() {
   const [bench, setBench] = useState<WorkshopView | null>(null)
   const jobs = useJobs()
   const [protocol, setProtocol] = useState<string | null>(null)
+  const [needs, setNeeds] = useState<string | null>(null)
+  const [told, setTold] = useState(false)
   const [shock, setShock] = useState<{ id: number; name: string | null } | null>(null)
   const held = useRef(false)
   const watched = useRef<string | null>(null)
@@ -204,7 +208,7 @@ export function Hologram() {
           return setBench((now) => benchAfter(now, view))
         }
         if (event.type === 'protocol') {
-          setProtocol(event.name)
+          if (!event.once) setProtocol(event.name)
           setShock((last) => ({ id: (last?.id ?? 0) + 1, name: event.name }))
           play(event.name ? 'triumph' : 'close')
           // The room is cleared for it. What Zach put somewhere, or has to see, stays.
@@ -250,6 +254,27 @@ export function Hologram() {
       stops.forEach((stop) => stop())
     }
   }, [put, fold])
+
+  // A call began, or she has forgotten his voice: that has to be seen, or she just seems deaf.
+  useEffect(() => {
+    const look = () =>
+      theaApi
+        .listening()
+        .then((room) => setNeeds(needsName(room)))
+        .catch(() => {})
+    void look()
+    const timer = setInterval(() => void look(), NEEDS_EVERY_MS)
+    return () => clearInterval(timer)
+  }, [])
+  useEffect(() => {
+    if (!needs) return
+    const begin = setTimeout(() => setTold(true))
+    const end = setTimeout(() => setTold(false), TOLD_MS)
+    return () => {
+      clearTimeout(begin)
+      clearTimeout(end)
+    }
+  }, [needs])
 
   // One may have been on before this opened. It also ends by itself, after half a day.
   useEffect(() => {
@@ -720,6 +745,8 @@ export function Hologram() {
           talk.approvals.length > 0 || items.some((i) => i.shape.kind === 'alert' && i.shape.urgent)
         }
         protocol={protocol}
+        needs={needs}
+        told={told && !resting(talk.her)}
         open={open && !wheel}
         waking={waking}
         onOpen={setOpen}

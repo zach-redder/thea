@@ -34,6 +34,8 @@ export function Dock({
   jobs,
   asking,
   protocol,
+  needs,
+  told,
   open,
   waking,
   away,
@@ -58,6 +60,10 @@ export function Dock({
   asking: boolean
   /** Movie night, focus: what's on until he ends it. */
   protocol: string | null
+  /** Why she only answers to her name now. */
+  needs: string | null
+  /** That has just changed, so say it without being asked. */
+  told: boolean
   /** The pointer is on it. */
   open: boolean
   waking: boolean
@@ -127,7 +133,8 @@ export function Dock({
   const says =
     (open && label) ||
     line ||
-    (open ? (her?.state === 'crashed' ? her.detail : statusLine(talk)) : null)
+    (open ? (her?.state === 'crashed' ? her.detail : (needs ?? statusLine(talk))) : null) ||
+    (told && needs)
 
   return (
     <div

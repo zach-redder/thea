@@ -49,6 +49,7 @@ class House:
         self.broken: set[str] = set()
         self.missing: set[str] = set()
         self.shown: list[str | None] = []
+        self.passed: list[str] = []
 
     def tool(self, name: str, group: str, **properties: Any) -> ToolSpec:
         async def handler(args: dict[str, Any], ctx: ToolContext) -> str:
@@ -87,7 +88,9 @@ async def around(
     for name in ("home_control", "spotify_control", "desktop_control", "herself"):
         db_session.execute(insert(Tools).values(name=name, enabled=True, requires_confirm=False))
     redis, house = AsyncRedis.from_url(redis_url, decode_responses=True), House()
-    protocols = Protocols(db_session_factory, redis, lights=house.lights, on_change=house.shown.append)
+    protocols = Protocols(
+        db_session_factory, redis, lights=house.lights, on_change=house.shown.append, on_moment=house.passed.append
+    )
     registry = ToolRegistry(
         [
             house.tool("home_control", "home_control", devices=1, action=1, brightness_percent=1),
@@ -97,6 +100,7 @@ async def around(
             house.tool("desktop_open", "desktop_control", kind=1, target=1),
             house.tool("desktop_windows", "desktop_control", do=1, window=1),
             house.tool("desktop_command", "desktop_control", command=1),
+            house.tool("show_on_screen", "herself", what=1, title=1, rows=1),
             *protocol_tools(protocols),
         ]
     )
@@ -212,6 +216,7 @@ async def test_a_built_in_one_can_be_changed_or_removed(around: Set) -> None:
         {"tool": "desktop_windows", "arguments": {"do": "close", "window": "x"}},
         {"tool": "spotify_play", "arguments": {"song": "x"}},
         {"tool": "nothing", "arguments": {}},
+        {"tool": "show_on_screen", "arguments": {"what": "facts", "title": "x", "rows": []}},
     ],
 )
 async def test_only_harmless_steps_fit_in_one(around: Set, step: dict[str, Any]) -> None:
@@ -313,3 +318,47 @@ async def test_while_a_marked_one_is_on_every_turn_is_careful(around: Set) -> No
     await protocols.begin("party", ctx())
     await say(runner, "have a look around again")
     assert [bool(c.read_outside) for c in contexts] == [False, True]
+
+
+@pytest.mark.parametrize(
+    ("words", "name"),
+    [
+        ("Game time.", "game time"),
+        ("Work time", "work time"),
+        ("Let's wind down", "wind down"),
+        ("House party protocol", "house party"),
+        ("Rise and shine", "rise and shine"),
+    ],
+)
+async def test_there_are_more_to_start_with(around: Set, words: str, name: str) -> None:
+    protocols, _, _, runner = around
+    assert (await say(runner, words)).model == "reflex"
+    active = await protocols.active()
+    assert active is not None and active.name == name and active.end
+
+
+@pytest.mark.parametrize("words", ["Status report", "Clean slate protocol", "Close up shop", "I'm home"])
+async def test_some_happen_once_and_leave_what_was_on(around: Set, words: str) -> None:
+    protocols, house, _, runner = around
+    await say(runner, "focus")
+    house.did.clear()
+    house.shown.clear()
+    done = await say(runner, words)
+    assert done.model == "reflex" and house.did
+    active = await protocols.active()
+    assert active is not None and active.name == "focus"
+    assert house.shown == [] and len(house.passed) == 1
+
+
+async def test_a_status_report_puts_everything_on_the_screen(around: Set) -> None:
+    _, house, _, runner = around
+    await say(runner, "status report")
+    assert [args["what"] for name, args in house.did if name == "show_on_screen"] == ["day", "habits", "pc"]
+
+
+async def test_the_built_in_ones_are_made_of_steps_that_fit(around: Set) -> None:
+    protocols, _, _, _ = around
+    for protocol in await protocols.every():
+        for step in [*protocol.start, *protocol.end]:
+            protocols._check(step)
+        assert " " in protocol.name or protocol.name == "focus"  # else the room can't start it

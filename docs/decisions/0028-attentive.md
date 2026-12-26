@@ -1,6 +1,6 @@
 # 0028: Knowing who's meant, following up, getting things ready, protocols, and when to be quiet
 
-**Status:** accepted (0.6.0)
+**Status:** accepted (0.6.0). When only her name counts was narrowed by [ADR 0032](0032-when-her-name-is-needed.md)
 
 ## Context
 

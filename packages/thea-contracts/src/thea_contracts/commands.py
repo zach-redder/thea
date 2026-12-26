@@ -69,6 +69,10 @@ class RoomStatus(Message):
     room: str | None = None  # None: this computer isn't set up as a room
     listening: bool = False
     problem: str | None = None  # why it isn't, when it should be; safe to show
+    # Why most sentences need her name first: he wants it so, another program has the microphone, or she doesn't know
+    # his voice. None: she goes by his voice.
+    needs_name: Literal["setting", "call", "voice"] | None = None
+    call: str | None = None  # the program that has the microphone
 
 
 class VoicePrint(Message):

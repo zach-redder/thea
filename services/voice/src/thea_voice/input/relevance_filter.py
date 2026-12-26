@@ -37,6 +37,37 @@ _TO_HER = re.compile(
     re.IGNORECASE,
 )
 
+# What nobody asks a friend, so it's hers without her name, on a call too. Strict: "play the objective", "open the
+# door" and "turn left" are for the others in the game.
+_MUSIC = r"(?:music|songs?|tracks?|playlists?|album|spotify|beats)"
+_APPS = (
+    r"(?:spotify|steam|chrome|(?:the |my )?browser|youtube|discord|notion|gmail|netflix|twitch"
+    r"|(?:vs|visual studio) code"
+    r"|(?:the )?calculator|(?:file )?explorer|(?:my )?(?:downloads|documents|desktop)(?: folder)?|(?:the )?settings)"
+)
+_MINE = r"(?:my |the )?(?:calendar|schedule|agenda|to-?do list|habits|steps|emails?|inbox|reminders|weather|forecast)"
+_FOR_AN_ASSISTANT = re.compile(
+    _LEAD_IN
+    + r"(?:(?:can|could|would|will) you (?:please )?)?(?:"
+    + rf"(?:play|put on|shuffle)\b.{{0,40}}\b{_MUSIC}\b"
+    + r"|(?:pause|resume|stop|skip|turn (?:up|down|off)|next|previous)\b(?: (?:this|the|that|my|to|next))*"
+    + rf"\s*{_MUSIC}\b"
+    + r"|turn (?:the )?(?:volume|music) (?:up|down|off)\b"
+    + r"|(?:turn|switch|dim|set|brighten)\b.{0,30}\b(?:lights?|lamps?)\b"
+    + rf"|(?:open|launch|close|start)(?: up)? {_APPS}\W*$"
+    + r"|remind me (?:to|about|in|at|that|tomorrow)\b|set (?:a|an|the|my) (?:\S+ ){0,3}(?:timer|alarm|reminder)\b"
+    + r"|(?:add|put)\b.{1,80}\b(?:to|on|in) my (?:calendar|schedule|to-?do list|shopping list|list|reminders)\b"
+    + rf"|(?:what(?:'?s| is| are)|how(?:'?s| is)|show me|read me|check)(?: on| in| up with)? {_MINE}\b"
+    + r"|what time is it\b|what(?:'?s| is) the (?:time|date)\b|what day is it\b"
+    + r"|take a screenshot\b)",
+    re.IGNORECASE,
+)
+
+
+def for_an_assistant(words: str) -> bool:
+    """Only she can do that, whoever else is listening."""
+    return bool(_FOR_AN_ASSISTANT.match(words.strip().replace("\u2019", "'")))
+
 
 def _tokens(text: str) -> list[str]:
     return re.findall(r"[a-z0-9']+", text.lower().replace("\u2019", "'"))

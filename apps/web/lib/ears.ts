@@ -43,3 +43,22 @@ export function statusLine(now: Ears): string {
   const how = desktop && ears ? 'Just talk, or tap' : 'Tap to talk'
   return her === 'private' ? `Private, nothing is remembered. ${how}` : how
 }
+
+/** Why talking to her takes her name right now. Null when it doesn't. */
+export function needsName(room: {
+  listening: boolean
+  needsName: 'setting' | 'call' | 'voice' | null
+  call: string | null
+}): string | null {
+  if (!room.listening) return null
+  switch (room.needsName) {
+    case 'call':
+      return `${room.call ?? 'Another app'} has your mic, so say “THEA” first`
+    case 'voice':
+      return 'I don’t know your voice. Teach me in Settings, or say “THEA” first'
+    case 'setting':
+      return 'Say “THEA” first. That’s your choice in Settings'
+    default:
+      return null
+  }
+}

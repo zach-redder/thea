@@ -295,6 +295,7 @@ def assemble_services(
         redis,
         lights=lights,
         on_change=lambda name: live.publish(LiveProtocol(name=name)),
+        on_moment=lambda name: live.publish(LiveProtocol(name=name, once=True)),
         on_event=on_screen,
     )
 

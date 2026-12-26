@@ -130,7 +130,7 @@ def test_just_her_name_opens_the_floor(room: Room) -> None:
 def test_the_floor_closes_again(room: Room) -> None:
     room.say("Hey Thea.")
     room.quiet(13)
-    room.say("What time is it?")
+    room.say("Could you come over?")
     assert room.sent == []
 
 
@@ -277,7 +277,7 @@ def test_switching_off_forgets_the_open_floor_and_half_a_sentence(room: Room) ->
         room.listener.feed(FRAME, 0.9)
     room.listener.reset()
     assert not room.listener.hearing
-    room.say("What time is it?")
+    room.say("Could you come over?")
     assert room.sent == []
 
 
@@ -663,15 +663,66 @@ def test_unclear_words_of_others_or_muttering_never_leave(room: Room) -> None:
     assert room.sent == []
 
 
-@pytest.mark.parametrize("why", ["on_call", "name_only"])
-def test_on_a_call_or_when_asked_to_only_her_name_counts(room: Room, why: str) -> None:
+FOR_AN_ASSISTANT = [
+    "Can you turn the lights off?",
+    "What time is it?",
+    "Play some music.",
+    "Okay, open Spotify.",
+    "What's on my calendar tomorrow?",
+    "Remind me to call the bank at five.",
+    "Skip this song.",
+    "How's the weather looking?",
+]
+
+
+@pytest.mark.parametrize("words", FOR_AN_ASSISTANT)
+@pytest.mark.parametrize("moment", ["on_call", "her voice isn't his yet", "his"])
+def test_what_only_an_assistant_can_do_never_needs_her_name(room: Room, words: str, moment: str) -> None:
+    if moment != "her voice isn't his yet":
+        his(room)
+    room.listener.on_call = moment == "on_call"
+    room.say(words)
+    [said] = room.sent
+    assert said.uncalled and said.addressed >= 0.85
+
+
+@pytest.mark.parametrize(
+    "words", ["Can you turn left?", "Open the door!", "Play the objective.", "What are you doing?", "Did you skip it?"]
+)
+def test_talk_with_friends_on_a_call_stays_with_them(room: Room, words: str) -> None:
     his(room)
-    setattr(room.listener, why, True)
+    room.listener.on_call = True
+    room.say(words)
+    room.say(UNCLEAR)
+    assert room.sent == []
+
+
+def test_when_asked_to_only_her_name_counts(room: Room) -> None:
+    his(room)
+    room.listener.name_only = True
     room.say("Can you turn the lights off?")
     room.say(UNCLEAR)
     assert room.sent == []
     room.say("Hey Thea, can you turn the lights off?")
     assert len(room.sent) == 1
+
+
+def test_a_guest_still_needs_her_name(room: Room) -> None:
+    room.knows, room.voice = True, "other"
+    room.say("What time is it?")
+    room.voice = None  # could be anyone
+    room.say("What time is it?")
+    assert room.sent == []
+
+
+def test_she_can_say_why_she_waits_for_her_name(room: Room) -> None:
+    assert room.listener.needs_name == "voice"
+    room.knows = True
+    assert room.listener.needs_name is None
+    room.listener.on_call = True
+    assert room.listener.needs_name == "call"
+    room.listener.name_only = True
+    assert room.listener.needs_name == "setting"
 
 
 def test_she_hears_that_it_was_not_for_her(room: Room) -> None:

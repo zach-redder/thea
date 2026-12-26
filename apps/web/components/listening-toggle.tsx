@@ -5,19 +5,23 @@ import { useEffect, useState } from 'react'
 import { Switch } from '@/components/switch'
 import { type Mode, type RoomListening, theaApi } from '@/lib/api-client'
 import { useConversation } from '@/lib/conversation'
+import { needsName } from '@/lib/ears'
 import { play } from '@/lib/sound'
 import { useApiToken } from '@/lib/use-api-token'
 import { errorText, useLoaded } from '@/lib/use-loaded'
 
 const REFRESH_MS = 3000
 
-function hint({ on, room, listening, problem }: RoomListening, her: Mode | null): string {
+function hint(now: RoomListening, her: Mode | null): string {
+  const { on, room, listening, problem } = now
   if (on && her === 'off') return 'She’s off, so the microphone is closed. Switch her on to use it.'
   if (problem) return problem
   if (!room) return 'No computer is set up as a room yet. Set VOICE_ROOM in its .env file.'
   if (!on) return `The ${room} microphone is off.`
+  const why = needsName(now)
+  if (why) return `Listening in the ${room}. ${why}.`
   return listening
-    ? `Listening in the ${room}. Once she knows your voice you can just talk; anyone else says “Hey THEA”. Sound never leaves that computer.`
+    ? `Listening in the ${room}. Just talk; anyone else says “Hey THEA”. Sound never leaves that computer.`
     : `Turning on the ${room} microphone.`
 }
 

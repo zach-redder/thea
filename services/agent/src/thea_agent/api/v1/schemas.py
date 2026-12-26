@@ -232,6 +232,8 @@ class RoomListening(BaseModel):
     room: str | None  # None when no computer is set up as a room
     listening: bool  # a microphone is open right now
     problem: str | None = None
+    needs_name: Literal["setting", "call", "voice"] | None = None  # why most sentences need her name first
+    call: str | None = None  # the program that has the microphone
 
 
 class SessionSummary(BaseModel):

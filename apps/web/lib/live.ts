@@ -21,7 +21,7 @@ export type LiveEvent =
   /** All of her background jobs, whenever something about one changes. */
   | { type: 'jobs'; jobs: Job[] }
   /** Movie night, focus: which protocol is on now. Null: back to normal. */
-  | { type: 'protocol'; name: string | null }
+  | { type: 'protocol'; name: string | null; once?: boolean }
   | StreamEvent
 
 /** A conversation that isn't happening on this screen: the last question asked in a room, and her answer. */

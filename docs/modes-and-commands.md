@@ -67,14 +67,29 @@ playlist").
 
 ## Protocols
 
-One name that changes several things at once ([ADR 0028](decisions/0028-attentive.md)). "Movie night" and "focus" are there from the start.
+One name that changes several things at once ([ADR 0028](decisions/0028-attentive.md)). There from the start:
+
+| Say | What happens |
+|---|---|
+| "Movie night" | Lights low, music paused, windows away, she keeps quiet |
+| "Focus" | Lights up, deep focus music, windows away, one-sentence answers |
+| "Game time" | Lights low, music paused, Steam open, a few dry words at most |
+| "Work time" | Lights up, windows away, your day on the screen |
+| "Wind down" | Low light, calm music, windows away |
+| "House party" | Lights up, party music, nothing personal said out loud |
+| "Rise and shine" | Lights, morning music, your day and habits |
+| "Status report" | Your day, your habits and the PC on the screen. Happens once |
+| "Clean slate" | Windows away, music paused. Happens once |
+| "Close up shop" | Music paused, windows away, lights off. Happens once |
+| "I'm home" | Lights on, your day on the screen. Happens once |
 
 - **Start:** the name as the whole sentence, with or without "start", "mode" or "protocol". In a room, a name of one word
   ("focus") needs her name first.
 - **End:** "end movie night", "movie night is over", or "back to normal". After twelve hours it ends by itself, without
   changing anything back.
-- **Steps** are lights, music, opening things and windows (clear, restore, focus, minimize, maximize), and no more than that. Kinds
-  run at the same time. What isn't connected is skipped; what fails is said.
+- **Steps** are lights, music, opening things, windows (clear, restore, focus, minimize, maximize) and her own panels (day, habits,
+  PC), and no more than that. Kinds run at the same time. What isn't connected is skipped; what fails is said.
+- **Once:** some only do their steps. Nothing stays on, and what was on before still is.
 - **Meanwhile** the protocol's mood goes with the live context, and it can keep her from making remarks.
 - **Make one** by describing it to her. Start, end and remove them in Settings; start and end them from the wheel.
 

@@ -3,11 +3,14 @@
     frame -> voice detector -> Utterance -> transcript (this machine) -> "Hey THEA"? -> the agent
 
 Only words meant for her leave this class. Everything else is dropped on the spot: not sent, stored or
-logged. Meant for her is her name, a follow-up in the few seconds after she finishes talking, or, once Zach's
-voice is learned, his voice saying something that sounds meant for her, or might be (the agent then looks at it
-once more, ADR 0028); neither while he's on a call. "Stop" counts whenever it's said.
-One of Zach's phrases needs no name either, but only on its own after a quiet moment. While a transcript runs,
-everything said is passed on as text, because Zach asked for that.
+logged. Meant for her is:
+- her name, or a follow-up in the few seconds after she finishes talking;
+- what only an assistant can do ("what's on my calendar"), on a call too;
+- once Zach's voice is learned, and nobody else is there or on a call: that voice saying something that sounds meant
+  for her, or might be (the agent then looks at it once more, ADR 0028);
+- "stop", whenever it's said;
+- one of Zach's phrases, but only on its own after a quiet moment.
+While a transcript runs, everything said is passed on as text, because Zach asked for that.
 What starts while she's talking may be her own voice in the speakers, or muttering: it stops her only when it
 isn't her words and clearly speaks to her (input/relevance_filter.py).
 Once Zach's voice is learned, someone else has to say her name, except to make her stop or while she's talking
@@ -27,7 +30,7 @@ from typing import Literal, Protocol
 
 from thea_contracts import TriggerSource, VoiceUtterance, phrase_key
 from thea_voice.buffer import Audio, Utterance
-from thea_voice.input.relevance_filter import addressed
+from thea_voice.input.relevance_filter import DIRECT, addressed, for_an_assistant
 from thea_voice.input.sentence import patience
 from thea_voice.input.vad import FRAME_SAMPLES, SAMPLE_RATE
 from thea_voice.input.voiceprint import Who
@@ -179,6 +182,15 @@ class Listener:
         self._tell()
 
     @property
+    def needs_name(self) -> Literal["setting", "call", "voice"] | None:
+        """Why most of what he says needs her name first, to show him."""
+        if self.name_only:
+            return "setting"
+        if self.on_call:
+            return "call"
+        return None if self._knows() else "voice"
+
+    @property
     def hearing(self) -> bool:
         return self._speech.talking
 
@@ -316,7 +328,9 @@ class Listener:
             uncalled = not theirs and not heard.over_her
             sure = self._sure(words, over_her=heard.over_her)
             if uncalled:
-                if not self._his_to_her(who, sure):
+                if self._only_hers(who, words):
+                    sure = DIRECT
+                elif not self._his_to_her(who, sure):
                     return
                 if sure < CLEARLY_FOR_HER and self._now >= self._warm_until:
                     # Nothing changes here: the agent looks at it first, and most of it isn't for her.
@@ -383,6 +397,12 @@ class Listener:
                 uncalled=uncalled,
             )
         )
+
+    def _only_hers(self, who: Speaking | None, words: str) -> bool:
+        """Something only she can do. On a call, or before she knows his voice, she needn't be called for it."""
+        if self.name_only or (who is None and self._now < self._company_until):
+            return False
+        return who in ("owner", None) and for_an_assistant(words)
 
     def _his_to_her(self, who: Speaking | None, sure: float) -> bool:
         """Said out of the blue, without her name. While she's awake, his voice is enough if it sounds like it's

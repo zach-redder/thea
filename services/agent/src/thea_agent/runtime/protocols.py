@@ -45,11 +45,13 @@ STEPS = {
     "spotify_control": "the music",
     "desktop_open": "opening something",
     "desktop_windows": "the windows",
+    "show_on_screen": "the screen",
 }
+PANELS = {"day": "your day", "habits": "your habits", "pc": "how the PC is doing"}  # these fill themselves in
 WINDOWS = {"clear", "restore", "focus", "minimize", "maximize"}  # not closing: something may be unsaved
 
 _START = re.compile(
-    r"^(?:(?:start|begin|activate|engage|initiate|run|enter|launch|turn on|switch to|let's (?:do|have|start)"
+    r"^(?:(?:start|begin|activate|engage|initiate|run|enter|launch|turn on|switch to|let's(?: (?:do|have|start))?"
     r"|it's|time for)\s+)?(?:the\s+)?(?P<name>.+?)(?:\s+(?:protocol|mode))?$"
 )
 _END = re.compile(
@@ -70,6 +72,7 @@ class Protocol(BaseModel):
     end: list[Step] = Field(default_factory=list)
     mood: str = ""
     quiet: bool = False
+    once: bool = False  # it happens and is over, and what was on stays on
     careful: bool = False  # she had read something from outside when it was made
 
 
@@ -81,6 +84,18 @@ def _lights(percent: int) -> Step:
 
 def _windows(do: str) -> Step:
     return Step(tool="desktop_windows", arguments={"do": do}, optional=True)
+
+
+def _play(what: str) -> Step:
+    return Step(tool="spotify_play", arguments={"query": what, "kind": "playlist"})
+
+
+def _volume(percent: int) -> Step:
+    return Step(tool="spotify_control", arguments={"action": "volume", "volume": percent}, optional=True)
+
+
+def _show(*panels: str) -> list[Step]:
+    return [Step(tool="show_on_screen", arguments={"what": p}, optional=True) for p in panels]
 
 
 _PAUSE = Step(tool="spotify_control", arguments={"action": "pause"}, optional=True)
@@ -103,6 +118,50 @@ BUILT_IN = (
         mood="They're concentrating. Answer in one short sentence, straight to the point, no banter.",
         quiet=True,
     ),
+    Protocol(
+        name="game time",
+        start=[_lights(30), _PAUSE, Step(tool="desktop_open", arguments={"kind": "app", "target": "Steam"})],
+        end=[_lights(80)],
+        mood="They're playing. A few words at most, dry and quick, like a good teammate. Never in the way.",
+        quiet=True,
+    ),
+    Protocol(
+        name="work time",
+        start=[_lights(100), _windows("clear"), *_show("day")],
+        end=[_windows("restore")],
+        mood="They're working. Be brisk and useful, and point out what's next when it helps.",
+    ),
+    Protocol(
+        name="wind down",
+        start=[_lights(25), _play("calm evening"), _volume(30), _windows("clear")],
+        end=[_PAUSE, _lights(80), _windows("restore")],
+        mood="The day is over. Soft and unhurried, no work unless they bring it up.",
+        quiet=True,
+    ),
+    Protocol(
+        name="house party",
+        start=[_lights(100), _play("party hits"), _volume(75), _windows("clear")],
+        end=[_PAUSE, _windows("restore")],
+        mood="There's a party. Playful and quick. Others are listening, so nothing personal.",
+    ),
+    Protocol(
+        name="rise and shine",
+        start=[_lights(80), _play("morning energy"), _volume(40), *_show("day", "habits")],
+        end=[_PAUSE],
+        mood="They're just getting up. Warm, short, a little cheeky.",
+    ),
+    Protocol(name="status report", start=_show("day", "habits", "pc"), once=True),
+    Protocol(name="clean slate", start=[_windows("clear"), _PAUSE], once=True),
+    Protocol(
+        name="close up shop",
+        start=[
+            _PAUSE,
+            _windows("clear"),
+            Step(tool="home_control", arguments={"devices": [LIGHTS], "action": "turn_off"}),
+        ],
+        once=True,
+    ),
+    Protocol(name="i'm home", start=[_lights(80), *_show("day")], once=True),
 )
 
 
@@ -122,6 +181,8 @@ def describe(step: Step) -> str:
             return f"Music: {str(a.get('action', '')).replace('_', ' ')}"
         case "desktop_open":
             return f"Open {a.get('target', '')}"
+        case "show_on_screen":
+            return f"Show {PANELS.get(str(a.get('what')), 'a panel')}"
         case _:
             words = {"clear": "Clear the windows away", "restore": "Bring the windows back"}
             do = str(a.get("do", ""))
@@ -141,13 +202,16 @@ class Protocols:
         *,
         lights: Callable[[], Awaitable[list[str]]],
         on_change: Callable[[str | None], None] = lambda name: None,
+        on_moment: Callable[[str], None] = lambda name: None,
         on_event: Callable[[ToolEvent], None] = lambda event: None,
     ) -> None:
-        """`on_change` hears which one is on now. `on_event` gets what its steps do, a question above all."""
+        """`on_change` hears which one is on now, `on_moment` one that's over at once.
+        `on_event` gets what its steps do, a question above all."""
         self._factory = factory
         self._redis = redis
         self._lights = lights
         self._on_change = on_change
+        self._on_moment = on_moment
         self._on_event = on_event
         self.tools: ToolExecutor | None = None  # set once the tools exist; some of them are ours
 
@@ -199,8 +263,11 @@ class Protocols:
         protocol = {p.name: p for p in await self.every()}.get(key_of(name))
         if protocol is None:
             raise ToolFailure("There's no protocol by that name.")
-        await self._redis.set(_ACTIVE, protocol.model_dump_json(), ex=int(LASTS.total_seconds()))
-        self._on_change(protocol.name)  # the screens change with the room, not after it
+        if protocol.once:
+            self._on_moment(protocol.name)
+        else:
+            await self._redis.set(_ACTIVE, protocol.model_dump_json(), ex=int(LASTS.total_seconds()))
+            self._on_change(protocol.name)  # the screens change with the room, not after it
         failed = await self._run(protocol.start, protocol, ctx)
         return _said(f"{protocol.name.capitalize()}.", failed)
 
@@ -248,6 +315,8 @@ class Protocols:
             raise ToolFailure(f"A step can only be one of: {', '.join(STEPS)}.")
         if (problem := invalid_arguments(spec, step.arguments)) is not None:
             raise ToolFailure(f"The arguments of {step.tool} don't fit: {problem}")
+        if step.tool == "show_on_screen" and step.arguments.get("what") not in PANELS:
+            raise ToolFailure(f"A protocol can only show {', '.join(PANELS)}.")
         if step.tool == "desktop_windows" and step.arguments.get("do") not in WINDOWS:
             raise ToolFailure(f"With windows a protocol can only {', '.join(sorted(WINDOWS))}.")
 
@@ -401,7 +470,8 @@ def protocol_tools(protocols: Protocols) -> list[ToolSpec]:
             "protocol_save",
             "Make a protocol, or replace the one with that name, when they describe how things should be for something "
             f'they do ("when I say game time..."). For every light use the device "{LIGHTS}". Give end the steps that '
-            "undo start, like restore after clear.",
+            "undo start, like restore after clear. "
+            "show_on_screen can show day, habits or pc.",
             {
                 "type": "object",
                 "properties": {
@@ -410,6 +480,7 @@ def protocol_tools(protocols: Protocols) -> list[ToolSpec]:
                     "end": steps,
                     "mood": {"type": "string", "maxLength": 200, "description": "How you are meanwhile, to yourself"},
                     "quiet": {"type": "boolean", "description": "No remarks of your own while it's on"},
+                    "once": {"type": "boolean", "description": "It only does its steps; nothing stays on"},
                 },
                 "required": ["name", "start"],
             },

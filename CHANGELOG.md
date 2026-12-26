@@ -6,6 +6,14 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.11.0 (2026-12-26)
+
+- Fixed: awake, she often only answered to her name and never said why. That happens while another app (Discord, a game) has your
+  microphone, and when she doesn't know your voice. Now it says so under the orb and in Settings.
+- Music, lights, timers, reminders, opening apps, the time, the weather and your calendar never need her name, even on a call.
+- Nine more protocols: game time, work time, wind down, house party, rise and shine, status report, clean slate, close up shop, I'm home.
+- Protocols can put your day, your habits and the PC on the screen, and some just happen once. Yours can too.
+
 ## 0.10.2 (2026-12-26)
 
 - Fixed: opening the workshop with both hands hardly ever worked. She took two pinches right next to each other for far apart, because your

@@ -41,6 +41,7 @@ class FakeVoice:
         self.in_room: list[dict[str, Any]] = []
         self.interrupted_after: int | None = None
         self.hushed = 0
+        self.room: dict[str, Any] = {"room": "office", "listening": True}
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.tokens.add(request.headers.get("authorization", ""))
@@ -50,7 +51,7 @@ class FakeVoice:
             self.heard.append(request.content)
             return httpx.Response(200, json={"text": "what's on today"})
         if request.url.path == "/api/v1/room":
-            return httpx.Response(200, json={"room": "office", "listening": True})
+            return httpx.Response(200, json=self.room)
         if request.url.path == "/api/v1/voiceprint":
             do = json.loads(request.content)["do"] if request.content else None
             return httpx.Response(200, json={"available": True, "learning": do == "learn", "needed": 20})
@@ -257,8 +258,17 @@ def test_the_listening_switch(make_client: Callable[..., TestClient], fake_llm: 
     settings = client.get("/api/v1/voice/room", headers=AUTH).json()
     assert (settings["listening"], settings["wake_word"]) == (True, None)
     status = client.get("/api/v1/voice/status", headers=AUTH).json()
-    assert status == {"on": True, "room": "office", "listening": True, "problem": None}
+    assert (status["on"], status["room"], status["listening"], status["problem"]) == (True, "office", True, None)
     assert client.get("/api/v1/voice/room").status_code == 401
+
+
+def test_the_room_says_why_she_waits_for_her_name(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    client = make_client(fake_llm())
+    voice.room = {"room": "office", "listening": True, "needs_name": "call", "call": "Discord"}
+    status = client.get("/api/v1/voice/status", headers=AUTH).json()
+    assert (status["needs_name"], status["call"]) == ("call", "Discord")
 
 
 def test_the_room_status_survives_a_missing_voice_service(

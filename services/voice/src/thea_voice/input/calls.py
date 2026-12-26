@@ -40,6 +40,13 @@ def in_use(uses: Iterable[Use], now: float) -> list[str]:
     ]
 
 
+def called(program: str) -> str:
+    """What to call it on a screen."""
+    if "#" in program:
+        return program.rsplit("#", 1)[-1].rsplit(".", 1)[0]
+    return program.split("_")[0].rsplit(".", 1)[-1]
+
+
 def on_a_call(uses: Iterable[Use], now: float, running: Callable[[str], bool] = lambda program: True) -> bool:
     return any(running(program) for program in in_use(uses, now))
 
@@ -87,14 +94,16 @@ class Calls:
 
     def __init__(self) -> None:
         self._looked = 0.0
-        self._on = False
+        self._on: str | None = None
 
-    def now(self) -> bool:
+    def now(self) -> str | None:
+        """The program that has the microphone."""
         if time.monotonic() - self._looked >= LOOK_S or not self._looked:
             self._looked = time.monotonic()
             try:
-                self._on = on_a_call(_read(), time.time(), is_running)
+                using = (called(p) for p in in_use(_read(), time.time()) if is_running(p))
+                self._on = next(using, None)
             except Exception as err:  # without it she only listens as if nobody was calling
                 logger.warning("couldn't see who uses the microphone (%s)", type(err).__name__)
-                self._on = False
+                self._on = None
         return self._on

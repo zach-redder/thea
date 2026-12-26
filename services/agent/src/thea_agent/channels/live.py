@@ -83,6 +83,7 @@ class LiveProtocol(BaseModel):
 
     type: Literal["protocol"] = "protocol"
     name: str | None
+    once: bool = False  # it happens and is over; whatever was on stays on
 
 
 class LiveFeed:
