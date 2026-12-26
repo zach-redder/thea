@@ -234,9 +234,10 @@ export function Hands({
       stream = finder = null
     }
 
-    layer.hands(true)
     void (async () => {
       try {
+        await layer.hands(true) // before the camera: the app only allows it from here on
+        if (gone) return void layer.hands(false)
         const [found, picture] = await Promise.all([
           tracker(),
           navigator.mediaDevices.getUserMedia({
@@ -258,7 +259,7 @@ export function Hands({
 
     return () => {
       gone = true
-      layer.hands(false)
+      void layer.hands(false)
       end()
     }
   }, [])

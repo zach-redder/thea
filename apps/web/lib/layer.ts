@@ -47,7 +47,7 @@ export const tune = () => void invoke('layer_tune')
 export type Turn = { do: 'open' | 'point' | 'release' } & Point
 
 /** He moves things with his hands from now on, or stops. */
-export const hands = (on: boolean) => void invoke('layer_hands', { on })
+export const hands = (on: boolean) => invoke('layer_hands', { on })
 /** Takes hold of the window at a place, and says where it is. Null: there's none. */
 export const grab = async ({ x, y }: Point): Promise<Area | null> => {
   const found = await invoke<{ x: number; y: number; width: number; height: number }>(

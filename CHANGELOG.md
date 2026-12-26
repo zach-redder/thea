@@ -6,6 +6,13 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.5.1 (2026-12-25)
+
+### Fixed
+
+- The hologram can only get the camera while hand control is on. Before, the app would have said yes at any time, though nothing asked.
+- A typed command can't hide what it does behind a separator in quotes, once she has read something.
+
 ## 0.5.0 (2026-12-25)
 
 ### Added

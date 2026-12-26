@@ -636,8 +636,10 @@ static WRITES_SHORT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"(?i)\b{SHORT_WRITES}")).expect("a valid pattern"));
 /// In typed text these are also ordinary words, so there they count only where a command can begin.
 static BEGINS_WITH_A_WRITE: LazyLock<Regex> = LazyLock::new(|| {
+    // Up to the end of the command. A separator in quotes or after a caret doesn't end it.
+    let same = r#"("[^"\r\n]*"|\^.|[^;|&\r\n])*"#;
     Regex::new(&format!(
-        r#"(?i)(^|[\r\n;|&(){{}}=@^]|\b(do|else|call|start|git|exist\s+\S+)\s|\b(if\s[^;|&\r\n]*(==|\b(exist|defined|errorlevel|cmdextversion|equ|neq|lss|leq|gtr|geq)\b)|start\s[^;|&\r\n]*[/"]|git\s+-)[^;|&\r\n]*\s)[\s"'&.]*{SHORT_WRITES}"#
+        r#"(?i)(^|[\r\n;|&(){{}}=@^]|\b(do|else|call|start|git|exist\s+\S+)\s|\b(if\s{same}(==|\b(exist|defined|errorlevel|cmdextversion|equ|neq|lss|leq|gtr|geq)\b)|start\s{same}(/|"[^"\r\n]*"|")|git\s+-){same}\s)[\s"'&.]*{SHORT_WRITES}"#
     ))
     .expect("a valid pattern")
 });
@@ -1804,6 +1806,10 @@ mod tests {
             "start /b copy justfile.txt justfil?",
             "if 1 lss 2 ren makefile.txt makefil?",
             "start \"t\" ren makefile.txt makefil?",
+            "start \"a&b\" ren makefile.txt makefil?",
+            "if \"a;b\"==\"a;b\" ren makefile.txt makefil?",
+            "if a^&b==a^&b ren makefile.txt makefil?",
+            "git -C \"a&b\" mv makefile.txt makefil?",
             "copy notes.txt %#%",
             "copy notes.txt !#!",
             "for %x in (a.py) do @if 1==1 copy notes.txt %x",

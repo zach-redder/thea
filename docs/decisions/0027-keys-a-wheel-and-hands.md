@@ -23,7 +23,8 @@ choosing, a round menu on the middle mouse button, and moving windows and panels
   a model gets it. The library reports usage to Google by default; the page's content security policy lets it reach only THEA,
   which was checked in the browser's log.
 - **The camera is on only while Zach has switched it on.** A blue hand on the orb shows it. It goes off by itself after three minutes
-  without a hand, and whenever the hologram is hidden.
+  without a hand, and whenever the hologram is hidden. The app refuses the camera
+  at any other time and never lets the web view remember a yes.
 
 ## Consequences
 

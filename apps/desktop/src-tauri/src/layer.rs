@@ -225,6 +225,7 @@ fn build(app: &AppHandle) -> Result<(), String> {
         rights = rights.permission(format!("allow-layer-{command}"));
     }
     app.add_capability(rights).map_err(|e| e.to_string())?;
+    let handle = app.clone();
     let window = WebviewWindowBuilder::new(app, NAME, WebviewUrl::External(page))
         .title("")
         .decorations(false)
@@ -242,12 +243,16 @@ fn build(app: &AppHandle) -> Result<(), String> {
         .initialization_script("window.__THEA_LAYER__ = true;")
         .on_navigation(move |url| url.origin() == origin)
         // Nobody could click a question from the browser in here. The page is hers and stays on her address.
-        .on_permission_request(|_, kind| match kind {
-            PermissionKind::Camera | PermissionKind::Microphone => PermissionResponse::Allow,
+        .on_permission_request(move |_, kind| match kind {
+            PermissionKind::Microphone => PermissionResponse::Allow,
+            PermissionKind::Camera if handle.state::<Layer>().hands.load(Ordering::SeqCst) => PermissionResponse::Allow,
+            PermissionKind::Camera => PermissionResponse::Deny,
             _ => PermissionResponse::Default,
         })
         .build()
         .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    ask_every_time(&window, &settings.web)?;
     cover(&window);
     float(&window, true, false);
     Ok(())
@@ -441,6 +446,55 @@ async fn watch(app: AppHandle) {
             tell(&window, "over", &json!(over));
         }
     }
+}
+
+/// The web view keeps an answer about the camera for good unless told not to: one yes would outlast the hands, one no
+/// would end them. Also drops an answer that was kept before.
+#[cfg(windows)]
+fn ask_every_time(window: &WebviewWindow, web: &str) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2PermissionRequestedEventArgs3, ICoreWebView2Profile4, ICoreWebView2_13,
+        COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
+        COREWEBVIEW2_PERMISSION_STATE_DENY,
+    };
+    use webview2_com::{PermissionRequestedEventHandler, SetPermissionStateCompletedHandler};
+    use windows_core::{Interface, HSTRING};
+
+    let web = HSTRING::from(web);
+    let set = move |view: tauri::webview::PlatformWebview| -> windows_core::Result<()> {
+        // SAFETY: tauri runs this on the thread that owns the web view, and the pointers live for the call.
+        unsafe {
+            let page = view.controller().CoreWebView2()?;
+            let handler = PermissionRequestedEventHandler::create(Box::new(|_, asked| {
+                let Some(asked) = asked else { return Ok(()) };
+                let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+                asked.PermissionKind(&mut kind)?;
+                if kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA {
+                    let once = asked
+                        .cast::<ICoreWebView2PermissionRequestedEventArgs3>()
+                        .and_then(|a| a.SetSavesInProfile(false));
+                    if once.is_err() {
+                        asked.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?; // a web view too old to forget
+                    }
+                }
+                Ok(())
+            }));
+            page.add_PermissionRequested(&handler, &mut 0)?;
+            page.cast::<ICoreWebView2_13>()?.Profile()?.cast::<ICoreWebView2Profile4>()?.SetPermissionState(
+                COREWEBVIEW2_PERMISSION_KIND_CAMERA,
+                &web,
+                COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
+                &SetPermissionStateCompletedHandler::create(Box::new(|_| Ok(()))),
+            )
+        }
+    };
+    window
+        .with_webview(move |view| {
+            if let Err(err) = set(view) {
+                eprintln!("the camera's permission can't be limited: {err}");
+            }
+        })
+        .map_err(|e| e.to_string())
 }
 
 async fn show(window: &WebviewWindow, wanted: bool) {
