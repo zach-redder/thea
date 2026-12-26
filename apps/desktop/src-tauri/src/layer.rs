@@ -218,13 +218,17 @@ pub fn doing(app: &AppHandle, plan: &Plan) {
     tell(&window, "act", &told);
 }
 
+/// What the page may ask of the app, each `layer_...`.
+const COMMANDS: [&str; 13] =
+    ["ready", "solid", "keys", "open", "hide", "tune", "hands", "point", "grab", "carry", "snap", "tap", "roll"];
+
 fn build(app: &AppHandle) -> Result<(), String> {
     let settings = settings::load(app).ok_or("not set up")?;
     let token = settings::token().ok_or("not set up")?;
     let page = page(&settings.web)?;
     let origin = page.origin();
     let mut rights = CapabilityBuilder::new(NAME).local(false).remote(format!("{}/*", settings.web)).window(NAME);
-    for command in ["ready", "solid", "keys", "open", "hide", "tune", "hands", "grab", "carry", "snap", "tap", "roll"] {
+    for command in COMMANDS {
         rights = rights.permission(format!("allow-layer-{command}"));
     }
     app.add_capability(rights).map_err(|e| e.to_string())?;
@@ -271,6 +275,14 @@ fn float(window: &WebviewWindow, through: bool, keys: bool) {
     if let Ok(handle) = window.hwnd() {
         desk::float(handle.0 as isize, through, keys);
     }
+}
+
+/// Whether what's typed goes to her page.
+fn in_front(window: &WebviewWindow) -> bool {
+    #[cfg(windows)]
+    return window.hwnd().is_ok_and(|h| h.0 as isize == desk::front_id());
+    #[cfg(not(windows))]
+    window.is_focused().unwrap_or(false)
 }
 
 /// Whether a game or a film has the screen.
@@ -430,7 +442,7 @@ async fn watch(app: AppHandle) {
             if wanted && cover(&window) {
                 tell(&window, "screens", &json!(screens(&window)));
             }
-            if layer.keys.load(Ordering::SeqCst) && !window.is_focused().unwrap_or(false) {
+            if layer.keys.load(Ordering::SeqCst) && !in_front(&window) {
                 layer.keys.store(false, Ordering::SeqCst);
                 float(&window, !layer.over.load(Ordering::SeqCst), false);
                 tell(&window, "keys", &json!(false));
@@ -546,8 +558,10 @@ pub fn layer_keys(window: WebviewWindow, layer: State<'_, Layer>, on: bool) {
     let on = on && (asked || layer.over.load(Ordering::SeqCst));
     layer.keys.store(on, Ordering::SeqCst);
     float(&window, !layer.over.load(Ordering::SeqCst), on);
-    if on {
-        let _ = window.set_focus();
+    // Not `window.set_focus()`: it does nothing for a window that wasn't shown with `window.show()`.
+    #[cfg(windows)]
+    if let (true, Ok(handle)) = (on, window.hwnd()) {
+        desk::take_keys(handle.0 as isize);
     }
 }
 
@@ -635,6 +649,18 @@ mod tests {
 
     const LEFT: Area = Area { left: -1920, top: 200, width: 1920, height: 1080 };
     const MAIN: Area = Area { left: 0, top: 0, width: 2560, height: 1440 };
+
+    #[test]
+    fn everything_the_page_calls_is_there_and_allowed() {
+        let page = include_str!("../../../web/lib/layer.ts");
+        let called: Vec<&str> = page.split("'layer_").skip(1).filter_map(|rest| rest.split('\'').next()).collect();
+        assert!(called.contains(&"point"));
+        for name in called {
+            assert!(COMMANDS.contains(&name), "{name} isn't allowed");
+            assert!(include_str!("../build.rs").contains(&format!("\"layer_{name}\"")), "{name} has no permission");
+            assert!(include_str!("lib.rs").contains(&format!("layer::layer_{name},")), "{name} isn't registered");
+        }
+    }
 
     #[test]
     fn it_covers_every_screen_wherever_they_are() {

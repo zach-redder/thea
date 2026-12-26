@@ -6,6 +6,11 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.10.1 (2026-12-26)
+
+- Fixed: you couldn't type in the hologram's chat. The window never really got the keyboard.
+- Fixed: "what's this?" with your hands on now looks where your hand points, not where the mouse is.
+
 ## 0.10.0 (2026-12-26)
 
 - **The day starts and ends with her.** When you sit down in the morning she says a word about the day with your day on the

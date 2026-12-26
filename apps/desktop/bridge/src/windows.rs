@@ -309,6 +309,11 @@ pub fn float(handle: isize, through: bool, keys: bool) {
     system::float(handle, through, keys);
 }
 
+/// Gives one of the app's own windows the keyboard. False if Windows wouldn't.
+pub fn take_keys(handle: isize) -> bool {
+    system::take_keys(handle)
+}
+
 /// Back on top of the other windows that stay on top, without the keyboard.
 pub fn raise(handle: isize) {
     system::raise(handle);
@@ -608,6 +613,20 @@ mod system {
         }
     }
 
+    pub fn take_keys(handle: isize) -> bool {
+        // SAFETY: as above; the struct outlives the call and its size is passed.
+        unsafe {
+            if front_id() != handle && SetForegroundWindow(handle as HWND) == 0 {
+                // Only the program that had the last input may come forward. The click went to the web view, which is
+                // another process, so this one gives itself some: a mouse move by nothing.
+                let nothing = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT::default() } };
+                SendInput(1, &nothing, size_of::<INPUT>() as i32);
+                SetForegroundWindow(handle as HWND);
+            }
+        }
+        front_id() == handle
+    }
+
     pub fn raise(handle: isize) {
         // SAFETY: as above.
         unsafe {
@@ -738,6 +757,9 @@ mod system {
         false
     }
     pub fn float(_: isize, _: bool, _: bool) {}
+    pub fn take_keys(_: isize) -> bool {
+        false
+    }
     pub fn raise(_: isize) {}
     pub fn put_away(_: isize) {}
     pub fn bring_back(_: isize) -> bool {
@@ -779,6 +801,31 @@ mod system {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The chat couldn't be typed in: shown without the keyboard, the window never got it afterwards either.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "takes the keyboard for a moment"]
+    fn a_window_shown_without_the_keyboard_can_still_get_it() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_EX_NOACTIVATE, WS_POPUP};
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        let none = std::ptr::null_mut();
+        // SAFETY: a plain window of this thread, gone at the end.
+        let window = unsafe {
+            let (class, title) = (class.as_ptr(), std::ptr::null());
+            CreateWindowExW(WS_EX_NOACTIVATE, class, title, WS_POPUP, 0, 0, 2, 2, none, none, none, std::ptr::null())
+        };
+        let before = front_id();
+        reveal(window as isize, true);
+        float(window as isize, true, false);
+        assert_ne!(front_id(), window as isize, "it takes nothing by itself");
+        float(window as isize, false, true);
+        let got = take_keys(window as isize);
+        // SAFETY: made above.
+        unsafe { DestroyWindow(window) };
+        take_keys(before);
+        assert!(got);
+    }
 
     /// On a real window: `THEA_TEST_WINDOW=<title> cargo test -- --ignored snaps_a_real`.
     #[cfg(windows)]

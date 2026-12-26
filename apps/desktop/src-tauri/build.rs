@@ -12,6 +12,7 @@ fn main() {
         "layer_hide",
         "layer_tune",
         "layer_hands",
+        "layer_point",
         "layer_grab",
         "layer_carry",
         "layer_snap",
