@@ -1,6 +1,7 @@
 //! Where THEA lives, and the key to her. Addresses go in a small file; the token goes in Windows'
 //! Credential Manager and never into a file.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,10 @@ pub struct Settings {
     pub free: bool, // whether she only asks about what policy::Plan::asks says; off: about everything
     #[serde(default = "on")]
     pub hologram: bool, // the orb and everything that floats around it
+    #[serde(default = "on")]
+    pub wheel: bool, // whether holding the middle mouse button opens her menu
+    #[serde(default)]
+    pub keys: BTreeMap<String, String>, // what he changed in keys.rs; the rest is as it started
 }
 
 fn on() -> bool {
@@ -29,7 +34,15 @@ fn on() -> bool {
 impl Settings {
     /// Plain http only on this computer: anywhere else the token would travel readable.
     pub fn new(web: &str, api: &str, access: bool, free: bool) -> Result<Self, String> {
-        Ok(Self { web: address(web)?, api: address(api)?, access, free, hologram: true })
+        Ok(Self {
+            web: address(web)?,
+            api: address(api)?,
+            access,
+            free,
+            hologram: true,
+            wheel: true,
+            keys: BTreeMap::new(),
+        })
     }
 
     pub fn socket(&self) -> String {
@@ -56,7 +69,7 @@ fn file(app: &AppHandle) -> Result<PathBuf, String> {
 pub fn load(app: &AppHandle) -> Option<Settings> {
     let raw: Settings = serde_json::from_slice(&std::fs::read(file(app).ok()?).ok()?).ok()?;
     let checked = Settings::new(&raw.web, &raw.api, raw.access, raw.free).ok()?; // checked again: the file can be edited by hand
-    Some(Settings { hologram: raw.hologram, ..checked })
+    Some(Settings { web: checked.web, api: checked.api, ..raw })
 }
 
 pub fn save(app: &AppHandle, settings: &Settings) -> Result<(), String> {

@@ -3,7 +3,8 @@
  * call does nothing, so the page can be looked at there too.
  */
 
-import type { Screen } from '@/lib/hologram'
+import type { Area } from '@/lib/hands'
+import type { Point, Screen } from '@/lib/hologram'
 
 export type Box = { left: number; top: number; width: number; height: number }
 
@@ -39,6 +40,24 @@ export const solid = (parts: { x: number; y: number; width: number; height: numb
 export const keys = (on: boolean) => void invoke('layer_keys', { on })
 export const openDashboard = () => void invoke('layer_open')
 export const hide = () => void invoke('layer_hide')
+/** The app's window for the keys and the mouse. */
+export const tune = () => void invoke('layer_tune')
+
+/** What the middle mouse button does (lib/wheel.ts). */
+export type Turn = { do: 'open' | 'point' | 'release' } & Point
+
+/** He moves things with his hands from now on, or stops. */
+export const hands = (on: boolean) => void invoke('layer_hands', { on })
+/** Takes hold of the window at a place, and says where it is. Null: there's none. */
+export const grab = async ({ x, y }: Point): Promise<Area | null> => {
+  const found = await invoke<{ x: number; y: number; width: number; height: number }>(
+    'layer_grab',
+    { x, y },
+  )
+  return found && { left: found.x, top: found.y, width: found.width, height: found.height }
+}
+export const carry = ({ left, top, width, height }: Area) =>
+  void invoke('layer_carry', { to: { x: left, y: top, width, height } })
 
 /** Hears `thea:<name>` from the app. */
 export function on<T>(name: string, listener: (detail: T) => void): () => void {

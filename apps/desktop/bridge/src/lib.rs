@@ -7,4 +7,5 @@ pub mod act;
 pub mod files;
 pub mod policy;
 pub mod protocol;
+pub mod wheel;
 pub mod windows;

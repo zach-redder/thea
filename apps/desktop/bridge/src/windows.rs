@@ -143,6 +143,44 @@ pub fn pointer() -> Option<(i32, i32)> {
     system::pointer()
 }
 
+/// Takes hold of the program's window at a place, for his own hands in front of the camera: which it is and where it
+/// is now. One that fills the screen comes loose first.
+pub fn grab(x: i32, y: i32) -> Option<(isize, crate::act::Area)> {
+    let handle = topmost(&system::places(), (x, y))?;
+    let loose = system::loosen(handle)?;
+    let at = below(loose, (x, y));
+    if at != loose {
+        system::carry(handle, at);
+    }
+    Some((handle, at))
+}
+
+const SMALLEST: (i32, i32) = (240, 160);
+
+/// Puts a window he holds somewhere, at a size.
+pub fn carry(handle: isize, to: crate::act::Area) {
+    system::carry(
+        handle,
+        crate::act::Area { width: to.width.max(SMALLEST.0), height: to.height.max(SMALLEST.1), ..to },
+    );
+}
+
+fn contains(a: &crate::act::Area, (x, y): (i32, i32)) -> bool {
+    x >= a.left && y >= a.top && x < a.left + a.width && y < a.top + a.height
+}
+
+fn topmost(front_to_back: &[(isize, crate::act::Area)], at: (i32, i32)) -> Option<isize> {
+    front_to_back.iter().find(|(_, area)| contains(area, at)).map(|(handle, _)| *handle)
+}
+
+/// Where it goes so the hand still has it: a window that comes loose from the edges gets smaller.
+fn below(a: crate::act::Area, at: (i32, i32)) -> crate::act::Area {
+    if contains(&a, at) {
+        return a;
+    }
+    crate::act::Area { left: at.0 - a.width / 2, top: at.1 - (a.height / 2).min(40), ..a }
+}
+
 /// Whether what's in front fills its whole screen: a game, a film, a presentation. A maximized window doesn't, and
 /// neither does `own`, which lies over all the screens itself.
 pub fn fills_the_screen(own: isize) -> bool {
@@ -286,7 +324,7 @@ mod job {
 mod system {
     use windows_sys::core::BOOL;
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, POINT, RECT};
-    use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+    use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
     use windows_sys::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
@@ -297,11 +335,11 @@ mod system {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowLongW,
-        GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
+        GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, PostMessageW,
         SetForegroundWindow, SetPropW, SetWindowLongW, SetWindowPos, ShowWindow, WindowFromPoint, GA_ROOT, GWL_EXSTYLE,
-        GW_OWNER, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
-        SW_SHOWNOACTIVATE, WM_CLOSE, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-        WS_EX_TRANSPARENT,
+        GW_OWNER, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
+        SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNOACTIVATE, WM_CLOSE, WS_EX_APPWINDOW, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     };
 
     use super::Open;
@@ -380,6 +418,50 @@ mod system {
         // SAFETY: as above.
         unsafe {
             ShowWindow(handle as HWND, if shown { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        }
+    }
+
+    fn whole(window: HWND) -> Option<Area> {
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        // SAFETY: the struct outlives the call; a dead window gives 0.
+        (unsafe { GetWindowRect(window, &mut r) } != 0).then_some(Area {
+            left: r.left,
+            top: r.top,
+            width: r.right - r.left,
+            height: r.bottom - r.top,
+        })
+    }
+
+    /// The windows that can really be seen, front to back.
+    pub fn places() -> Vec<(isize, Area)> {
+        let seen = |handle: isize| {
+            let mut cloaked = 0u32;
+            // SAFETY: the number outlives the call and its size is passed.
+            unsafe {
+                let size = size_of::<u32>() as u32;
+                DwmGetWindowAttribute(handle as HWND, DWMWA_CLOAKED as u32, (&raw mut cloaked).cast(), size);
+            }
+            cloaked == 0 // Windows keeps some that were closed, or are on another desktop
+        };
+        open().into_iter().filter(|w| seen(w.handle)).filter_map(|w| Some((w.handle, area(w.handle)?))).collect()
+    }
+
+    pub fn loosen(handle: isize) -> Option<Area> {
+        let window = handle as HWND;
+        // SAFETY: a plain change to a window; one that has gone is ignored.
+        unsafe {
+            if IsZoomed(window) != 0 {
+                ShowWindow(window, SW_SHOWNOACTIVATE);
+            }
+        }
+        whole(window)
+    }
+
+    pub fn carry(handle: isize, to: Area) {
+        let how = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS; // without waiting for a program that hangs
+                                                                      // SAFETY: as above.
+        unsafe {
+            SetWindowPos(handle as HWND, std::ptr::null_mut(), to.left, to.top, to.width, to.height, how);
         }
     }
 
@@ -513,6 +595,13 @@ mod system {
     }
     pub fn float(_: isize, _: bool, _: bool) {}
     pub fn raise(_: isize) {}
+    pub fn places() -> Vec<(isize, Area)> {
+        vec![]
+    }
+    pub fn loosen(_: isize) -> Option<Area> {
+        None
+    }
+    pub fn carry(_: isize, _: Area) {}
     pub fn reveal(_: isize, _: bool) {}
     pub fn front() -> (String, String) {
         Default::default()
@@ -543,6 +632,18 @@ mod tests {
     fn the_start_menu_and_the_desktop_are_not_a_full_screen_program() {
         assert!(part_of_windows("Windows.UI.Core.CoreWindow") && part_of_windows("Progman"));
         assert!(!part_of_windows("UnityWndClass") && !part_of_windows("Tauri Window"));
+    }
+
+    #[test]
+    fn a_hand_takes_the_window_it_can_see_and_keeps_it() {
+        let area = |left, top, width, height| crate::act::Area { left, top, width, height };
+        let open = [(1, area(0, 0, 100, 100)), (2, area(50, 50, 500, 500))];
+        assert_eq!(topmost(&open, (60, 60)), Some(1));
+        assert_eq!(topmost(&open, (300, 300)), Some(2));
+        assert_eq!(topmost(&open, (900, 900)), None);
+        assert_eq!(below(open[1].1, (60, 60)), open[1].1);
+        // Maximized before: it's somewhere else once it's loose.
+        assert_eq!(below(area(0, 0, 400, 300), (1000, 700)), area(800, 660, 400, 300));
     }
 
     #[test]

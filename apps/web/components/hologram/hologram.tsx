@@ -6,11 +6,14 @@ import { ApprovalCard } from '@/components/approval-card'
 import { Composer } from '@/components/composer'
 import { Dock, type Control } from '@/components/hologram/dock'
 import { Effects } from '@/components/hologram/effects'
-import { Float } from '@/components/hologram/float'
+import { Float, LARGEST, SMALLEST } from '@/components/hologram/float'
+import { Hands, type Holding } from '@/components/hologram/hands'
 import { Instrument } from '@/components/hologram/instruments'
+import { Wheel, type Option } from '@/components/hologram/wheel'
 import { Transcript } from '@/components/transcript'
 import { theaApi, type Mode, type PendingApproval } from '@/lib/api-client'
 import { conversation, useConversation, type Conversation } from '@/lib/conversation'
+import { resting } from '@/lib/ears'
 import { herState, lookAgain } from '@/lib/her-state'
 import {
   add,
@@ -29,11 +32,23 @@ import {
   type Screen,
   type Size,
 } from '@/lib/hologram'
-import { hide, inHologram, keys, on, openDashboard, ready, solid, type Act } from '@/lib/layer'
+import {
+  hide,
+  inHologram,
+  keys,
+  on,
+  openDashboard,
+  ready,
+  solid,
+  tune,
+  type Act,
+  type Turn,
+} from '@/lib/layer'
 import { play } from '@/lib/sound'
 import { useApiToken } from '@/lib/use-api-token'
 import { errorText } from '@/lib/use-loaded'
 import { useHerState } from '@/lib/use-her-state'
+import { aimed, wheelAt } from '@/lib/wheel'
 
 const PLACE_KEY = 'thea.hologram_place'
 const WOKEN_KEY = 'thea.hologram_woken'
@@ -42,6 +57,10 @@ const TICK_MS = 400
 const FOLD_MS = 340
 const LINE_MS = 4_500
 const WAKE_MS = 1_700
+const BACK_MS = 1_100
+const WHEEL_FOLD_MS = 260
+const FLY_MS = 420
+const LOOK = 'Take a look at my screen. What stands out?'
 // A click already on its way when a question appears can't be the answer.
 const ARM_MS = 700
 
@@ -75,16 +94,31 @@ export function Hologram() {
   const [chat, setChat] = useState(false)
   const [open, setOpen] = useState(false)
   const [waking, setWaking] = useState(false)
-  const [dashboard, setDashboard] = useState(false)
+  const [shown, setShown] = useState(true) // the app hides it while he's in the dashboard or a game
+  const [scales, setScales] = useState<Record<string, number>>({})
+  const [byHand, setByHand] = useState(false)
+  const [carried, setCarried] = useState<string | null>(null)
+  const [wheel, setWheel] = useState<{ press: Point; at: Point } | null>(null)
+  const [aim, setAim] = useState<number | null>(null)
+  const [picked, setPicked] = useState<number | null>() // undefined: still open
+  const [flying, setFlying] = useState(false)
   const [doing, setDoing] = useState<string | null>(null)
   const [helpers, setHelpers] = useState<string[]>([])
   const held = useRef(false)
   const watched = useRef<string | null>(null)
   const said = useCaption(talk)
+  const busyWaking = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const put = useCallback((next: Item | null) => {
     if (next) setItems((all) => add(all, next, Date.now()))
   }, [])
+  const unfold = useCallback(
+    (name: 'day' | 'pc') => {
+      play('open')
+      put(show({ kind: 'instrument', name }, Date.now()))
+    },
+    [put],
+  )
 
   const fold = useCallback((ids: string[]) => {
     setLeaving((now) => new Set([...now, ...ids]))
@@ -129,6 +163,7 @@ export function Hologram() {
         if (event.type === 'helpers') setHelpers(event.tasks)
         const next = fromLive(event, Date.now())
         if (next?.shape.kind === 'saved') play('confirm')
+        else if (event.type === 'show') play('open')
         put(next)
       }),
       on<{ title: string; body: string; tag: string }>('note', (note) => {
@@ -142,7 +177,13 @@ export function Hologram() {
         setDoing(act.text)
         quiet = setTimeout(() => setDoing(null), LINE_MS)
       }),
-      on<boolean>('dashboard', setDashboard),
+      on<boolean>('shown', (now) => {
+        setShown(now)
+        clearTimeout(busyWaking.current)
+        setWaking(now)
+        if (now) busyWaking.current = setTimeout(() => setWaking(false), BACK_MS)
+        else setWheel(null)
+      }),
       on<boolean>('over', (over) => {
         // The page isn't told when the pointer leaves for a window underneath.
         if (over) return
@@ -196,6 +237,21 @@ export function Hologram() {
     [sayWhatsSolid],
   )
 
+  // The keys and the wheel come from the app; what they do is decided further down, with everything in reach.
+  const run = useRef<(action: string) => void>(() => {})
+  const turn = useRef<(to: Turn) => void>(() => {})
+  useEffect(() => {
+    const stops = [
+      on<string>('do', (action) => run.current(action)),
+      on<Turn>('wheel', (to) => turn.current(to)),
+    ]
+    return () => stops.forEach((stop) => stop())
+  }, [])
+  const wire = useCallback((acts: typeof run.current, turns: typeof turn.current) => {
+    run.current = acts
+    turn.current = turns
+  }, [])
+
   if (!screens) return <div data-layer className="fixed inset-0" />
 
   const screen = screenAt(orb, screens)
@@ -207,6 +263,106 @@ export function Hologram() {
     setChat(false)
     keys(false)
   }
+  const mode = (to: Mode) => {
+    switchTo(to)
+      .then(() => play(to === 'active' ? 'listen' : 'dismiss'))
+      .catch((err: unknown) => setDoing(errorText(err)))
+  }
+  const say = (text: string) => {
+    setDoing(text)
+    setTimeout(() => setDoing((now) => (now === text ? null : now)), LINE_MS)
+  }
+  const mute = async () => {
+    try {
+      // Asked again: it may have been switched somewhere else a moment ago.
+      const ears = !(await theaApi.listening()).on
+      await theaApi.setListening(ears)
+      conversation.know({ ears })
+      play(ears ? 'listen' : 'dismiss')
+      say(ears ? 'I’m listening' : 'Microphone off')
+    } catch (err) {
+      say(errorText(err))
+    }
+    lookAgain()
+  }
+  const asleep = resting(talk.her)
+  const acts: Record<string, () => void> = {
+    talk: () => conversation.tap(),
+    stop: () => {
+      setDoing(null)
+      if (conversation.handsFree()) conversation.endVoice()
+      else void conversation.stopTurn()
+    },
+    mute: () => void mute(),
+    type: () => {
+      if (chat) return closeChat()
+      play('open')
+      setChat(true)
+      keys(true)
+    },
+    look: () => conversation.sendTyped(LOOK),
+    day: () => unfold('day'),
+    pc: () => unfold('pc'),
+    clear: () => {
+      play('close')
+      closeChat()
+      said.fold()
+      setPlaces({})
+      fold(items.map((i) => i.id))
+    },
+    sleep: () => mode(asleep ? 'active' : 'asleep'),
+    hands: () => {
+      play(byHand ? 'dismiss' : 'open')
+      say(byHand ? 'Camera off' : 'Pinch to hold something')
+      setByHand(!byHand)
+    },
+    dashboard: openDashboard,
+  }
+  const options: Option[] = [
+    working
+      ? { icon: 'stop', label: 'Stop', run: acts.stop }
+      : { icon: 'talk', label: asleep ? 'Wake her and talk' : 'Talk', run: acts.talk },
+    { icon: 'type', label: chat ? 'Close the chat' : 'Type', lit: chat, run: acts.type },
+    { icon: 'eye', label: 'Look at my screen', run: acts.look },
+    { icon: 'today', label: 'Your day', run: acts.day },
+    { icon: 'open', label: 'Dashboard', run: acts.dashboard },
+    { icon: 'clear', label: 'Clear the screen', run: acts.clear },
+    {
+      icon: 'hand',
+      label: byHand ? 'Stop using hands' : 'Use my hands',
+      lit: byHand,
+      run: acts.hands,
+    },
+    {
+      icon: talk.ears ? 'mic' : 'micOff',
+      label: talk.ears ? 'Mute the microphone' : 'Microphone on',
+      run: acts.mute,
+    },
+  ]
+  const turned = (to: Turn) => {
+    if (to.do === 'open') {
+      play('open')
+      setOpen(false)
+      setAim(null)
+      setPicked(undefined)
+      setFlying(true)
+      return setWheel({ press: to, at: wheelAt(to, screenAt(to, screens)) })
+    }
+    if (!wheel || picked !== undefined) return
+    const now = aimed(wheel.press, to, options.length)
+    if (to.do === 'point') {
+      if (now !== aim) {
+        setAim(now)
+        if (now !== null) play('tick')
+      }
+      return
+    }
+    setPicked(now)
+    if (now === null) play('close')
+    else options[now].run()
+    setTimeout(() => setWheel(null), WHEEL_FOLD_MS)
+    setTimeout(() => setFlying(false), WHEEL_FOLD_MS + FLY_MS)
+  }
   const controls: Control[] = [
     ...(working
       ? [{ icon: 'stop', label: 'Stop', press: () => void conversation.stopTurn() } as const]
@@ -215,35 +371,29 @@ export function Hologram() {
       icon: talk.ears ? 'mic' : 'micOff',
       label: talk.ears ? 'Mute the microphone' : 'Turn the microphone on',
       lit: talk.ears,
-      press: () => {
-        const ears = !talk.ears
-        play(ears ? 'listen' : 'dismiss')
-        theaApi
-          .setListening(ears)
-          .then(() => conversation.know({ ears }))
-          .catch((err: unknown) => setDoing(errorText(err)))
-          .finally(lookAgain)
-      },
+      press: acts.mute,
     },
     {
       icon: 'type',
       label: chat ? 'Close the chat' : 'Type to her',
       lit: chat,
-      press: () => {
-        if (chat) return closeChat()
-        setChat(true)
-        keys(true)
-      },
+      press: acts.type,
     },
     {
       icon: 'today',
       label: 'Your day',
-      press: () => put(show({ kind: 'instrument', name: 'day' }, Date.now())),
+      press: acts.day,
     },
     {
       icon: 'health',
       label: 'This computer',
-      press: () => put(show({ kind: 'instrument', name: 'pc' }, Date.now())),
+      press: acts.pc,
+    },
+    {
+      icon: 'hand',
+      label: byHand ? 'Stop using your hands' : 'Move things with your hands',
+      lit: byHand,
+      press: acts.hands,
     },
     { icon: 'open', label: 'Open the dashboard', press: openDashboard },
     { icon: 'hide', label: 'Hide. The tray icon brings her back', press: hide },
@@ -256,11 +406,9 @@ export function Hologram() {
     node,
     close,
   })
-  // The dashboard shows the conversation itself while it's in front.
-  const elsewhere = dashboard || chat
   const slots: Slot[] = [
     ...(chat ? [own('chat', <Chat talk={talk} onClose={closeChat} />, closeChat)] : []),
-    ...(elsewhere
+    ...(chat
       ? []
       : talk.approvals.map((a) =>
           own(
@@ -269,17 +417,18 @@ export function Hologram() {
             () => void conversation.decide(a, false),
           ),
         )),
-    ...(said.lines && !elsewhere
+    ...(said.lines && !chat
       ? [own('caption', <Caption {...said.lines} activity={talk.activity} />, said.dismiss)]
       : []),
-    ...items
-      .filter((i) => !(dashboard && i.shape.kind === 'words'))
-      .map((i) => ({
-        id: i.id,
-        at: i.at,
-        node: <Instrument shape={i.shape} onDone={() => fold([i.id])} />,
-        close: () => fold([i.id]),
-      })),
+    ...items.map((i) => ({
+      id: i.id,
+      at: i.at,
+      node: <Instrument shape={i.shape} onDone={() => fold([i.id])} />,
+      close: () => {
+        play('close')
+        fold([i.id])
+      },
+    })),
   ]
   const loose = slots.filter((s) => !s.at)
   const spots = arrange(
@@ -299,83 +448,152 @@ export function Hologram() {
       })
   }
 
+  const placeOf = (s: Slot): Point | null => s.at ?? (sizes[s.id] ? spots[loose.indexOf(s)] : null)
+  const scaleTo = (id: string, scale: number) => setScales((all) => ({ ...all, [id]: scale }))
+  const drop = (s: Slot, to: Point, speed: Point) => {
+    const size = sizes[s.id] ?? { width: 0, height: 0 }
+    const middle = { x: to.x + size.width / 2, y: to.y + size.height / 2 }
+    const { to: end, gone } = glide(middle, speed, screens)
+    move(s.id, { x: end.x - size.width / 2, y: end.y - size.height / 2 })
+    if (!gone) return
+    s.close()
+    setTimeout(() => move(s.id, undefined), FOLD_MS)
+  }
+  const dropOrb = (to: Point) => {
+    const at = home(to, screens)
+    setOrb(at)
+    localStorage.setItem(PLACE_KEY, JSON.stringify(at))
+  }
+  const holding: Holding = {
+    area: (id) => {
+      if (id === 'orb') return { left: orb.x - 50, top: orb.y - 50, width: 100, height: 100 }
+      const s = slots.find((found) => found.id === id)
+      const at = s && placeOf(s)
+      return at ? { left: at.x, top: at.y, ...sizes[id] } : null
+    },
+    put: (id, to) => {
+      setCarried(id)
+      const middle = { x: to.left + to.width / 2, y: to.top + to.height / 2 }
+      if (id === 'orb') return setOrb(middle)
+      const size = sizes[id]
+      if (!size) return
+      const before = scales[id] ?? 1
+      const [width, height] = [size.width / before, size.height / before]
+      const scale = Math.min(LARGEST, Math.max(SMALLEST, to.width / width))
+      scaleTo(id, scale)
+      move(id, { x: middle.x - (width * scale) / 2, y: middle.y - (height * scale) / 2 })
+    },
+    drop: (id, at, speed) => {
+      setCarried(null)
+      if (id === 'orb') return dropOrb({ x: at.left + at.width / 2, y: at.top + at.height / 2 })
+      const s = slots.find((found) => found.id === id)
+      if (s) drop(s, { x: at.left, y: at.top }, speed)
+    },
+    tap: () => {
+      setCarried(null)
+      conversation.tap()
+    },
+  }
+
   return (
-    <div data-layer className="fixed inset-0 overflow-hidden text-text">
+    <div
+      data-layer
+      data-away={!shown || undefined}
+      className="fixed inset-0 overflow-hidden text-text"
+    >
+      <Wired run={(action) => acts[action]?.()} turn={turned} wire={wire} />
       <Effects />
       <svg className="pointer-events-none absolute inset-0 size-full" aria-hidden>
         {slots.map((s) => {
           const at = s.at ?? spots[loose.indexOf(s)]
           const size = sizes[s.id]
-          if (!size || leaving.has(s.id)) return null
+          if (!size || leaving.has(s.id) || wheel) return null
           const right = at.x + size.width / 2 > orb.x
           const [x, y] = [right ? at.x : at.x + size.width, at.y + size.height / 2]
           const start = orb.x + (right ? 66 : -66)
           if (right ? x < start : x > start) return null // over or under the orb: nothing to tie
           const bend = (start + x) / 2
+          const d = `M${start} ${orb.y}C${bend} ${orb.y} ${bend} ${y} ${x} ${y}`
           return (
-            <path
-              key={s.id}
-              pathLength={1}
-              className="tether"
-              d={`M${start} ${orb.y}C${bend} ${orb.y} ${bend} ${y} ${x} ${y}`}
-            />
+            <g key={s.id}>
+              <path pathLength={1} className="tether" d={d} />
+              <path pathLength={1} className="spark" d={d} />
+            </g>
           )
         })}
       </svg>
       {slots.map((s) => {
-        const at = s.at ?? (sizes[s.id] ? spots[loose.indexOf(s)] : null)
+        const at = placeOf(s)
         const size = sizes[s.id] ?? { width: 0, height: 0 }
         return (
           <Float
             key={s.id}
+            id={s.id}
             at={at}
+            scale={scales[s.id] ?? 1}
+            carried={carried === s.id}
+            onScale={(scale) => scaleTo(s.id, scale)}
             side={at && s.at ? (at.x + size.width / 2 > orb.x ? 1 : -1) : side}
             leaving={leaving.has(s.id)}
             onSize={(found) => setSizes((all) => ({ ...all, [s.id]: found }))}
             onHold={hold}
             onWatch={(is) => (watched.current = is ? s.id : null)}
             onMove={(to) => move(s.id, to)}
-            onDrop={(to, speed) => {
-              const middle = { x: to.x + size.width / 2, y: to.y + size.height / 2 }
-              const { to: end, gone } = glide(middle, speed, screens)
-              move(s.id, { x: end.x - size.width / 2, y: end.y - size.height / 2 })
-              if (!gone) return
-              s.close()
-              setTimeout(() => move(s.id, undefined), FOLD_MS)
-            }}
+            onDrop={(to, speed) => drop(s, to, speed)}
             onClose={s.close}
           >
             {s.node}
           </Float>
         )
       })}
+      {wheel && <Wheel at={wheel.at} options={options} aim={aim} picked={picked} />}
       <Dock
-        at={orb}
+        at={wheel && picked === undefined ? wheel.at : orb}
+        away={wheel ? 'there' : flying ? 'moving' : null}
+        camera={byHand}
         screen={screen}
         talk={talk}
         her={her}
         controls={controls}
-        line={talk.notice ?? (dashboard ? null : (talk.activity ?? doing))}
+        line={talk.notice ?? talk.activity ?? doing}
         helpers={helpers}
-        open={open}
+        open={open && !wheel}
         waking={waking}
         onOpen={setOpen}
         onHold={hold}
         onMove={setOrb}
-        onDrop={(to) => {
-          const at = home(to, screens)
-          setOrb(at)
-          localStorage.setItem(PLACE_KEY, JSON.stringify(at))
-        }}
-        onTap={() => conversation.tap()}
-        onMode={(mode: Mode) => {
-          switchTo(mode)
-            .then(() => play(mode === 'active' ? 'listen' : 'dismiss'))
-            .catch((err: unknown) => setDoing(errorText(err)))
-        }}
+        onDrop={dropOrb}
+        onTap={acts.talk}
+        onMode={mode}
+        onTune={tune}
       />
+      {byHand && shown && (
+        <Hands
+          screens={screens}
+          holding={holding}
+          onStop={(why) => {
+            setByHand(false)
+            setCarried(null)
+            if (why) say(why)
+          }}
+        />
+      )}
     </div>
   )
+}
+
+/** Hands the app's events what they do right now. */
+function Wired({
+  run,
+  turn,
+  wire,
+}: {
+  run: (action: string) => void
+  turn: (to: Turn) => void
+  wire: (run: (action: string) => void, turn: (to: Turn) => void) => void
+}) {
+  useEffect(() => wire(run, turn))
+  return null
 }
 
 /** What's being said right now, and a little after: the last question and her answer. */
@@ -408,6 +626,11 @@ function useCaption(talk: Conversation) {
   const visible = begun && last && (active || last.id !== over)
   return {
     lines: visible ? { question: lines[0].text, answer } : null,
+    /** Out of sight, while she goes on. */
+    fold: () => {
+      setOver(last?.id ?? null)
+      if (!active) setBegun(false)
+    },
     dismiss: () => {
       setOver(last?.id ?? null)
       setBegun(false)
@@ -452,7 +675,7 @@ function Question({ approval, talk }: { approval: PendingApproval; talk: Convers
     return () => clearTimeout(timer)
   }, [])
   return (
-    <ul className="w-96">
+    <ul className="w-96" data-ask>
       <ApprovalCard
         approval={approval}
         busy={!armed || talk.deciding === approval.approvalId}

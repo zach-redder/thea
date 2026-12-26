@@ -56,3 +56,17 @@ body.hologram pre { border-color: #2b5480; background: #050b16b3; user-select: t
 body.hologram button:not(.yes) { border-color: #4fb3ff99; color: #a6e1ff; }
 @keyframes unfold { from { opacity: 0; transform: translateX(60px) scale(0.7); filter: brightness(2.4); } }
 @media (prefers-reduced-motion: reduce) { body.hologram main { animation: none; } }
+
+/* The keys. */
+main.long { height: auto; min-height: 100%; }
+.keys { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.keys li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 0.5rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+small { display: block; color: var(--muted); font-size: 0.85rem; font-weight: 400; }
+small.bad { color: var(--alert); }
+.keys button { display: flex; align-items: center; justify-content: center; gap: 0.3rem; min-width: 9rem; min-height: 2.5rem; padding: 0 0.7rem; border-radius: 0.75rem; }
+.keys button:hover { border-color: var(--arc); }
+.keys button.small { min-width: 0; border-color: transparent; color: var(--muted); font-weight: 400; }
+.keys button.listening { border-color: var(--arc); color: var(--arc); box-shadow: 0 0 16px #4fb3ff66; }
+kbd { padding: 0.1rem 0.5rem; border: 1px solid #2b5480; border-bottom-width: 2px; border-radius: 0.4rem; background: var(--panel); font: 600 13px/1.5 inherit; font-family: inherit; }
+label.switch { flex-direction: row; align-items: center; gap: 0.75rem; }
+label.switch input { width: 1.25rem; min-height: 1.25rem; accent-color: var(--arc); }

@@ -14,6 +14,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <>
         {children}
         <LiveLink />
+        <DesktopTalk />
       </>
     )
   return (

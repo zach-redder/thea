@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "keys",
+  "description": "The window where the keys are chosen, a page bundled with the app.",
+  "windows": ["keys"],
+  "permissions": ["allow-load-keys", "allow-listen-for-keys", "allow-save-key", "allow-save-wheel"]
+}

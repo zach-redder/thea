@@ -59,6 +59,7 @@ from thea_agent.runtime.guests import Guests
 from thea_agent.runtime.helpers import Helpers, Report, helper_tools
 from thea_agent.runtime.loop import LLM, TurnEvent, TurnRunner
 from thea_agent.runtime.modes import mode_tool
+from thea_agent.runtime.moments import Moments
 from thea_agent.runtime.preferences import preference_tools
 from thea_agent.runtime.reflexes import Reflexes
 from thea_agent.runtime.whereabouts import Whereabouts
@@ -137,6 +138,7 @@ class AppServices:
     helpers: Helpers
     guests: Guests
     nudges: Nudges
+    moments: Moments
     arrival: Arrival
     answers: Answers
     # Who is talking in the room right now, and with which voice, so a question on the PC can be said there too.
@@ -489,6 +491,7 @@ def assemble_services(
         helpers=helpers,
         guests=Guests(session_factory, llm, clock),
         nudges=nudges,
+        moments=Moments(companion, redis, extraction_llm, facts=facts),
         arrival=Arrival(
             session_factory,
             redis,

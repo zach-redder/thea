@@ -2,32 +2,27 @@
 //! native notifications, and the bridge that lets her use this PC one confirmed action at a time.
 
 mod ask;
+mod keys;
 mod layer;
 mod link;
 mod settings;
 mod tray;
 mod windows;
 
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-
 pub fn run() {
-    let talk = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space);
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _folder| windows::show(app)))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(move |app, shortcut, event| {
-                    if shortcut == &talk {
-                        windows::talk(app, event.state() == ShortcutState::Pressed);
-                    }
-                })
+                .with_handler(|app, shortcut, event| keys::pressed(app, shortcut, event.state()))
                 .build(),
         )
         .manage(ask::Desk::default())
         .manage(link::Link::default())
         .manage(layer::Layer::default())
+        .manage(keys::Keys::default())
         .invoke_handler(tauri::generate_handler![
             ask::pending,
             ask::decide,
@@ -36,17 +31,22 @@ pub fn run() {
             layer::layer_keys,
             layer::layer_open,
             layer::layer_hide,
+            layer::layer_tune,
+            layer::layer_hands,
+            layer::layer_grab,
+            layer::layer_carry,
+            keys::load_keys,
+            keys::listen_for_keys,
+            keys::save_key,
+            keys::save_wheel,
             windows::load_settings,
             windows::save_settings
         ])
-        .setup(move |app| {
+        .setup(|app| {
             let handle = app.handle();
             tray::build(handle)?;
             ask::build(handle)?;
-            // Another program may already own the shortcut; everything else still works then.
-            if let Err(err) = app.global_shortcut().register(talk) {
-                eprintln!("push-to-talk shortcut unavailable: {err}");
-            }
+            keys::apply(handle);
             windows::show(handle);
             tauri::async_runtime::spawn(link::run(handle.clone()));
             layer::start(handle);

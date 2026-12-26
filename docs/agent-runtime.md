@@ -143,6 +143,7 @@ interruption**:
   × relevance × his current state (in a meeting, asleep, DND, focused).
 - **What he's doing on the PC** is the first of these that's built: [desktop.md](desktop.md#she-speaks-up-by-herself).
 - **Nudges** and **the hello at sign-in**: [below](#nudges).
+- **Moments**, when there's no reason on the screen: [below](#moments).
 - **Scheduled jobs:** morning brief, evening wrap-up, stale-data nudges,
   nightly synthesis, weekly review.
 - **Respect state.** `do_not_disturb`, meetings (calendar), sleep, and
@@ -166,6 +167,22 @@ most five times a day. Off with "Speaks up by herself", do-not-disturb, or in th
 `runtime/arrival.py` says hello when Zach signs in to the PC: how long the start took, the PC's state, accounts that
 dropped off, and what's left of the day. It waits for the room's voice, and writes a note on the desktop if that
 doesn't come. Asleep for four hours or more, signing in wakes her; a nap, private and off stay as they are.
+
+### Moments
+
+`runtime/moments.py` looks every minute while someone's at the PC. Code decides that there's an occasion, the default model gets one look
+(facts, what she knows, the last conversation, what she brought up lately) and may let it pass:
+
+| Occasion | When |
+|---|---|
+| Back | One to ten minutes after an hour or more away |
+| Late | Half past midnight to five, after half an hour at it; once a night |
+| Long | Two and a half hours without a ten-minute break |
+| A thought | At a random moment, 75 to 200 minutes after the last one |
+
+At most eight looks a day, ten minutes between remarks of any kind, and with the remarks about the screen at most four a day out loud; the
+rest is a note on the desktop. The switch "Speaks up by herself", quiet hours, do-not-disturb and the modes apply as for those. Changed
+`prompts/moment.md`? Run `pytest -m live -s services/agent/tests/persona/test_unprompted.py`.
 
 ## Failure behavior
 

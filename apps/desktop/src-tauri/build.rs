@@ -10,6 +10,14 @@ fn main() {
         "layer_keys",
         "layer_open",
         "layer_hide",
+        "layer_tune",
+        "layer_hands",
+        "layer_grab",
+        "layer_carry",
+        "load_keys",
+        "listen_for_keys",
+        "save_key",
+        "save_wheel",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands)).expect("tauri build script");
 }

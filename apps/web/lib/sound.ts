@@ -9,7 +9,8 @@
 const MUTE_KEY = 'thea.sound_muted'
 export const SOUND_EVENT = 'thea:sound'
 
-export type Cue = 'listen' | 'confirm' | 'dismiss' | 'remove' | 'attention' | 'triumph'
+export type Cue =
+  'listen' | 'confirm' | 'dismiss' | 'remove' | 'attention' | 'triumph' | 'open' | 'close' | 'tick'
 
 // Frequencies (Hz) and timing for each cue: a rising pair reads as "done", falling as "let go".
 const CUES: Record<Cue, { notes: number[]; step: number; length: number; gain: number }> = {
@@ -20,6 +21,10 @@ const CUES: Record<Cue, { notes: number[]; step: number; length: number; gain: n
   attention: { notes: [587, 880, 1175], step: 0.09, length: 0.3, gain: 0.06 },
   // One soft high note: "go on, I'm listening". Heard often, so it's the quietest.
   listen: { notes: [1175], step: 0, length: 0.16, gain: 0.025 },
+  // Something of hers unfolds or folds away, and one step on the wheel: barely there.
+  open: { notes: [392, 587, 784], step: 0.035, length: 0.2, gain: 0.02 },
+  close: { notes: [587, 392], step: 0.04, length: 0.16, gain: 0.016 },
+  tick: { notes: [1568], step: 0, length: 0.05, gain: 0.014 },
   // A new personal best: the confirm pair, carried up an octave.
   triumph: { notes: [660, 990, 1320, 1980], step: 0.08, length: 0.42, gain: 0.05 },
 }

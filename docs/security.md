@@ -74,6 +74,9 @@ can act on all of them. Treat her like a password manager with arms.
 - `do_not_disturb` and its window silence proactive speech. Direct requests
   still work.
 
+The webcam on the PC is a separate thing: it's on only while hand control is switched on, the picture stays in the
+hologram's window, and that window can reach nothing but THEA ([ADR 0027](decisions/0027-keys-a-wheel-and-hands.md)).
+
 ## Third parties
 
 Claude, Voyage AI and ElevenLabs receive the text needed for a turn. Keep

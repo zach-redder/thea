@@ -5,6 +5,7 @@
 - every 5 seconds: reminders and timers that came due (scheduler/reminders.py)
 - every minute: is it time for the morning brief? (scheduler/brief.py)
 - every minute: anything worth a nudge? (scheduler/nudges.py)
+- every minute: a moment to speak up? (runtime/moments.py)
 - every 20 seconds: ends a transcript nobody stopped (memory/transcripts.py)
 - every 15 minutes: integration syncs (GitHub, ...) refresh what she knows without being asked
 
@@ -38,6 +39,8 @@ BRIEF_JOB = "morning-brief"
 BRIEF_EVERY_SECONDS = 60
 NUDGE_JOB = "nudges"
 NUDGE_EVERY_SECONDS = 60
+MOMENT_JOB = "moments"
+MOMENT_EVERY_SECONDS = 60
 REMINDER_JOB = "reminders"
 REMINDER_EVERY_SECONDS = 5
 
@@ -92,6 +95,7 @@ def build_scheduler(
     reminders: Reminders | None = None,
     brief: Reminders | None = None,
     nudges: Reminders | None = None,
+    moments: Reminders | None = None,
     recording: Recording | None = None,
     on: Callable[[], Awaitable[bool]] = _always,
 ) -> AsyncIOScheduler:
@@ -139,6 +143,15 @@ def build_scheduler(
             IntervalTrigger(seconds=NUDGE_EVERY_SECONDS, timezone=UTC),
             id=NUDGE_JOB,
             name=NUDGE_JOB,
+            max_instances=1,
+            coalesce=True,
+        )
+    if moments is not None:
+        scheduler.add_job(
+            _guarded(MOMENT_JOB, lambda: moments.fire(datetime.now(UTC)), on),
+            IntervalTrigger(seconds=MOMENT_EVERY_SECONDS, timezone=UTC),
+            id=MOMENT_JOB,
+            name=MOMENT_JOB,
             max_instances=1,
             coalesce=True,
         )

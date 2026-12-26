@@ -37,6 +37,16 @@ pub fn show(app: &AppHandle) {
     }
 }
 
+/// The key for the dashboard: there and away again.
+pub fn toggle(app: &AppHandle) {
+    match app.get_webview_window("main") {
+        Some(window) if window.is_focused().unwrap_or(false) => {
+            let _ = window.minimize();
+        }
+        _ => show(app),
+    }
+}
+
 fn main(app: &AppHandle) -> Result<(), String> {
     let settings = settings::load(app).ok_or("not set up")?;
     let token = settings::token().ok_or("not set up")?;
@@ -96,6 +106,9 @@ pub fn setup(app: &AppHandle) {
 
 /// Push-to-talk from anywhere: tells the page the key went down or came up.
 pub fn talk(app: &AppHandle, down: bool) {
+    if crate::layer::talk(app, down) {
+        return; // she's on the screen already
+    }
     let Some(window) = app.get_webview_window("main") else {
         if down {
             show(app);
@@ -134,8 +147,11 @@ pub async fn save_settings(
     api: String,
     token: String,
 ) -> Result<(), String> {
-    let (access, free, hologram) = settings::load(&app).map_or((true, true, true), |s| (s.access, s.free, s.hologram));
-    let new = Settings { hologram, ..Settings::new(&web, &api, access, free)? };
+    let new = Settings::new(&web, &api, true, true)?;
+    let new = match settings::load(&app) {
+        Some(old) => Settings { web: new.web, api: new.api, ..old },
+        None => new,
+    };
     let token = token.trim();
     if !token.is_empty() {
         settings::save_token(token)?;

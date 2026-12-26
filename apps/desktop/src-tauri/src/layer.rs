@@ -3,29 +3,34 @@
 //!
 //! Its page is `/hologram` of her own web UI, so it's linked to her like the dashboard is. The page may say which
 //! parts of it can be touched, take the keyboard for its chat, open the dashboard and hide itself; nothing more. It
-//! can't answer the questions in ask.rs. The mouse goes through it everywhere else, and always while the hands are
+//! can't answer the questions in ask.rs. While Zach moves things with his hands it may also move windows about, and only
+//! then does it get the camera. The mouse goes through it everywhere else, and always while the hands are
 //! hers. She doesn't see it in her screenshots.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::ipc::CapabilityBuilder;
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 use thea_bridge::act::{self, Area, Seen};
 use thea_bridge::policy::{FileJob, Plan, WindowAct, WindowJob};
+use thea_bridge::wheel::{self, Wheel};
 use thea_bridge::windows as desk;
 use url::Url;
 
-use crate::{settings, tray, windows};
+use crate::{keys, settings, tray, windows};
 
 const NAME: &str = "hologram";
 const POINTER_EVERY: Duration = Duration::from_millis(30);
 const LOOK_EVERY: u32 = 20; // of those: how often to look at the slower things
+const FADE: Duration = Duration::from_millis(180);
+const ASKED_FOR: Duration = Duration::from_secs(3); // how long a key pressed for the chat counts
 const LOAD_AGAIN: u32 = 20; // of these: a page that hasn't answered by then is asked for again
 
 #[derive(Default)]
@@ -35,10 +40,18 @@ pub struct Layer {
     over: AtomicBool, // the pointer is on something of hers
     keys: AtomicBool,
     solid: Mutex<Vec<Solid>>,
+    wheel: AtomicBool,              // the menu is open under the pointer
+    hands: AtomicBool,              // he moves things with his hands
+    held: Mutex<Option<isize>>,     // the window he has hold of
+    typing: Mutex<Option<Instant>>, // when he last asked for the chat without pointing at it
 }
 
-/// A part of the page that can be touched, in the page's own pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+fn open<T>(lock: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A part of the page, in its own pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Solid {
     x: f64,
     y: f64,
@@ -72,6 +85,21 @@ impl Place {
 
     fn point(self, x: i32, y: i32) -> (f64, f64) {
         (f64::from(x - self.left) / self.scale, f64::from(y - self.top) / self.scale)
+    }
+
+    fn pixels(self, x: f64, y: f64) -> (i32, i32) {
+        ((x * self.scale).round() as i32 + self.left, (y * self.scale).round() as i32 + self.top)
+    }
+
+    fn solid(self, a: Area) -> Solid {
+        let (x, y) = self.point(a.left, a.top);
+        Solid { x, y, width: f64::from(a.width) / self.scale, height: f64::from(a.height) / self.scale }
+    }
+
+    fn real(self, s: Solid) -> Area {
+        let (left, top) = self.pixels(s.x, s.y);
+        let (right, bottom) = self.pixels(s.x + s.width, s.y + s.height);
+        Area { left, top, width: right - left, height: bottom - top }
     }
 
     fn area(self, a: Area) -> Value {
@@ -193,7 +221,7 @@ fn build(app: &AppHandle) -> Result<(), String> {
     let page = page(&settings.web)?;
     let origin = page.origin();
     let mut rights = CapabilityBuilder::new(NAME).local(false).remote(format!("{}/*", settings.web)).window(NAME);
-    for command in ["ready", "solid", "keys", "open", "hide"] {
+    for command in ["ready", "solid", "keys", "open", "hide", "tune", "hands", "grab", "carry"] {
         rights = rights.permission(format!("allow-layer-{command}"));
     }
     app.add_capability(rights).map_err(|e| e.to_string())?;
@@ -213,6 +241,11 @@ fn build(app: &AppHandle) -> Result<(), String> {
         .initialization_script(windows::pair(&settings.web, &token))
         .initialization_script("window.__THEA_LAYER__ = true;")
         .on_navigation(move |url| url.origin() == origin)
+        // Nobody could click a question from the browser in here. The page is hers and stays on her address.
+        .on_permission_request(|_, kind| match kind {
+            PermissionKind::Camera | PermissionKind::Microphone => PermissionResponse::Allow,
+            _ => PermissionResponse::Default,
+        })
         .build()
         .map_err(|e| e.to_string())?;
     cover(&window);
@@ -296,7 +329,41 @@ pub fn start(app: &AppHandle) {
             }
         }
     });
+    let turned = app.clone();
+    wheel::start(move |news| turn(&turned, news));
     tauri::async_runtime::spawn(watch(app.clone()));
+}
+
+/// The middle mouse button: her menu opens under the pointer, and letting go picks.
+fn turn(app: &AppHandle, news: Wheel) {
+    let layer = app.state::<Layer>();
+    let (Some(window), true) = (on_screen(app), matches!(news, Wheel::Release(_)) || !act::hands_busy()) else {
+        return;
+    };
+    let Some(place) = Place::of(&window) else { return };
+    let (what, (x, y)) = match news {
+        Wheel::Open(at) => ("open", at),
+        Wheel::Release(at) => ("release", at),
+    };
+    layer.wheel.store(what == "open", Ordering::SeqCst);
+    *open(&layer.typing) = Some(Instant::now()); // it may be the chat he picks
+    let (x, y) = place.point(x, y);
+    tell(&window, "wheel", &json!({"do": what, "x": x, "y": y}));
+}
+
+/// One of the keys: the page does it, on screen or not.
+pub fn order(app: &AppHandle, action: &str) {
+    let layer = app.state::<Layer>();
+    *open(&layer.typing) = Some(Instant::now());
+    match app.get_webview_window(NAME) {
+        Some(window) if layer.ready.load(Ordering::SeqCst) => tell(&window, "do", &json!(action)),
+        _ => windows::show(app),
+    }
+}
+
+/// False when there's no hologram on screen to talk to.
+pub fn talk(app: &AppHandle, down: bool) -> bool {
+    on_screen(app).map(|window| tell(&window, "talk", &json!(down))).is_some()
 }
 
 /// With a new address or token.
@@ -347,8 +414,9 @@ async fn watch(app: AppHandle) {
             let wanted = settings::load(&app).is_some_and(|s| s.hologram) && !dashboard && !filled(&window);
             let wanted = settle.next(wanted);
             if wanted != layer.showing.load(Ordering::SeqCst) {
-                show(&window, wanted);
+                show(&window, wanted).await;
             }
+            wheel::listen(wanted && settings::load(&app).is_some_and(|s| s.wheel));
             if wanted && cover(&window) {
                 tell(&window, "screens", &json!(screens(&window)));
             }
@@ -362,7 +430,10 @@ async fn watch(app: AppHandle) {
             continue;
         }
         let at = desk::pointer().zip(Place::of(&window)).map(|((x, y), place)| place.point(x, y));
-        let solid = layer.solid.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let (true, Some((x, y))) = (layer.wheel.load(Ordering::SeqCst), at) {
+            tell(&window, "wheel", &json!({"do": "point", "x": x, "y": y}));
+        }
+        let solid = open(&layer.solid).clone();
         // Her own clicks go to what's underneath, never to a button of hers.
         let over = !act::hands_busy() && at.is_some_and(|at| touches(&solid, at));
         if over != layer.over.swap(over, Ordering::SeqCst) {
@@ -372,8 +443,13 @@ async fn watch(app: AppHandle) {
     }
 }
 
-fn show(window: &WebviewWindow, wanted: bool) {
+async fn show(window: &WebviewWindow, wanted: bool) {
     let layer = window.state::<Layer>();
+    if !wanted {
+        layer.wheel.store(false, Ordering::SeqCst);
+        tell(window, "shown", &json!(false));
+        tokio::time::sleep(FADE).await; // it dissolves
+    }
     float(window, true, false);
     // Not `window.show()`: that brings it to the front, and takes the keyboard from whatever he's in.
     #[cfg(windows)]
@@ -387,6 +463,9 @@ fn show(window: &WebviewWindow, wanted: bool) {
     layer.showing.store(wanted, Ordering::SeqCst);
     tell(window, "over", &json!(false));
     tell(window, "keys", &json!(false));
+    if wanted {
+        tell(window, "shown", &json!(true));
+    }
 }
 
 /// The page is up: it hears where the screens are, and may be shown.
@@ -398,13 +477,14 @@ pub fn layer_ready(window: WebviewWindow, layer: State<'_, Layer>) -> Vec<Screen
 
 #[tauri::command]
 pub fn layer_solid(layer: State<'_, Layer>, parts: Vec<Solid>) {
-    *layer.solid.lock().unwrap_or_else(|e| e.into_inner()) = parts;
+    *open(&layer.solid) = parts;
 }
 
-/// The keyboard, for typing to her. Only while the pointer is on something of hers: it follows a click there.
+/// The keyboard, for typing to her. Only when he asked: with the pointer on something of hers, a key or the menu.
 #[tauri::command]
 pub fn layer_keys(window: WebviewWindow, layer: State<'_, Layer>, on: bool) {
-    let on = on && layer.over.load(Ordering::SeqCst);
+    let asked = open(&layer.typing).take_if(|_| on).is_some_and(|at| at.elapsed() < ASKED_FOR);
+    let on = on && (asked || layer.over.load(Ordering::SeqCst));
     layer.keys.store(on, Ordering::SeqCst);
     float(&window, !layer.over.load(Ordering::SeqCst), on);
     if on {
@@ -421,6 +501,39 @@ pub async fn layer_open(app: AppHandle) {
 #[tauri::command]
 pub fn layer_hide(app: AppHandle) {
     want(&app, false);
+}
+
+#[tauri::command]
+pub async fn layer_tune(app: AppHandle) {
+    keys::window(&app);
+}
+
+/// He starts or stops moving things with his hands.
+#[tauri::command]
+pub fn layer_hands(layer: State<'_, Layer>, on: bool) {
+    layer.hands.store(on, Ordering::SeqCst);
+    *open(&layer.held) = None;
+}
+
+/// A hand closes at this place: the window there, if there is one, is his to move.
+#[tauri::command]
+pub fn layer_grab(window: WebviewWindow, layer: State<'_, Layer>, x: f64, y: f64) -> Option<Solid> {
+    if !layer.hands.load(Ordering::SeqCst) || act::hands_busy() {
+        return None;
+    }
+    let place = Place::of(&window)?;
+    let (x, y) = place.pixels(x, y);
+    let (handle, area) = desk::grab(x, y)?;
+    *open(&layer.held) = Some(handle);
+    Some(place.solid(area))
+}
+
+#[tauri::command]
+pub fn layer_carry(window: WebviewWindow, layer: State<'_, Layer>, to: Solid) {
+    let held = *open(&layer.held);
+    if let (true, Some(handle), Some(place)) = (layer.hands.load(Ordering::SeqCst), held, Place::of(&window)) {
+        desk::carry(handle, place.real(to));
+    }
 }
 
 #[cfg(test)]
@@ -443,6 +556,7 @@ mod tests {
         let told = place.seen(&Seen::Click { x: 0, y: 300, how: "once" });
         assert_eq!(told, json!({"do": "click", "x": 1280.0, "y": 200.0, "how": "once"}));
         assert_eq!(place.area(MAIN)["left"], json!(1280.0));
+        assert_eq!(place.real(place.solid(LEFT)), LEFT, "there and back");
     }
 
     #[test]

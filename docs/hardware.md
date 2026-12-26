@@ -134,7 +134,22 @@ lab prototype. What can be bought is a screen with depth, without glasses: Looki
 [about $2,000 for 16 inches](https://checkout.lookingglassfactory.com/products/hld-displays-pre-order).
 
 Until then it's the PC's screens ([desktop.md](desktop.md#the-hologram)). Possible next steps, none tried yet: the orb on a
-spare tablet under a sheet of clear acrylic (a reflection that seems to float), and moving panels by hand with a webcam.
+spare tablet under a sheet of clear acrylic (a reflection that seems to float), and the hand control that's already there ([desktop.md](desktop.md#hands)) in front of it.
+
+## Glasses
+
+Looked into in December 2026, from articles about Meta's developer tools, not tried and not checked with Meta itself.
+
+- **Meta Ray-Ban Display** (about $799, with a wristband that reads finger movements) comes closest to the films: a small screen in
+  one lens. In developer mode it can show a web page of your own, controlled with the wristband. Such a page gets no camera or
+  microphone. A phone app can get further.
+- **Ordinary Ray-Ban Meta** glasses give a phone app the camera, microphone and speakers, but show nothing.
+- Neither lets another assistant have its own wake word: it starts with "Hey Meta" or a tap.
+
+So it takes two pieces: a small page of the web app made for that screen, and an iPhone app for talking and seeing. Both would use
+the API she already has over Tailscale. Worth starting once her phone side is an app anyway. Sources:
+[vr.org](https://vr.org/articles/meta-ray-ban-display-developer-sdk-2026),
+[rbkavin.studio](https://rbkavin.studio/insights/meta-wearables-device-access-toolkit.html).
 
 ## Not hardware, still waiting
 

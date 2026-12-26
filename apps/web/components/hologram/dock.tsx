@@ -32,12 +32,15 @@ export function Dock({
   helpers,
   open,
   waking,
+  away,
+  camera,
   onOpen,
   onHold,
   onMove,
   onDrop,
   onTap,
   onMode,
+  onTune,
 }: {
   at: Point
   screen: Screen
@@ -50,29 +53,47 @@ export function Dock({
   /** The pointer is on it. */
   open: boolean
   waking: boolean
+  /** She's at the menu under the mouse, or on her way there or back. */
+  away: 'there' | 'moving' | null
+  /** She's looking at his hands. */
+  camera: boolean
   onOpen: (open: boolean) => void
   onHold: (held: boolean) => void
   onMove: (to: Point) => void
   onDrop: (to: Point, speed: Point) => void
   onTap: () => void
   onMode: (mode: Mode) => void
+  onTune: () => void
 }) {
   const [label, setLabel] = useState<string | null>(null)
   const [modes, setModes] = useState(false)
-  const drag = useDrag({ at, onHold, onMove, onDrop, onTap })
+  const [taps, setTaps] = useState(0)
+  const drag = useDrag({
+    at,
+    onHold,
+    onMove,
+    onDrop,
+    onTap: () => {
+      setTaps((n) => n + 1)
+      onTap()
+    },
+  })
   const dim = resting(talk.her) || her?.state === 'crashed'
 
   const all: (Control & { light?: HerState['state'] })[] = modes
-    ? MODES.map((m) => ({
-        icon: 'talk',
-        light: m.value,
-        label: m.label,
-        lit: talk.her === m.value,
-        press: () => {
-          onMode(m.value)
-          setModes(false)
-        },
-      }))
+    ? [
+        ...MODES.map((m) => ({
+          icon: 'talk' as const,
+          light: m.value,
+          label: m.label,
+          lit: talk.her === m.value,
+          press: () => {
+            onMode(m.value)
+            setModes(false)
+          },
+        })),
+        { icon: 'settings', label: 'Keys and mouse', press: onTune },
+      ]
     : [
         ...controls,
         {
@@ -101,7 +122,7 @@ export function Dock({
 
   return (
     <div
-      className="absolute top-0 left-0"
+      className={`dock ${away ? 'fly' : ''}`}
       style={{ transform: `translate(${at.x}px, ${at.y}px)` }}
       onPointerEnter={() => onOpen(true)}
       onPointerLeave={() => {
@@ -127,10 +148,13 @@ export function Dock({
           state={talk.orb}
           className={`size-full transition-[opacity,filter] duration-1000 ${dim ? 'opacity-45 saturate-50' : ''}`}
         />
-        {(open || waking || talk.orb !== 'idle') && <Marks />}
+        {(open || waking || away || talk.orb !== 'idle') && <Marks />}
+        {waking && <Assembling />}
+        {taps > 0 && <span key={taps} aria-hidden className="pulse ripple" />}
         <button
           type="button"
-          data-solid
+          data-orb
+          data-solid={away ? undefined : true}
           aria-label="Talk to THEA. Drag to move her"
           className="absolute inset-[14%] cursor-grab touch-none rounded-full focus-visible:outline-2 focus-visible:outline-arc active:cursor-grabbing"
           onKeyDown={(e) => {
@@ -150,6 +174,11 @@ export function Dock({
             <span className="absolute top-0 left-1/2 size-2.5 rounded-full bg-glint shadow-[0_0_14px_3px_var(--color-arc)]" />
           </span>
         ))}
+        {camera && (
+          <span className="absolute bottom-3 left-3 grid size-7 place-items-center rounded-full bg-arc text-ink shadow-[0_0_16px_var(--color-arc)]">
+            <Icon name="hand" className="size-4" />
+          </span>
+        )}
         {!open && talk.her === 'active' && !talk.ears && (
           <span className="absolute right-3 bottom-3 grid size-7 place-items-center rounded-full bg-ink/85 text-muted">
             <Icon name="micOff" className="size-4" />
@@ -189,7 +218,7 @@ export function Dock({
             </button>
           )
         })}
-      {says && (
+      {says && away !== 'there' && (
         <p
           role="status"
           className={`pointer-events-none absolute w-max max-w-64 -translate-x-1/2 rounded-full bg-(--deep)/85 px-3.5 py-1 text-center text-sm font-medium shadow-[0_0_18px_4px_color-mix(in_oklab,var(--deep)_75%,transparent)] ${
@@ -200,6 +229,34 @@ export function Dock({
         </p>
       )}
     </div>
+  )
+}
+
+/** Rings of light that close around her as she appears. */
+function Assembling() {
+  return (
+    <svg
+      viewBox="0 0 200 200"
+      className="pointer-events-none absolute -inset-3"
+      fill="none"
+      aria-hidden
+    >
+      {['50 20 90 40 60 100', '120 60 30 150', '20 25'].map((dashes, i) => (
+        <circle
+          key={dashes}
+          cx="100"
+          cy="100"
+          r={94 - i * 11}
+          pathLength={360}
+          strokeWidth={i === 1 ? 3 : 1.5}
+          strokeDasharray={dashes}
+          className="ring-in stroke-glint"
+          style={
+            { '--spin': `${i % 2 ? 200 : -240}deg`, animationDelay: `${i * 90}ms` } as CSSProperties
+          }
+        />
+      ))}
+    </svg>
   )
 }
 

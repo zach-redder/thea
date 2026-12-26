@@ -6,6 +6,28 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.5.0 (2026-12-25)
+
+### Added
+
+- **Keys of your own** for talking, stopping, muting, typing, clearing the screen and more, in every program. Change them under
+  "Keys and mouse" in the tray menu ([the list](docs/desktop.md#keys)).
+- **A wheel under the middle mouse button.** Hold it and the orb comes to the pointer with eight options around it; move
+  towards one and let go.
+- **Your hands move things.** With the webcam on, pinch the orb, a panel or any window to move it, and use two hands to make it
+  bigger or smaller. The picture stays on the PC and isn't stored.
+- **She speaks up at moments of her own:** when you're back after a while, very late, after hours without a break, or because
+  something occurred to her. Never at a fixed time, and she may let it pass.
+
+### Changed
+
+- The hologram moves more: the orb assembles and dissolves, a spark runs to each panel that opens, panels light up and write
+  themselves in, and they turn a little towards the pointer. New quiet sounds for opening, closing and choosing.
+
+### Fixed
+
+- Two more ways for a command to hide that it's making a program ask, once she has read something.
+
 ## 0.4.8 (2026-12-25)
 
 ### Fixed

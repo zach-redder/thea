@@ -50,6 +50,9 @@ services/voice/models/*
 services/vision/models/*
 !services/vision/models/.gitkeep
 
+# The hand tracker the hologram loads (apps/web/scripts/get-hands.mjs)
+apps/web/public/hands/
+
 # OS / editors
 .DS_Store
 Thumbs.db

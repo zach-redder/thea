@@ -6,15 +6,20 @@ import { Icon } from '@/components/icons'
 import { useDrag } from '@/components/hologram/use-drag'
 import type { Point, Size } from '@/lib/hologram'
 
-const SMALLEST = 0.6
-const LARGEST = 2
+export const SMALLEST = 0.6
+export const LARGEST = 2
+const TILT = 5 // degrees, at the edge
 
 /** Something held in the air: drag it, throw it off the screen to be rid of it, scroll on it to resize it. */
 export function Float({
+  id,
   at,
+  scale,
+  carried,
   side,
   leaving,
   onSize,
+  onScale,
   onHold,
   onMove,
   onDrop,
@@ -22,10 +27,15 @@ export function Float({
   onClose,
   children,
 }: {
+  id: string
   at: Point | null
+  scale: number
+  /** A hand in front of the camera has it. */
+  carried: boolean
   side: 1 | -1
   leaving: boolean
   onSize: (size: Size) => void
+  onScale: (scale: number) => void
   onHold: (held: boolean) => void
   onMove: (to: Point) => void
   onDrop: (to: Point, speed: Point) => void
@@ -36,7 +46,6 @@ export function Float({
   const box = useRef<HTMLDivElement>(null)
   const [held, setHeld] = useState(false)
   const [watched, setWatched] = useState(false)
-  const [scale, setScale] = useState(1)
 
   const report = useRef(onSize)
   useEffect(() => {
@@ -70,7 +79,8 @@ export function Float({
     <div
       ref={box}
       data-solid
-      data-held={held || undefined}
+      data-float={id}
+      data-held={held || carried || undefined}
       data-watched={watched || undefined}
       data-leaving={leaving || undefined}
       className="float"
@@ -86,13 +96,23 @@ export function Float({
       onPointerLeave={() => watch(false)}
       onWheel={(e) => {
         if ((e.target as Element).closest('[data-still]')) return
-        setScale((s) => Math.min(LARGEST, Math.max(SMALLEST, s * (e.deltaY < 0 ? 1.08 : 1 / 1.08))))
+        onScale(Math.min(LARGEST, Math.max(SMALLEST, scale * (e.deltaY < 0 ? 1.08 : 1 / 1.08))))
       }}
       onContextMenu={(e) => {
         e.preventDefault()
         onClose()
       }}
       {...drag}
+      onPointerMove={(e) => {
+        drag.onPointerMove(e)
+        // It turns a little towards the pointer. Not while there's something in it to read or type.
+        const still = held || (e.target as Element).closest('[data-still]')
+        const { left, top, width, height } = e.currentTarget.getBoundingClientRect()
+        const turn = (part: number) =>
+          still ? '0deg' : `${((part - 0.5) * 2 * TILT).toFixed(1)}deg`
+        e.currentTarget.style.setProperty('--ry', turn((e.clientX - left) / width))
+        e.currentTarget.style.setProperty('--rx', turn(1 - (e.clientY - top) / height))
+      }}
     >
       <div className="lean">
         <div className="haze">

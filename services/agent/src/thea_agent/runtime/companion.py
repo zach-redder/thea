@@ -51,9 +51,10 @@ RETRY_S = 60.0
 BETWEEN_ASKING = timedelta(minutes=4)  # each look costs a model call
 BETWEEN_REMARKS = timedelta(minutes=10)
 AFTER_TALKING = timedelta(minutes=1)
+A_BREAK = timedelta(minutes=10)
 AGAIN_AFTER = timedelta(hours=1)  # an hour at the same thing is news again
 ASKED_A_DAY = 30
-SPOKEN_A_DAY = 3  # said out loud; the voice has a monthly allowance. The rest shows on the screen
+SPOKEN_A_DAY = 4  # said out loud; the voice has a monthly allowance. The rest shows on the screen
 TRAIL = 12
 TURNS_SHOWN = 6
 MAX_TOKENS = 200
@@ -76,7 +77,13 @@ class Seen:
 
 
 @dataclass(frozen=True)
-class _Situation:
+class Back:
+    at: datetime
+    gone: timedelta
+
+
+@dataclass(frozen=True)
+class Situation:
     config: ConfigSnapshot
     layers: PromptLayers
     turns: list[Turn]
@@ -131,12 +138,31 @@ class Companion:
         self._last_said: datetime | None = None
         self._last_asked: datetime | None = None
         self._waiting: asyncio.Task[None] | None = None
+        # For moments.py: since when he's been at it without a break, and the last time he came back.
+        self.at_it_since: datetime | None = None
+        self.back: Back | None = None
+        self._left: datetime | None = None
+
+    @property
+    def here(self) -> bool:
+        return self._now is not None
+
+    async def busy(self) -> bool:
+        return await self._busy()
 
     def saw(self, app: str, title: str) -> None:
         """What's in front from now on. Empty: he's away, or it's private."""
         if self._now is not None:
             self._trail.append(self._now)
-        self._now = Seen(app, title, self._clock()) if app or title else None
+        now, was_here = self._clock(), self.here
+        self._now = Seen(app, title, now) if app or title else None
+        if self.here and not was_here:
+            gone = now - self._left if self._left is not None else None
+            if gone is None or gone >= A_BREAK:
+                self.at_it_since = now
+                self.back = Back(now, gone) if gone is not None else None
+        elif was_here and not self.here:
+            self._left = now
 
     def noticed(self, app: str, title: str) -> None:
         self.saw(app, title)
@@ -149,6 +175,8 @@ class Companion:
         if self._waiting is not None:
             self._waiting.cancel()
             self._waiting = None
+        if self.here:
+            self._left = self._clock()
         self._now = None
         self._trail.clear()
         self._considered.clear()
@@ -176,7 +204,7 @@ class Companion:
         before = self._considered.get((seen.app, seen.title))
         if before is not None and now - before < AGAIN_AFTER:
             return False
-        situation = await asyncio.to_thread(self._situation, now)
+        situation = await self.situation(now)
         if situation is None or not await self._may_ask(situation.config, now):
             return False
         self._considered = {k: at for k, at in self._considered.items() if now - at < AGAIN_AFTER}
@@ -185,9 +213,13 @@ class Companion:
         # Things move on while she thinks.
         if not text or self._now is not seen or await self._busy():
             return False
-        if not await self.keep(text, situation.config, now):
+        return await self.bring_up(text, situation.config, now)
+
+    async def bring_up(self, text: str, config: ConfigSnapshot, now: datetime) -> bool:
+        """Out loud if that's all right now, else as a note on the desktop. False: not any more."""
+        if not await self.keep(text, config, now):
             return False
-        if not await self._speak(text, situation.config, now):
+        if not await self._speak(text, config, now):
             await self._note("THEA", text)
         return True
 
@@ -206,8 +238,11 @@ class Companion:
         self._live.publish(LiveRemark(session_id=session_id, text=text))
         return True
 
-    def _situation(self, now: datetime) -> _Situation | None:
+    async def situation(self, now: datetime) -> Situation | None:
         """None: not now."""
+        return await asyncio.to_thread(self._read, now)
+
+    def _read(self, now: datetime) -> Situation | None:
         with transaction(self._factory) as session:
             config = config_repo.get_config(session)
             if config is None or not wants_remarks(config):
@@ -218,21 +253,25 @@ class Companion:
                 return None
             layers = load_layers(session, ["proactive"])
             turns = [Turn(m.role, m.content) for m in rows]
-            return _Situation(config, layers, turns, mode_repo.since(session), record_repo.known(session).lines)
+            return Situation(config, layers, turns, mode_repo.since(session), record_repo.known(session).lines)
+
+    async def may_speak(self, now: datetime) -> bool:
+        """Whether her last remark is long enough ago."""
+        if self._last_said is not None:
+            return now - self._last_said >= BETWEEN_REMARKS
+        return not await self._redis.exists("companion:said")  # said just before a restart
 
     async def _may_ask(self, config: ConfigSnapshot, now: datetime) -> bool:
-        if self._last_said is not None and now - self._last_said < BETWEEN_REMARKS:
-            return False
         if self._last_asked is not None and now - self._last_asked < BETWEEN_ASKING:
             return False
-        if self._last_said is None and await self._redis.exists("companion:said"):
-            return False  # said just before a restart
-        if not await self._one_more("asked", ASKED_A_DAY, config, now):
+        if not await self.may_speak(now):
+            return False
+        if not await self.one_more("asked", ASKED_A_DAY, config, now):
             return False
         self._last_asked = now
         return True
 
-    async def _one_more(self, what: str, most: int, config: ConfigSnapshot, now: datetime) -> bool:
+    async def one_more(self, what: str, most: int, config: ConfigSnapshot, now: datetime) -> bool:
         """Counts one more today, unless that's too many."""
         day = now.astimezone(ZoneInfo(config.timezone or "UTC")).date()
         key = f"companion:{what}:{day}"
@@ -242,7 +281,7 @@ class Companion:
             count, _ = await pipe.execute()
         return int(count) <= most
 
-    async def _think(self, situation: _Situation, seen: Seen, now: datetime) -> str:
+    async def _think(self, situation: Situation, seen: Seen, now: datetime) -> str:
         config = situation.config
         model = config.fast_model or config.default_model
         if model is None:
@@ -259,7 +298,7 @@ class Companion:
             return ""
         return text
 
-    def _request(self, situation: _Situation, seen: Seen, now: datetime) -> ClaudeRequest:
+    def _request(self, situation: Situation, seen: Seen, now: datetime) -> ClaudeRequest:
         def line(what: Seen, until: datetime) -> str:
             minutes = round((until - what.since).total_seconds() / 60)
             name = clean_awareness_text(f"{what.app.removesuffix('.exe')}: {what.title}")
@@ -312,7 +351,7 @@ class Companion:
             return convo.id
 
     async def _speak(self, text: str, config: ConfigSnapshot, now: datetime) -> bool:
-        if quiet_hours(config, now) or not await self._one_more("spoken", SPOKEN_A_DAY, config, now):
+        if quiet_hours(config, now) or not await self.one_more("spoken", SPOKEN_A_DAY, config, now):
             return False
         return await self._say(text)
 

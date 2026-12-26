@@ -1,0 +1,34 @@
+# 0027: Keys, a wheel under the middle mouse button, and hands in front of the webcam
+
+**Status:** accepted (2026-12-25, asked for by Zach)
+
+## Context
+
+With only the hologram on the screen, the important things should be one movement away. Zach asked for shortcuts of their own
+choosing, a round menu on the middle mouse button, and moving windows and panels by hand through the webcam.
+
+## Decision
+
+- **Everything goes through one list of actions.** The keys, the wheel and the orb's own controls call the same functions
+  in the page, so they can't start to differ.
+- **The app owns the keys and the mouse, the page decides what they do.** Shortcuts are registered with Windows; what's taken
+  by another program is said so, not silently lost.
+- **There's no key for yes or no.** She can press keys herself, so a key that answers her own question would be a way around it. For the
+  same reason her own presses don't count, and neither buttons in a question nor the app's own question window can be used by hand.
+- **The wheel opens after 220 ms without moving.** A shorter press is passed on as an ordinary middle click, a moving one as a drag. A
+  direction is enough: a quick flick picks without looking.
+- **Hands are followed on the PC, by the page.** MediaPipe's hand model runs in the hologram's window. A pinch or a fist holds;
+  two hands resize. A hand has to be seen open before it can take hold of something.
+- **The picture never leaves that window.** It's looked at and forgotten, thirty times a second; nothing is stored, and neither the agent nor
+  a model gets it. The library reports usage to Google by default; the page's content security policy lets it reach only THEA,
+  which was checked in the browser's log.
+- **The camera is on only while Zach has switched it on.** A blue hand on the orb shows it. It goes off by itself after three minutes
+  without a hand, and whenever the hologram is hidden.
+
+## Consequences
+
+- By hand, ordinary windows can be moved and resized but not clicked in: pointing is too coarse for buttons of other
+  programs, and a stray gesture there could do harm.
+- The model file (8 MB) comes from Google at build time and is checked against a fixed hash. Without a connection the build goes on
+  and only this feature is missing.
+- This isn't the room camera. Seeing the room and remarking on it is Phase 8, in `services/vision`, with rules of its own.

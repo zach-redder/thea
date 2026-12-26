@@ -40,7 +40,7 @@ At rest only the orb is there. Everything else unfolds from it when it matters a
 |---|---|
 | Tap the orb | Listens; tap again to stop. The same as in the dashboard |
 | Drag it | Stays there, on either screen, also after a restart |
-| Point at it | Shows the controls: microphone, type, your day, this computer, dashboard, hide, mode, and stop while she's busy |
+| Point at it | Shows the controls: microphone, type, your day, this computer, your hands, dashboard, hide, mode, and stop while she's busy |
 | Drag a panel | Leaves it there until you're done with it |
 | Scroll on a panel | Makes it bigger or smaller |
 | Throw it off the screen or into the orb, or right-click it | Puts it away |
@@ -60,6 +60,49 @@ How it works: one transparent window over all the screens shows `/hologram` from
 can be touched (`layer_solid`); the app watches the pointer and lets everything else through. What the bridge does arrives
 as `act` events, notes as `note`, and what she shows over the live channel. Only this window, only on her own
 address, may call those few commands.
+
+### Keys
+
+They work in every program. Change or clear them under **Keys and mouse** in the tray menu, or in the orb's mode menu.
+
+| Keys | What |
+|---|---|
+| Ctrl+Alt+Space | Talk to her |
+| Ctrl+Alt+X | Stop, whatever she's doing or saying |
+| Ctrl+Alt+M | Microphone on or off |
+| Ctrl+Alt+C | Type to her |
+| Ctrl+Alt+L | Have her look at the screen |
+| Ctrl+Alt+D | Your day |
+| Ctrl+Alt+P | This computer |
+| Ctrl+Alt+Backspace | Clear her panels |
+| Ctrl+Alt+S | Asleep, or awake again |
+| Ctrl+Alt+G | Use your hands |
+| Ctrl+Alt+H | Show or hide the hologram |
+| Ctrl+Alt+T | Open or put away the dashboard |
+
+There's none for yes or no: she can press keys too ([ADR 0027](decisions/0027-keys-a-wheel-and-hands.md)). While she's using the
+keyboard only Stop works.
+
+### The wheel
+
+Hold the middle mouse button anywhere and the orb comes to the pointer with eight options around it: talk, type, look at the
+screen, your day, dashboard, clear, hands, microphone. Move towards one and let go. Letting go in the middle closes it.
+Clicking and dragging with the middle button work as always. It can be switched off where the keys are.
+
+### Hands
+
+Switched on, the webcam follows your hands and two rings show where they are.
+
+| You | It |
+|---|---|
+| Pinch or make a fist on the orb, a panel or a window | Holds it; move and let go |
+| Do it with both hands | Gets bigger or smaller as you pull them apart |
+| Let go of a panel while moving | Throws it |
+| Pinch the orb and let go | The same as tapping it |
+
+A blue hand on the orb means the camera is on. It goes off after three minutes without a hand, and when the hologram hides. The picture
+stays in that window: it isn't stored or sent anywhere. Windows can be moved and resized this way, not clicked in. One that
+fills the screen is made smaller first.
 
 ## How a request travels
 
