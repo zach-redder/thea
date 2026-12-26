@@ -112,7 +112,7 @@ impl Plan {
             Plan::OpenFile(path) => outside && foreign(path),
             Plan::OpenUrl(url) => outside && !harmless_page(url) && !LAUNCH.is_match(url),
             Plan::Command { command, .. } => {
-                FINAL.is_match(command) || (wary && slips_past(command)) || (outside && !only_looks(command))
+                FINAL.is_match(command) || (wary && slips_past(command, false)) || (outside && !only_looks(command))
             }
             Plan::Input(steps) => {
                 steps.iter().any(|s| s.asks(wary)) || types_something_risky(steps, wary) || edits_in_between(steps)
@@ -148,7 +148,7 @@ impl Plan {
             (Place::Terminal | Place::Starts, Caution::Screen) => {
                 let all = [before, steps].concat();
                 let put_together = sends && (too_many(before) || edits_in_between(&all));
-                put_together || all_typed(&all).any(|typed| slips_past(&typed))
+                put_together || all_typed(&all).any(|typed| slips_past(&typed, true))
             }
             (Place::Starts, Caution::Outside) => {
                 judged(Caution::Screen)
@@ -584,15 +584,16 @@ fn counts(typed: &str) -> bool {
 }
 
 /// The same, or hides what it is.
-fn slips_past(typed: &str) -> bool {
-    counts(typed) || DISGUISED.is_match(typed) || runs_code(typed)
+fn slips_past(command: &str, typed: bool) -> bool {
+    counts(command) || DISGUISED.is_match(command) || PUTS_A_SCRIPT.is_match(command) || runs_code(command, typed)
 }
 
 /// What runs program code from a file, whatever the file is called.
 static INTERPRETER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?i)\b(python[\w.]*|pypy\w*|pyw?|node|deno|bun|ruby|perl|php|lua|tsx|ts-node|npx|uvx|bash|sh|wsl",
-        r"|uv\s+(\S+\s+)*run)\b",
+        r"(?i)(?:^|[^\w.])(python[\w.]*|pypy\w*|pyw?|node|deno|bun|ruby|perl|php|lua|tsx|ts-node|npx|uvx|bash|sh|wsl",
+        r"|uv\s+(\S+\s+)*run|(npm|pnpm|yarn)\s+(\S+\s+)*(exec|x|dlx)|bunx|pipx\s+run|(go|cargo|dotnet)\s+(run|test)",
+        r"|(powershell|pwsh|cmd)(\.exe)?\s+[-/]*\w+|(make|just)\s+(\S+\s+)*(-f|--file|--makefile|--justfile))\b",
     ))
     .expect("a valid pattern")
 });
@@ -602,16 +603,17 @@ static INTERPRETER: LazyLock<Regex> = LazyLock::new(|| {
 static KNOWN_RUN: LazyLock<Regex> = LazyLock::new(|| {
     const FILE: &str = r#"(?:"[^"']+\.(?:py|pyw|js|mjs|cjs)"|'[^"']+\.(?:py|pyw|js|mjs|cjs)'|[^\s"'-][^\s"']*\.(?:py|pyw|js|mjs|cjs))"#;
     const REST: &str = r#"(?:\s+(?:"[^"]*"|'[^']*'|[^\s"']+))*"#;
-    const TOOLS: &str = "(?:pytest|ruff|mypy|black)";
+    // Their options can name a file to run or to take settings from, so only a few are free.
+    const TOOLS: &str = r"(?:pytest|unittest|ruff|mypy|black)(?:\s+(?:-[qvxs]+|-k\s+\w+|[\w\\/:-]*[\w\\/]\.py(?:::\w+)*|\.|\w[\w\\/-]*))*";
     Regex::new(&format!(
         r#"(?xi)^\s*(?:
             (?:uv\s+run\s+(?:--no-sync\s+)?)?
             (?:&\s*"(?:[^"']*[\\/])?(?:python[\d.]*|pyw?|node)(?:\.exe)?"|(?:[^\s"']*[\\/])?(?:python[\d.]*|pyw?|node)(?:\.exe)?)
             (?:
-                (?:\s+(?:-[uBIEsOq]|-3(?:\.\d+)?|-X\s+utf8))*\s+(?:{FILE}|-m\s+(?:{TOOLS}|unittest|venv|json\.tool)){REST}
+                (?:\s+(?:-[uBIEsOq]|-3(?:\.\d+)?|-X\s+utf8))*\s+(?:{FILE}{REST}|-m\s+(?:{TOOLS}|venv\s+[\w.]+|json\.tool{REST}))
                 |\s+(?:--version|-v|--help|-h|--test)
             )
-            |uv\s+run\s+(?:--no-sync\s+)?{TOOLS}{REST}
+            |uv\s+run\s+(?:--no-sync\s+)?{TOOLS}
         )\s*$"#
     ))
     .expect("a valid pattern")
@@ -621,18 +623,29 @@ static ONLY_NAMED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^\s*(cd|git\s+(add|status|diff|log|show|commit|switch|checkout|mv)|(npm|pnpm|yarn)\s+run\s+[\w:-]+\s*$)(\s|$)")
         .expect("a valid pattern")
 });
+/// A command that makes a script, or turns something into one: that would skip the question for writing it.
+static PUTS_A_SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)(>|\b(set-content|add-content|out-file|tee-object|tee|new-item|ni|sc|ac|copy-item|copy|cp|cpi|xcopy|move-item",
+        r"|move|mv|mi|rename-item|ren|rni|writealltext|writealllines|writeallbytes|appendalltext|streamwriter|export-\w+)\b",
+        r"|--?o(ut)?(put|file)?\b)[^;\n]*(\.(ps1|psm1|psd1|bat|cmd|vbs|vbe|js|jse|mjs|cjs|wsf|wsh|hta|reg|pyw?|pth|sh|rb|pl|ahk)",
+        r"|\b(package\.json|\w*makefile|justfile|pyproject\.toml|uv\.toml|setup\.cfg|(pytest|tox|mypy)\.ini))([^\w.]|$)",
+    ))
+    .expect("a valid pattern")
+});
 static JUST_STARTS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^\s*(python[\d.]*|py|node)\s*$").expect("a valid pattern"));
 
-/// Whether it may start program code nobody has looked at.
-fn runs_code(command: &str) -> bool {
+/// Whether it may start program code nobody has looked at. `typed`: it goes where words may be just words, but also
+/// where a program that was started takes what's typed next.
+fn runs_code(command: &str, typed: bool) -> bool {
     let named = |text: &str| INTERPRETER.is_match(text) || INTERPRETER.is_match(&text.replace(['"', '\''], ""));
-    if !named(command) || JUST_STARTS.is_match(command) {
+    if !named(command) || (!typed && JUST_STARTS.is_match(command)) {
         return false;
     }
     // Prose, unless the word comes first or right after something that starts it.
     let first: Vec<&str> = command.split_whitespace().take(2).collect();
-    if JUST_WORDS.is_match(command) && !command.contains(['\n', '\r']) && !named(&first.join(" ")) {
+    if typed && JUST_WORDS.is_match(command) && !command.contains(['\n', '\r']) && !named(&first.join(" ")) {
         return false;
     }
     command.replace("&&", ";").split([';', '|', '\n', '\r']).any(|part| {
@@ -650,7 +663,21 @@ const SHELL: &[&str] = &["ps1", "psm1", "bat", "cmd"];
 
 fn script(path: &Path) -> bool {
     // Not scripts by their ending, but what's in them gets run.
-    let project = ["package.json", "makefile", "justfile"];
+    let project = [
+        "package.json",
+        "makefile",
+        "gnumakefile",
+        "justfile",
+        ".justfile",
+        "pyproject.toml",
+        "uv.toml",
+        "setup.cfg",
+        "pytest.ini",
+        ".pytest.ini",
+        "tox.ini",
+        "mypy.ini",
+        ".mypy.ini",
+    ];
     let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     project.contains(&name.as_str())
         || ends_in(path, SHELL)
@@ -671,7 +698,7 @@ fn shortcut(path: &Path) -> bool {
 /// A command mustn't get through by way of a file. Shell scripts are read like a command; programs can't be judged by
 /// reading them with patterns, so they always ask.
 fn harmless_script(path: &Path, text: &str) -> bool {
-    ends_in(path, SHELL) && !slips_past(text) && !DESTRUCTIVE.is_match(text) && !SECRETS.is_match(text)
+    ends_in(path, SHELL) && !slips_past(text, false) && !DESTRUCTIVE.is_match(text) && !SECRETS.is_match(text)
 }
 
 /// Whether it's plain steps on this PC, with nothing in it that could turn into more.
@@ -1447,7 +1474,6 @@ mod tests {
             "git add node.js",
             "git status; python a.py",
             r"dir C:\python\notes.txt",
-            "I would like to talk about python and node today",
         ] {
             assert!(!run(free).asks(Caution::Screen), "{free}");
         }
@@ -1501,6 +1527,69 @@ mod tests {
             assert!(run(asked).asks(Caution::Screen), "{asked}");
         }
         assert!(!run("python -c \"print(1)\"").asks(Caution::None));
+    }
+
+    #[test]
+    fn a_program_cannot_be_put_there_or_started_around_the_check() {
+        for free in [
+            "echo hi > notes.txt",
+            "Copy-Item a.txt b.txt",
+            r"Copy-Item C:\code\a.py.txt C:\docs",
+            "Get-Content a.py | Select-Object -First 5",
+            "python -m pytest -q -x -k login tests/test_a.py",
+            "uv run ruff check .",
+            "npm run build",
+            "python",
+        ] {
+            assert!(!run(free).asks(Caution::Screen), "{free}");
+        }
+        for asked in [
+            "Set-Content a.py 'x'",
+            "'x' | Out-File -FilePath \"a.py\"",
+            "echo x > a.js",
+            "echo x >> package.json",
+            "echo x>a.py",
+            "Copy-Item notes.txt a.py",
+            "cp notes.txt a.py; python a.py",
+            "Rename-Item notes.txt a.mjs",
+            "ren notes.txt a.bat",
+            "mv notes.txt 'conftest.py'",
+            "New-Item a.ps1 -Value x",
+            "git show x:notes --output=a.py",
+            "git diff --output a.py",
+            "[IO.File]::WriteAllText('a.py', 'x')",
+            "please now python notes",
+            "python -m pytest notes.txt",
+            "python -m pytest --doctest-glob=*.txt",
+            "python -m pytest -c notes.txt",
+            "python -m pytest -p notes",
+            "python -m mypy --config-file notes.txt",
+            "uv run pytest -o python_files=*.txt",
+            "npm exec thing",
+            "npm x thing",
+            "pnpm dlx thing",
+            "yarn dlx thing",
+            "bunx thing",
+            "pipx run thing",
+            "powershell -File notes.txt",
+            "pwsh -c x",
+            "cmd /c notes",
+            "go run a.go",
+            "cargo run",
+            "dotnet run",
+            "make -f notes.txt",
+            "just --justfile notes.txt",
+        ] {
+            assert!(run(asked).asks(Caution::Screen), "{asked}");
+        }
+        for name in ["pyproject.toml", "uv.toml", "setup.cfg", "pytest.ini", "tox.ini", "mypy.ini", ".justfile"] {
+            let write = Plan::Files(FileJob::Write { path: format!(r"C:\code\{name}").into(), text: "x".into() });
+            assert!(write.asks(Caution::Screen), "{name}");
+        }
+        // Whatever is typed next would go into it.
+        let there = |keys: &[&str]| Plan::Input(steps_of(keys)).asks_there(&[], Caution::Screen, Place::Terminal);
+        assert!(there(&["python", "+enter"]) && there(&["node", "+enter"]));
+        assert!(!there(&["I would like to talk about python and node today"]));
     }
 
     #[test]

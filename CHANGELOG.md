@@ -6,6 +6,13 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.4.4 (2026-12-25)
+
+### Fixed
+
+- The question for saving a program can't be avoided by making the file with a command, renaming one, or starting it through
+  another tool (`npm exec`, `cmd /c`, `cargo run` and the like). Only asks once she has read something, as before.
+
 ## 0.4.3 (2026-12-25)
 
 ### Changed
