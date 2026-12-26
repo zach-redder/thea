@@ -12,7 +12,8 @@ SETTING = "setting"
 NAME_ONLY = "name_only"  # off: she may answer what sounds meant for her
 PREPARES = "prepares"  # opening what he needs, and leaving replies in his drafts
 BOOKENDS = "bookends"  # a word in the morning and a wrap-up in the evening
-DEFAULTS = {NAME_ONLY: False, PREPARES: True, BOOKENDS: True}
+OFFERS = "offers"  # asking whether to start the protocol that goes with what he's doing
+DEFAULTS = {NAME_ONLY: False, PREPARES: True, BOOKENDS: True, OFFERS: True}
 
 
 def is_on(session: Session, name: str) -> bool:

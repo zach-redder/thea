@@ -79,6 +79,7 @@ from thea_agent.runtime.loop import CONTINUITY_WINDOW, LLM, TurnRunner
 from thea_agent.runtime.mail_drafts import MailDrafts
 from thea_agent.runtime.modes import mode_tool
 from thea_agent.runtime.moments import Moments
+from thea_agent.runtime.offers import Offers
 from thea_agent.runtime.preferences import preference_tools
 from thea_agent.runtime.preparing import Preparing, find_files, open_on_pc
 from thea_agent.runtime.protocols import Protocols, protocol_tools
@@ -160,6 +161,7 @@ class AppServices:
     live: LiveFeed
     room_turn: asyncio.Lock  # held while someone in a room is being answered
     companion: Companion
+    offers: Offers
     reception: Reception
     judge: Judge
     protocols: Protocols
@@ -396,6 +398,7 @@ def assemble_services(
         live.publish(LiveMode.model_validate({"mode": mode, "by": by}))
         if mode != mode_repo.ACTIVE:
             companion.forget()
+            offers.forget()
         if mode == mode_repo.OFF:
             await control.stop_everything(clock())
             await jobs.pause_all()
@@ -501,6 +504,7 @@ def assemble_services(
         hushed=protocols.quiet,
         clock=clock,
     )
+    offers = protocols.offers = Offers(companion, protocols, live, clock=clock)
 
     async def can_speak() -> bool:
         try:
@@ -640,6 +644,7 @@ def assemble_services(
         room_turn=room_turn,
         answers=Answers(control, desktop, clock),
         companion=companion,
+        offers=offers,
         reception=reception,
         judge=Judge(session_factory, redis, extraction_llm, reception, store),
         jobs=jobs,
@@ -715,6 +720,7 @@ def build_services(settings: Settings) -> AppServices:
 
 async def close_services(services: AppServices) -> None:
     await services.companion.close()
+    await services.offers.close()
     await services.jobs.close()
     for task in services.background:
         task.cancel()

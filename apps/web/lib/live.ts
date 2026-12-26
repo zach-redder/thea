@@ -9,7 +9,9 @@ export type LiveEvent =
   | { type: 'room'; room: string; state: RoomState }
   | { type: 'heard'; room: string; text: string }
   /** She said something nobody asked for. */
-  | { type: 'remark'; sessionId: number; text: string }
+  | { type: 'remark'; sessionId: number; text: string; offer?: string | null }
+  /** The protocol she offered with a remark has been answered, or was let go. */
+  | { type: 'offer_over' }
   /** She was switched, by the dashboard or by asking her. */
   | { type: 'mode'; mode: Mode; by: string }
   /** Whatever any screen is still saying ends. */

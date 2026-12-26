@@ -112,11 +112,12 @@ See [modes-and-commands.md](modes-and-commands.md).
 | POST | `/api/v1/mode` | `{mode}` | Switch → the same |
 | GET, POST | `/api/v1/brief` | `{at}` | When the morning brief arrives, `"07:30"` on his clock, or null for none |
 | GET, POST | `/api/v1/remarks` | `{on}` | Whether she speaks up by herself: remarks, nudges and the hello at sign-in |
-| GET, POST | `/api/v1/attention` | `{name_only, bookends, prepares}` | Whether she waits for her name in a room, starts and ends the day with a word, and gets things ready unasked |
+| GET, POST | `/api/v1/attention` | `{name_only, bookends, prepares, offers}` | Whether she waits for her name in a room, starts and ends the day with a word, gets things ready unasked, and offers protocols |
 | GET | `/api/v1/learned` | n/a | `{remarks: [{kind, answered, ignored, willing}], wrong, missed, jokes}`, from the last 90 days; `jokes` are the running ones |
 | POST | `/api/v1/learned/forget` | n/a | Start over, jokes included |
 | GET | `/api/v1/protocols` | n/a | `{active, items: [{name, steps, mood, quiet}]}` |
 | POST | `/api/v1/protocols/run` | `{name}` | Start that one, or with null end the one that's on → `{said}` |
+| POST | `/api/v1/protocols/decline` | n/a | Not now, to the one she's offering → `{deleted}` |
 | POST | `/api/v1/protocols/delete` | `?name=` | Remove one |
 | GET | `/api/v1/jobs` | n/a | Background jobs, oldest first: `{items: [{id, title, state, steps, done, now, notes, report, told, tell_at, started_at, ended_at}]}` |
 | POST | `/api/v1/jobs/stop`, `/api/v1/jobs/continue` | `?id=` | Pause one, or go on from where it was. 404 and 409 when that isn't possible |

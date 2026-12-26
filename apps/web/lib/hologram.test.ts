@@ -199,3 +199,12 @@ test('what follows joins the workshop, another topic takes its place', () => {
   assert.deepEqual(bench(both, { ...view, topic: 'b', panels: [panel('z')] })?.panels.length, 1)
   assert.equal(bench(both, { ...view, closed: true, panels: [] }), null)
 })
+
+test('an offer has buttons, stands once, and goes when it is answered', () => {
+  const event = { type: 'remark', sessionId: 1, text: 'Game time?', offer: 'game time' } as const
+  const offer = fromLive(event, 0)!
+  assert.deepEqual(offer.shape, { kind: 'offer', name: 'game time', text: 'Game time?' })
+  assert.equal(offer.until, 120_000) // as long as a yes counts
+  const items = add([], offer, 0)
+  assert.equal(add(items, words('Game time?', 1000), 1000).length, 1) // it also comes as a note
+})

@@ -13,7 +13,7 @@ import json
 import re
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, ValidationError
@@ -29,11 +29,15 @@ from thea_db.db import transaction
 from thea_db.repositories import config_repo, mode_repo, prompts_repo, tool_repo
 from thea_db.repositories.tool_repo import ToolGroup
 
+if TYPE_CHECKING:
+    from thea_agent.runtime.offers import Offers
+
 GROUP = "herself"
 KEPT = "protocol"
 LIGHTS = "all lights"  # stands for every light in the house, also the ones he gets later
 MAX_KEPT, MAX_STEPS, MAX_NAME = 20, 10, 40
 LASTS = timedelta(hours=12)
+ANY_GAME = "any game"  # in offer_for
 NORMAL = "back to normal"
 MARK = "a protocol"  # in read_outside
 _ACTIVE = "protocol:active"
@@ -73,6 +77,7 @@ class Protocol(BaseModel):
     mood: str = ""
     quiet: bool = False
     once: bool = False  # it happens and is over, and what was on stays on
+    offer_for: list[str] = Field(default_factory=list)  # what he's in when she offers it (offers.py)
     careful: bool = False  # she had read something from outside when it was made
 
 
@@ -106,6 +111,19 @@ BUILT_IN = (
         end=[_lights(80), _windows("restore")],
         mood="They're watching something. A few quiet words when asked, no jokes over the dialogue, no spoilers.",
         quiet=True,
+        offer_for=[
+            "netflix",
+            "disney+",
+            "hulu",
+            "hbo max",
+            "prime video",
+            "apple tv",
+            "crunchyroll",
+            "plex",
+            "stremio",
+            "vlc",
+            "mpc-hc",
+        ],
     ),
     Protocol(
         name="focus",
@@ -124,12 +142,26 @@ BUILT_IN = (
         end=[_lights(80)],
         mood="They're playing. A few words at most, dry and quick, like a good teammate. Never in the way.",
         quiet=True,
+        offer_for=[ANY_GAME, "minecraft", "roblox"],
     ),
     Protocol(
         name="work time",
         start=[_lights(100), _windows("clear"), *_show("day")],
         end=[_windows("restore")],
         mood="They're working. Be brisk and useful, and point out what's next when it helps.",
+        offer_for=[
+            "code",
+            "cursor",
+            "devenv",
+            "idea64",
+            "pycharm64",
+            "webstorm64",
+            "rider64",
+            "studio64",
+            "excel",
+            "winword",
+            "powerpnt",
+        ],
     ),
     Protocol(
         name="wind down",
@@ -214,6 +246,7 @@ class Protocols:
         self._on_moment = on_moment
         self._on_event = on_event
         self.tools: ToolExecutor | None = None  # set once the tools exist; some of them are ours
+        self.offers: Offers | None = None  # likewise
 
     async def every(self) -> list[Protocol]:
         def read() -> dict[str, str]:
@@ -244,6 +277,8 @@ class Protocols:
 
     async def wanted(self, text: str) -> Callable[[ToolContext], Awaitable[str]] | None:
         """What to do if that was the name of one, or the end of the one that's on. The whole sentence has to be it."""
+        if self.offers is not None and (answer := self.offers.answered(text)) is not None:
+            return answer
         said = plain(text.replace("\u2019", "'"))
         if not said or len(said) > 2 * MAX_NAME:
             return None
@@ -268,16 +303,23 @@ class Protocols:
         else:
             await self._redis.set(_ACTIVE, protocol.model_dump_json(), ex=int(LASTS.total_seconds()))
             self._on_change(protocol.name)  # the screens change with the room, not after it
-        failed = await self._run(protocol.start, protocol, ctx)
+        steps = protocol.start
+        if self.offers is not None:
+            if self.offers.suits(protocol):  # he's in it already: nothing may open over the game
+                steps = [s for s in steps if s.tool != "desktop_open"]
+            await self.offers.begun(protocol)
+        failed = await self._run(steps, protocol, ctx)
         return _said(f"{protocol.name.capitalize()}.", failed)
 
-    async def end(self, ctx: ToolContext) -> str:
+    async def end(self, ctx: ToolContext, *, by_itself: bool = False) -> str:
+        """`by_itself`: he has moved on, so the windows stay as he has them now."""
         active = await self.active()
         await self._redis.delete(_ACTIVE)
         self._on_change(None)
         if active is None:
             return "There's none on."
-        return _said("Back to normal.", await self._run(active.end, active, ctx))
+        steps = [s for s in active.end if not (by_itself and s.tool == "desktop_windows")]
+        return _said("Back to normal.", await self._run(steps, active, ctx))
 
     async def save(self, protocol: Protocol, ctx: ToolContext) -> None:
         for step in [*protocol.start, *protocol.end]:
@@ -471,7 +513,8 @@ def protocol_tools(protocols: Protocols) -> list[ToolSpec]:
             "Make a protocol, or replace the one with that name, when they describe how things should be for something "
             f'they do ("when I say game time..."). For every light use the device "{LIGHTS}". Give end the steps that '
             "undo start, like restore after clear. "
-            "show_on_screen can show day, habits or pc.",
+            "show_on_screen can show day, habits or pc. With offer_for you ask by yourself whether to start it when "
+            "they open one of those.",
             {
                 "type": "object",
                 "properties": {
@@ -481,6 +524,12 @@ def protocol_tools(protocols: Protocols) -> list[ToolSpec]:
                     "mood": {"type": "string", "maxLength": 200, "description": "How you are meanwhile, to yourself"},
                     "quiet": {"type": "boolean", "description": "No remarks of your own while it's on"},
                     "once": {"type": "boolean", "description": "It only does its steps; nothing stays on"},
+                    "offer_for": {
+                        "type": "array",
+                        "items": {"type": "string", "minLength": 2, "maxLength": 40},
+                        "maxItems": 15,
+                        "description": f'Programs or sites it goes with, like "notion", or "{ANY_GAME}"',
+                    },
                 },
                 "required": ["name", "start"],
             },

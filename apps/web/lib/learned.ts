@@ -8,6 +8,7 @@ const KINDS: Record<string, string> = {
   thought: 'Something that occurs to her',
   followup: 'How something went',
   connect: 'Putting two things together',
+  offer: 'Offering a protocol',
   prepared: 'Having things open for you',
   draft: 'Replies in your drafts',
 }

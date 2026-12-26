@@ -99,6 +99,37 @@ pub fn active() -> Result<String, String> {
 pub struct Front {
     pub program: String,
     pub title: String,
+    pub game: bool,
+}
+
+/// By where it's installed. Stores also bring things that aren't games.
+fn is_game(path: &str) -> bool {
+    const GAMES: [&str; 9] = [
+        r"\steamapps\common\",
+        r"\epic games\",
+        r"\riot games\",
+        r"\xboxgames\",
+        r"\gog games\",
+        r"\gog galaxy\games\",
+        r"\ea games\",
+        r"\ubisoft game launcher\games\",
+        r"\rockstar games\",
+    ];
+    const NOT: [&str; 11] = [
+        r"\wallpaper_engine\",
+        r"\steamvr\",
+        r"\soundpad\",
+        r"\blender\",
+        r"\aseprite\",
+        r"\obs studio\",
+        r"\borderless gaming\",
+        r"\epic games\launcher\",
+        r"\epic games\ue_",
+        r"\riot client\",
+        r"\rockstar games\launcher\",
+    ];
+    let path = path.to_lowercase();
+    GAMES.iter().any(|g| path.contains(g)) && !NOT.iter().any(|n| path.contains(n))
 }
 
 const AWAY_MS: u32 = 5 * 60 * 1000;
@@ -110,7 +141,9 @@ pub fn in_front() -> Option<Front> {
         return None;
     }
     let own = std::env::current_exe().ok()?.file_name()?.to_string_lossy().into_owned();
-    tellable(Some(Front { program: system::front_program(), title: system::front().0 }), &own)
+    let (path, title) = (system::front_path(), system::front().0);
+    let program = path.rsplit('\\').next().unwrap_or_default().to_string();
+    tellable(Some(Front { program, title, game: is_game(&path) }), &own)
 }
 
 fn tellable(front: Option<Front>, own: &str) -> Option<Front> {
@@ -657,6 +690,12 @@ mod system {
         program_of(unsafe { GetForegroundWindow() })
     }
 
+    /// The whole path of the program in front.
+    pub fn front_path() -> String {
+        // SAFETY: takes nothing and may return null, which path_of allows.
+        path_of(unsafe { GetForegroundWindow() })
+    }
+
     /// (program, title) of the whole window at a place on the screen.
     pub fn at(x: i32, y: i32) -> (String, String) {
         // SAFETY: these only read, and null is allowed. The page inside a window is another program's: the root isn't.
@@ -665,6 +704,10 @@ mod system {
     }
 
     fn program_of(window: HWND) -> String {
+        path_of(window).rsplit('\\').next().unwrap_or_default().to_string()
+    }
+
+    fn path_of(window: HWND) -> String {
         let mut path = [0u16; 1024];
         let mut length = path.len() as u32;
         // SAFETY: the handle is checked and closed, and the buffer's real length is passed.
@@ -682,8 +725,7 @@ mod system {
         if found == 0 {
             return String::new();
         }
-        let path = String::from_utf16_lossy(&path[..length as usize]);
-        path.rsplit('\\').next().unwrap_or_default().to_string()
+        String::from_utf16_lossy(&path[..length as usize])
     }
 
     unsafe extern "system" fn collect(window: HWND, found: LPARAM) -> BOOL {
@@ -781,6 +823,9 @@ mod system {
         Default::default()
     }
     pub fn front_program() -> String {
+        String::new()
+    }
+    pub fn front_path() -> String {
         String::new()
     }
     pub fn front_id() -> isize {
@@ -898,7 +943,26 @@ mod tests {
     }
 
     fn front(program: &str, title: &str) -> Option<Front> {
-        Some(Front { program: program.into(), title: title.into() })
+        Some(Front { program: program.into(), title: title.into(), game: false })
+    }
+
+    #[test]
+    fn a_game_is_known_by_where_it_is_installed() {
+        for (path, game) in [
+            (r"D:\SteamLibrary\steamapps\common\Hades II\Ship\Hades2.exe", true),
+            (r"C:\Program Files\Epic Games\Fortnite\FortniteClient.exe", true),
+            (r"C:\Riot Games\VALORANT\live\VALORANT.exe", true),
+            (r"C:\XboxGames\Forza\Content\forza.exe", true),
+            (r"C:\Program Files (x86)\Steam\steam.exe", false),
+            (r"C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\wallpaper64.exe", false),
+            (r"C:\Program Files\Epic Games\UE_5.6\Engine\UnrealEditor.exe", false),
+            (r"C:\Program Files (x86)\Epic Games\Launcher\EpicGamesLauncher.exe", false),
+            (r"C:\Riot Games\Riot Client\RiotClientServices.exe", false),
+            (r"C:\Windows\notepad.exe", false),
+            ("", false),
+        ] {
+            assert_eq!(is_game(path), game, "{path}");
+        }
     }
 
     #[test]

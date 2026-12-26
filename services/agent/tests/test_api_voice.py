@@ -6,7 +6,7 @@ import json
 import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -767,3 +767,26 @@ def test_a_request_from_a_room_is_acknowledged_while_she_thinks(
     hear(client, "what's on my calendar tomorrow?", source="ambient", speaker="owner", addressed=0.87, uncalled=True)
     until(lambda: bool(voice.in_room))
     assert not voice.in_room[0]["reaction"]
+
+
+def test_a_yes_to_an_offer_is_too_short_to_need_a_known_voice(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    llm = fake_llm(["Who's there?"])
+    client = make_client(llm)
+    services = client.app.state.services  # type: ignore[attr-defined]
+
+    def offer(name: str) -> None:
+        services.offers._offered = name
+        services.offers._until = datetime.now(UTC) + timedelta(minutes=1)
+
+    offer("clean slate")
+    hear(client, "yeah", speaker="unclear")
+    settled(client)
+    assert services.offers.open is None and llm.calls == []
+    offer("clean slate")
+    hear(client, "yeah", speaker="other")  # not theirs to give
+    settled(client)
+    assert services.offers.open == "clean slate"
+    assert client.post("/api/v1/protocols/decline", headers=AUTH).json() == {"deleted": True}
+    assert client.post("/api/v1/protocols/decline", headers=AUTH).json() == {"deleted": False}

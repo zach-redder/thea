@@ -133,8 +133,9 @@ async fn session(app: &AppHandle, settings: &settings::Settings, token: &str) ->
         loop {
             tokio::time::sleep(LOOK_EVERY).await;
             let Some(now) = watch.next(windows::in_front()) else { continue };
-            let (app, title) = now.map_or_else(Default::default, |f| (cut(&f.program, 100), cut(&f.title, 300)));
-            let _ = send.send(ToAgent::DesktopFocus { app, title });
+            let (app, title, game) =
+                now.map_or_else(Default::default, |f| (cut(&f.program, 100), cut(&f.title, 300), f.game));
+            let _ = send.send(ToAgent::DesktopFocus { app, title, game });
         }
     };
     tokio::select! { () = handling => {}, () = writing => {}, () = reading => {}, () = watching => {} }

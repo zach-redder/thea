@@ -138,6 +138,8 @@ async def hear(services: AppServices, heard: VoiceUtterance, voice_id: Callable[
         _in_background(services, _say(services, SAY[settled], heard.room or "room", voice_id))
     if settled is not None and settled != "no, but":
         return
+    if heard.speaker == "unclear" and not heard.over_her and services.offers.answers(heard.transcript):
+        heard = heard.model_copy(update={"speaker": None})  # a "yeah" says too little to know a voice by
     if heard.speaker == "owner" and not heard.over_her:
         now = utc_now()
         if not_for_her(heard.transcript) and await services.judge.take_back(now):

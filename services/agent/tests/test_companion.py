@@ -119,6 +119,7 @@ async def test_she_says_something_and_it_is_part_of_the_conversation(
         "type": "remark",
         "session_id": saved.conversation_id,
         "text": saved.content,
+        "offer": None,
     }
     assert around.said == [saved.content] and around.noted == []
 

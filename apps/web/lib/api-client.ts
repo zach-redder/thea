@@ -420,7 +420,7 @@ export type Learned = {
   /** Running ones that landed. */
   jokes: string[]
 }
-export type Attention = { nameOnly: boolean; bookends: boolean; prepares: boolean }
+export type Attention = { nameOnly: boolean; bookends: boolean; prepares: boolean; offers: boolean }
 
 export type Preference = { id: number; text: string }
 
@@ -464,6 +464,8 @@ export const theaApi = {
   /** Without a name it ends the one that's on. */
   runProtocol: (name: string | null) =>
     request<{ said: string }>('POST', '/api/v1/protocols/run', { name }),
+  /** Not now, to the one she's offering. */
+  declineProtocol: () => request<{ deleted: boolean }>('POST', '/api/v1/protocols/decline'),
   deleteProtocol: (name: string) =>
     request<{ deleted: boolean }>(
       'POST',

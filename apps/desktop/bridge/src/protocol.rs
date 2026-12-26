@@ -107,6 +107,7 @@ pub enum ToAgent {
     DesktopFocus {
         app: String,
         title: String,
+        game: bool,
     },
 }
 
@@ -144,8 +145,8 @@ mod tests {
 
     #[test]
     fn says_what_he_is_in() {
-        let focus = ToAgent::DesktopFocus { app: "excel.exe".into(), title: "Budget".into() };
-        let expected = json!({"kind": "desktop_focus", "app": "excel.exe", "title": "Budget"});
+        let focus = ToAgent::DesktopFocus { app: "excel.exe".into(), title: "Budget".into(), game: false };
+        let expected = json!({"kind": "desktop_focus", "app": "excel.exe", "title": "Budget", "game": false});
         assert_eq!(serde_json::to_value(focus).unwrap(), expected);
     }
 

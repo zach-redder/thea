@@ -528,9 +528,19 @@ def test_the_day_is_put_together_from_what_is_connected(
 
 def test_she_can_be_told_to_wait_for_her_name(make: Callable[..., TestClient], fake_llm: Any) -> None:
     client = make(fake_llm([]))
-    assert client.get("/api/v1/attention").json() == {"name_only": False, "bookends": True, "prepares": True}
-    client.post("/api/v1/attention", json={"name_only": True, "bookends": False, "prepares": False})
-    assert client.get("/api/v1/attention").json() == {"name_only": True, "bookends": False, "prepares": False}
+    assert client.get("/api/v1/attention").json() == {
+        "name_only": False,
+        "bookends": True,
+        "prepares": True,
+        "offers": True,
+    }
+    client.post("/api/v1/attention", json={"name_only": True, "bookends": False, "prepares": False, "offers": False})
+    assert client.get("/api/v1/attention").json() == {
+        "name_only": True,
+        "bookends": False,
+        "prepares": False,
+        "offers": False,
+    }
     assert client.get("/api/v1/voice/room").json()["name_only"] is True
 
 

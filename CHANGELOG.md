@@ -6,6 +6,16 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.12.0 (2026-12-26)
+
+- **She notices what you're doing and offers the protocol for it.** Start a game: "Want game time?" Netflix, Plex or VLC gets movie
+  night, a code editor or Office gets work time. Say yes, or press Start on the panel.
+- Each is offered once a day at most. After three you didn't take she stops, until you start that one yourself. The switch is
+  "Offers a protocol" in Settings.
+- Your own protocols can do it too: "offer study time when I open Notion".
+- Game time no longer opens Steam over the game you're already in.
+- Game time and movie night end by themselves once you've been doing something else for ten minutes, so she doesn't stay silent all evening.
+
 ## 0.11.0 (2026-12-26)
 
 - Fixed: awake, she often only answered to her name and never said why. That happens while another app (Discord, a game) has your

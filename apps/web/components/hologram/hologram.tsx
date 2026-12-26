@@ -207,6 +207,8 @@ export function Hologram() {
           }
           return setBench((now) => benchAfter(now, view))
         }
+        if (event.type === 'offer_over')
+          return fold(latest.current.filter((i) => i.shape.kind === 'offer').map((i) => i.id))
         if (event.type === 'protocol') {
           if (!event.once) setProtocol(event.name)
           setShock((last) => ({ id: (last?.id ?? 0) + 1, name: event.name }))
@@ -222,6 +224,7 @@ export function Hologram() {
         const next = fromLive(event, Date.now())
         if (next?.shape.kind === 'saved') play('confirm')
         else if (event.type === 'show') play('open')
+        else if (next?.shape.kind === 'offer') play('attention')
         put(next)
       }),
       on<{ title: string; body: string; tag: string }>('note', (note) => {

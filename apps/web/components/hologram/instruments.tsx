@@ -54,6 +54,8 @@ export function Instrument({ shape, onDone }: { shape: Shape; onDone: () => void
       return <Alert {...shape} />
     case 'reminder':
       return <Reminder {...shape} onDone={onDone} />
+    case 'offer':
+      return <Offer {...shape} onDone={onDone} />
     case 'saved':
       return <Saved {...shape} />
   }
@@ -573,6 +575,41 @@ function Reminder({ id, text, onDone }: Shape & { kind: 'reminder' } & { onDone:
           {failed && <span className="text-sm text-alert">That didn’t save.</span>}
         </div>
       </div>
+    </section>
+  )
+}
+
+function Offer({ name, text, onDone }: Shape & { kind: 'offer' } & { onDone: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  async function answer(yes: boolean) {
+    setBusy(true)
+    setFailed(false)
+    try {
+      await (yes ? theaApi.runProtocol(name) : theaApi.declineProtocol())
+      onDone()
+    } catch {
+      setFailed(true)
+      setBusy(false)
+    }
+  }
+  return (
+    <section role="status" className="w-72">
+      <p className="glow text-lg leading-snug font-light text-pretty">{text}</p>
+      <div className="mt-3 flex items-center gap-3">
+        <button type="button" disabled={busy} onClick={() => void answer(true)} className={ACTION}>
+          Start
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void answer(false)}
+          className="min-h-9 px-2 text-sm text-muted transition-colors hover:text-glint focus-visible:outline-2 focus-visible:outline-arc disabled:opacity-50"
+        >
+          Not now
+        </button>
+      </div>
+      {failed && <p className="mt-2 text-sm text-alert">That didn’t work. Try again.</p>}
     </section>
   )
 }

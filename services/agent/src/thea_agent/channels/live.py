@@ -22,6 +22,13 @@ class LiveRemark(BaseModel):
     type: Literal["remark"] = "remark"
     session_id: int
     text: str
+    offer: str | None = None  # the protocol she's offering with it (runtime/offers.py)
+
+
+class LiveOfferOver(BaseModel):
+    """What she offered has been answered, or was let go."""
+
+    type: Literal["offer_over"] = "offer_over"
 
 
 class LiveMode(BaseModel):

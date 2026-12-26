@@ -115,6 +115,7 @@ class DesktopFocus(Message):
     kind: Literal["desktop_focus"] = "desktop_focus"
     app: str = Field(default="", max_length=100)
     title: str = Field(default="", max_length=300)
+    game: bool = False  # by where the program is installed; the path itself stays on the PC
 
 
 FromDesktop = Annotated[

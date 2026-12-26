@@ -59,6 +59,14 @@ async def run_protocol(request: ProtocolRun, services: Services) -> ProtocolSaid
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(err)) from err
 
 
+@router.post("/protocols/decline")
+async def decline_protocol(services: Services) -> DeleteResponse:
+    """Not now: the one she's offering."""
+    offered = services.offers.open is not None
+    services.offers.drop()
+    return DeleteResponse(deleted=offered)
+
+
 @router.post("/protocols/delete")
 async def delete_protocol(name: str, services: Services) -> DeleteResponse:
     return DeleteResponse(deleted=await services.protocols.remove(name, await _context(services)))
@@ -100,6 +108,7 @@ async def get_attention(services: Services) -> AttentionSwitches:
                 name_only=switches.is_on(session, switches.NAME_ONLY),
                 bookends=switches.is_on(session, switches.BOOKENDS),
                 prepares=switches.is_on(session, switches.PREPARES),
+                offers=switches.is_on(session, switches.OFFERS),
             )
 
     return await asyncio.to_thread(read)
@@ -112,6 +121,7 @@ async def set_attention(request: AttentionSwitches, services: Services) -> Atten
             switches.switch(session, switches.NAME_ONLY, request.name_only, at=utc_now())
             switches.switch(session, switches.BOOKENDS, request.bookends, at=utc_now())
             switches.switch(session, switches.PREPARES, request.prepares, at=utc_now())
+            switches.switch(session, switches.OFFERS, request.offers, at=utc_now())
 
     await asyncio.to_thread(save)
     return request

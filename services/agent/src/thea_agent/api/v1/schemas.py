@@ -708,6 +708,7 @@ class AttentionSwitches(BaseModel):
     name_only: bool  # she only answers in a room when she hears her name
     bookends: bool  # a word in the morning, a wrap-up in the evening
     prepares: bool  # she opens what he needs, and leaves replies in his drafts
+    offers: bool  # she offers the protocol that goes with what he's doing
 
 
 class RecordField(BaseModel):

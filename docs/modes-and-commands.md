@@ -90,6 +90,9 @@ One name that changes several things at once ([ADR 0028](decisions/0028-attentiv
 - **Steps** are lights, music, opening things, windows (clear, restore, focus, minimize, maximize) and her own panels (day, habits,
   PC), and no more than that. Kinds run at the same time. What isn't connected is skipped; what fails is said.
 - **Once:** some only do their steps. Nothing stays on, and what was on before still is.
+- **She offers one** when Zach has been in something it goes with (`offer_for`: programs, sites or "any game") for a few seconds. Each once a day;
+  three in a row untaken end it. One that was on for a program and keeps her quiet ends ten minutes after Zach moved on
+  ([ADR 0033](decisions/0033-offering-a-protocol.md)).
 - **Meanwhile** the protocol's mood goes with the live context, and it can keep her from making remarks.
 - **Make one** by describing it to her. Start, end and remove them in Settings; start and end them from the wheel.
 

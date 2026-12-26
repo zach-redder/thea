@@ -23,6 +23,12 @@ const SWITCHES: { key: keyof Attention; label: string; on: string; off: string }
     off: 'She lets the day begin and end by itself.',
   },
   {
+    key: 'offers',
+    label: 'Offers a protocol',
+    on: 'Asks when one goes with what you’re doing, like game time when a game starts. Once a day each, and she stops after three you didn’t take.',
+    off: 'Protocols only start when you ask.',
+  },
+  {
     key: 'prepares',
     label: 'Gets things ready',
     on: 'Opens your files before something on your calendar, and leaves replies in your Gmail drafts. She never sends one.',

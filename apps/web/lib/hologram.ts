@@ -73,6 +73,7 @@ export type Shape =
   | { kind: 'alert'; title: string; text: string; urgent: boolean }
   | { kind: 'reminder'; id: number; text: string }
   | { kind: 'saved'; title: string; text: string }
+  | { kind: 'offer'; name: string; text: string }
   | { kind: 'protocols' }
   | { kind: 'job'; id: string }
 
@@ -97,6 +98,7 @@ const ORB_CLEAR = 90
 const HOME = { x: 156, y: 156 } // from the bottom right corner
 const LOOK_MS = 20_000 // for an instrument
 const SAVED_MS = 5_500
+const OFFER_MS = 120_000 // as long as a yes counts (the agent's runtime/offers.py)
 
 const CUT = 60 // a note only carries the beginning of a long text
 
@@ -116,7 +118,7 @@ function item(shape: Shape, key: string, now: number, stays: number | null): Ite
 }
 
 export function show(
-  view: Exclude<Shape, { kind: 'words' | 'alert' | 'reminder' | 'saved' }>,
+  view: Exclude<Shape, { kind: 'words' | 'alert' | 'reminder' | 'saved' | 'offer' }>,
   now: number,
 ): Item {
   const key =
@@ -145,6 +147,8 @@ export function fromNote(
 
 export function fromLive(event: LiveEvent, now: number): Item | null {
   if (event.type === 'show') return event.view.kind === 'workshop' ? null : show(event.view, now)
+  if (event.type === 'remark' && event.offer)
+    return item({ kind: 'offer', name: event.offer, text: event.text }, 'offer', now, OFFER_MS)
   if (event.type === 'remark')
     return fromNote({ title: 'THEA', body: event.text, tag: 'remark' }, now)
   if (event.type === 'changed' && event.title)
@@ -163,7 +167,7 @@ export function add(items: Item[], next: Item, now: number): Item[] {
     const said = plain(next.shape.text)
     const again = items.some(
       (i) =>
-        i.shape.kind === 'words' &&
+        (i.shape.kind === 'words' || i.shape.kind === 'offer') &&
         alike(plain(i.shape.text), said) &&
         now - i.born < SAME_WORDS_MS,
     )

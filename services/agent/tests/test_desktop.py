@@ -436,9 +436,11 @@ def test_the_app_says_what_he_is_in_only_while_it_gives_access(make_client: Call
     client = make_client(_NoKeyLLM())
     services = client.app.state.services  # type: ignore[attr-defined]
     seen: list[tuple[str, str]] = []
+    offered: list[tuple[str, str, bool]] = []
+    services.offers.noticed = lambda app, title, game: offered.append((app, title, game))
     services.companion.noticed = lambda app, title: seen.append((app, title))
     services.companion.forget = lambda: seen.append(("", ""))
-    focus = {"kind": "desktop_focus", "app": "excel.exe", "title": "Budget"}
+    focus = {"kind": "desktop_focus", "app": "excel.exe", "title": "Budget", "game": True}
     with client.websocket_connect("/api/v1/desktop") as ws:
         ws.send_json({"type": "auth", "token": TOKEN})
         ws.receive_json()
@@ -449,6 +451,7 @@ def test_the_app_says_what_he_is_in_only_while_it_gives_access(make_client: Call
         ws.send_json({"kind": "desktop_hello", "computer": "test-pc", "actions": []})
         ws.receive_json()
     assert seen == [("", ""), ("excel.exe", "Budget"), ("", "")]  # taking the access away ends it
+    assert offered == [("excel.exe", "Budget", True)]
 
 
 def test_she_makes_no_remarks_while_something_typed_is_being_answered(make_client: Callable[..., TestClient]) -> None:

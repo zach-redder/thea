@@ -226,19 +226,29 @@ class Companion:
         return await self.bring_up(text, "screen", situation.config, now)
 
     async def bring_up(
-        self, text: str, kind: str, config: ConfigSnapshot, now: datetime, *, outside: bool = False
+        self,
+        text: str,
+        kind: str,
+        config: ConfigSnapshot,
+        now: datetime,
+        *,
+        outside: bool = False,
+        offer: str | None = None,
     ) -> bool:
         """Out loud if that's all right now, else as a note on the desktop. False: not any more.
 
-        `kind` is what she learns by: whether he answers remarks like it."""
-        if not await self.keep(text, config, now, outside=outside):
+        `kind` is what she learns by: whether he answers remarks like it.
+        `offer`: the protocol she's asking about. A few words, and useless in silence, so they're always spoken."""
+        if not await self.keep(text, config, now, outside=outside, offer=offer):
             return False
-        if not await self._speak(text, config, now):
+        if not await self._speak(text, config, now, always=offer is not None):
             await self._note("THEA", text)
         await self.reception.said(kind, self._clock())  # he can only answer once he has heard it
         return True
 
-    async def keep(self, text: str, config: ConfigSnapshot, now: datetime, *, outside: bool = False) -> bool:
+    async def keep(
+        self, text: str, config: ConfigSnapshot, now: datetime, *, outside: bool = False, offer: str | None = None
+    ) -> bool:
         """Something she said by herself: into the conversation and onto every screen. False: not any more."""
         session_id = await asyncio.to_thread(self._save, text, config, now)
         if session_id is None:
@@ -250,7 +260,7 @@ class Companion:
             await self.store.append_turn(session_id, StoredTurn("assistant", text))
         await self.store.set_current(session_id, channel=ChannelKind.DESKTOP.value)
         await self.store.add_remark(session_id, text, outside=outside)
-        self._live.publish(LiveRemark(session_id=session_id, text=text))
+        self._live.publish(LiveRemark(session_id=session_id, text=text, offer=offer))
         return True
 
     async def situation(self, now: datetime) -> Situation | None:
@@ -375,8 +385,10 @@ class Companion:
             )
             return convo.id
 
-    async def _speak(self, text: str, config: ConfigSnapshot, now: datetime) -> bool:
-        if quiet_hours(config, now) or not await self.one_more("spoken", SPOKEN_A_DAY, config, now):
+    async def _speak(self, text: str, config: ConfigSnapshot, now: datetime, *, always: bool = False) -> bool:
+        if quiet_hours(config, now):
+            return False
+        if not always and not await self.one_more("spoken", SPOKEN_A_DAY, config, now):
             return False
         return await self._say(text)
 

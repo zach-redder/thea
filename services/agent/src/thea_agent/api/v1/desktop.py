@@ -63,6 +63,7 @@ async def desktop(websocket: WebSocket, settings: Annotated[Settings, Depends(ge
                 await websocket.send_json({"type": "attached"})
                 if not message.actions:  # switched off: whatever was in front is none of her business now
                     services.companion.forget()
+                    services.offers.forget()
             elif isinstance(message, DesktopAsking):
                 link.asking(app, message)
             elif isinstance(message, DesktopResult):
@@ -70,6 +71,7 @@ async def desktop(websocket: WebSocket, settings: Annotated[Settings, Depends(ge
             elif isinstance(message, DesktopFocus):
                 if link.sees(app):
                     services.companion.noticed(message.app, message.title)
+                    services.offers.noticed(message.app, message.title, message.game)
             else:
                 await link.report(app, message)
     except WebSocketDisconnect:
@@ -77,4 +79,5 @@ async def desktop(websocket: WebSocket, settings: Annotated[Settings, Depends(ge
     finally:
         if link.sees(app):
             services.companion.forget()
+            services.offers.forget()
         link.detach(app)

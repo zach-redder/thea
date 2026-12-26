@@ -38,3 +38,4 @@ next number, and never rewrite an accepted ADR; supersede it with a new one.
 | [0030](0030-jobs-and-the-workshop.md) | Long jobs with visible progress that survive a restart, and a workshop collected by code |
 | [0031](0031-both-ends-of-the-day.md) | A morning word and an evening wrap-up, connections, pointing, learned jokes, one opinion |
 | [0032](0032-when-her-name-is-needed.md) | When her name is needed, and showing it |
+| [0033](0033-offering-a-protocol.md) | She offers the protocol that goes with what he's doing |
