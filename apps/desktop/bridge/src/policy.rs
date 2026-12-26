@@ -585,8 +585,54 @@ fn counts(typed: &str) -> bool {
 
 /// The same, or hides what it is.
 fn slips_past(typed: &str) -> bool {
-    counts(typed) || DISGUISED.is_match(typed) || (INTERPRETER.is_match(typed) && !code_stays_here(typed))
+    counts(typed)
+        || DISGUISED.is_match(typed)
+        || (INTERPRETER.is_match(typed) && !(code_stays_here(typed) && runs_what_was_read(typed)))
+        || (NODE_RUNS.is_match(typed) && !node_stays_here(typed))
 }
+
+/// Python or Node as the command itself, with what comes before and after it.
+static INTERPRETED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r#"(?i)(^|[;|&(){}\r\n=])\s*(?:"(?:[^"]*[\\/])?|'(?:[^']*[\\/])?|(?:[^\s"';|&]*[\\/])?)"#,
+        r#"(python[\w.]*?|pyw?|node|deno|bun)(?:\.exe)?["']?((?:\s+(?:"[^"]*"|'[^']*'|[^\s;|&"'(){}]+)+)*)"#,
+        r#"(?:\s|$|[;|&(){}])"#,
+    ))
+    .expect("a valid pattern")
+});
+static WORDS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?:"[^"]*"|'[^']*'|[^\s"'])+"#).expect("a valid pattern"));
+
+/// An interpreter takes a file of any name, but only these are read when they're written.
+fn runs_what_was_read(command: &str) -> bool {
+    INTERPRETED.captures_iter(command).all(|run| {
+        let (piped, bundler) = (&run[1] == "|", ["deno", "bun"].contains(&run[2].to_lowercase().as_str()));
+        let python = run[2].to_lowercase().starts_with("py");
+        let mut words = WORDS.find_iter(&run[3]).map(|w| w.as_str().replace(['"', '\''], ""));
+        while let Some(word) = words.next() {
+            let joined = word.trim_start_matches('-');
+            if word == "-" || word.starts_with('<') {
+                return false;
+            } else if python && matches!(word.as_str(), "-W" | "-X") {
+                words.next();
+            } else if word.starts_with('-') && !word.starts_with("--") && joined.ends_with(['c', 'e', 'm', 'p']) {
+                return true; // code or a module, judged by itself
+            } else if word == "-r"
+                || ["require", "import", "loader", "experimental-loader"].iter().any(|o| joined.starts_with(o))
+            {
+                return false;
+            } else if !word.starts_with('-') && !(bundler && !word.contains(['.', '/', '\\', '$'])) {
+                return ends_in(Path::new(&word), &["py", "pyw", "js", "mjs", "cjs"]);
+            }
+        }
+        !piped
+    })
+}
+
+/// Program code on the command line.
+static NODE_RUNS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)\b(node|deno|bun)(\.exe)?\b.*\s["']?-{0,2}(\w*[ep]|eval|print)\b"#).expect("a valid pattern")
+});
 
 static INTERPRETER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b(python\w*|pyw?|node|deno|bun|ruby|perl)\b").expect("a valid pattern"));
@@ -599,9 +645,11 @@ static GOES_OUT: LazyLock<Regex> = LazyLock::new(|| {
         r"|ctypes|importlib|__import__|runpy|multiprocessing|child_process|worker_threads|subprocess|xmlhttp\w*",
         r"|os\.(system|popen|startfile|exec\w+|spawn\w+|posix_spawn\w*)|open-uri|net/\w+|lwp|webbrowser)\b",
         r"|\.(system|popen|startfile|exec[vl]\w*|spawn\w*|posix_spawn\w*)\b|\bsys\s*\.\s*modules\b",
-        r"|\b(getattr|attrgetter|methodcaller|globals|locals|vars|__builtins__|globalThis|activexobject|wscript|getobject|sendbeacon|eventsource)\b",
+        r"|\b(getattr|attrgetter|methodcaller|globals|locals|vars|__builtins__|globalThis|activexobject|wscript|getobject|sendbeacon|eventsource|asyncio|socket\w*|_load|loadTestsFrom\w*",
+        r"|\w*(http|socket|datagram|smtp|syslog)handler|reflect)\b",
+        r"|\.\s*constructor\b|\bconstructor\s*[:.\[}\x22']",
         r"|\bprocess\s*\.\s*(binding|dlopen|mainModule|getBuiltinModule)\b|\bFunction\s*\(|=\s*fetch\b",
-        r"|\bfrom\s+os\s+import\b|\b(fetch|eval|exec|import|system|popen|spawn)\s*\(|%x\W",
+        r"|\bfrom\s+os\s+import\b|\b(fetch|eval|exec|system|popen|spawn)\s*\(|%x\W",
         r#"|['"](node:)?(https?|http2|net|dgram|tls|dns|vm|cluster)['"]"#,
     ))
     .expect("a valid pattern")
@@ -618,7 +666,7 @@ static KNOWN_IMPORTS: LazyLock<Regex> = LazyLock::new(|| {
     );
     const SCRIPT: &str = concat!(
         r#"['"](?:(?:node:)?(?:assert|buffer|crypto|events|fs|fs/promises|os|path|perf_hooks|readline|string_decoder"#,
-        r#"|timers|timers/promises|url|util)|react|\.\.?/[\w./-]+)['"]"#,
+        r#"|timers|timers/promises|url|util)|react|\.\.?/[\w./-]+\.(?:[mc]?js|json))['"]"#,
     );
     Regex::new(&format!(
         r#"(?x)
@@ -655,8 +703,59 @@ const ORDINARY: &[&str] = &[
     "__version__",
 ];
 /// `python -m x` runs a module; ruby and perl take a program on the command line that isn't read here.
-static RUNS_A_MODULE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\b(?:python\w*|pyw?)(?:\.exe)?\b.*?\s-m\s*(\S+)").expect("a valid pattern"));
+static RUNS_A_MODULE: LazyLock<Regex> = LazyLock::new(|| {
+    // Its short options can be joined (`-Im x`) and quoted.
+    Regex::new(r#"(?i)\b(?:python\w*|pyw?)(?:\.exe)?\b.*?\s["']?-[a-z]*m["']?\s*["']?([^\s"']*)"#)
+        .expect("a valid pattern")
+});
+/// `-cimport x`: glued to the option, so the word doesn't stand by itself.
+static GLUED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?i)\s["']?-[a-z]*c(import|from|exec|eval)"#).expect("a valid pattern"));
+/// What `from x import ...` takes. A known module can hand on one that isn't (`from glob import os`).
+static TAKEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bfrom\s+[\w.]+\s+import\s*(\([^)]*\)?|(?:\\\r?\n|[^\n;])*)").expect("a valid pattern")
+});
+static HANDED_ON: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"\*|\b(_\w*|os|sys|io|re|abc|ssl|http|urllib|select\w*|shutil|signal|threading|subprocess|importlib|builtins",
+        r"|pickle|warnings|weakref|traceback|types|handlers|config|mock|async_case|loader|main|runner|platform)\b",
+    ))
+    .expect("a valid pattern")
+});
+/// JavaScript's `process` and `module` give access to everything, so only what's ordinary may be used of them.
+/// Followed by another word they are prose in a comment.
+static NODE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?:process|module)\b(?:[ \t]+[A-Za-z]|\s*\.\s*(\w+))?").expect("a valid pattern"));
+const NODE_ORDINARY: &[&str] = &[
+    "exports",
+    "argv",
+    "env",
+    "cwd",
+    "exit",
+    "exitCode",
+    "stdin",
+    "stdout",
+    "stderr",
+    "platform",
+    "version",
+    "on",
+    "uptime",
+    "hrtime",
+    "memoryUsage",
+    "nextTick",
+];
+/// Names put together or spelled in code: `x['con' + 'structor']`, `\u0063onstructor`.
+static SPELLED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\\[ux]|[\w)\]]\s*\[[^\]\n]*["'`][^\]\n]*\+|\[\s*`"#).expect("a valid pattern"));
+
+fn node_stays_here(text: &str) -> bool {
+    let ordinary = NODE.captures_iter(text).all(|found| match found.get(1) {
+        Some(name) => NODE_ORDINARY.contains(&name.as_str()),
+        None => found[0].contains([' ', '\t']),
+    });
+    ordinary && !SPELLED.is_match(text)
+}
+
 static UNREAD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b(ruby|perl)(\.exe)?\b.*\s-\w*e").expect("a valid pattern"));
 const MODULES_TO_RUN: &[&str] = &["pytest", "unittest", "mypy", "ruff", "black", "venv", "json.tool", "calendar"];
@@ -667,6 +766,8 @@ fn code_stays_here(text: &str) -> bool {
     !GOES_OUT.is_match(text)
         && !IMPORTS.is_match(&rest)
         && !UNREAD.is_match(text)
+        && !GLUED.is_match(text)
+        && TAKEN.captures_iter(text).all(|taken| !HANDED_ON.is_match(&taken[1]))
         && UNDERSCORES.find_iter(text).all(|name| ORDINARY.contains(&name.as_str()))
         && RUNS_A_MODULE.captures_iter(text).all(|run| MODULES_TO_RUN.contains(&&run[1]))
 }
@@ -695,11 +796,13 @@ fn shortcut(path: &Path) -> bool {
 
 /// A command mustn't get through by way of a file. Program code has `+` and backticks of its own.
 fn harmless_script(path: &Path, text: &str) -> bool {
+    let node = ends_in(path, &["js", "mjs", "cjs"]);
     let tricks = if ends_in(path, SHELL) {
         slips_past(text)
     } else {
         // Only these two are read; Ruby, VBScript and the rest would need lists of their own.
-        !ends_in(path, &["py", "pyw", "js", "mjs", "cjs"]) || counts(text) || !code_stays_here(text)
+        let read = node || ends_in(path, &["py", "pyw"]);
+        !read || counts(text) || !code_stays_here(text) || (node && !node_stays_here(text))
     };
     !tricks && !DESTRUCTIVE.is_match(text) && !SECRETS.is_match(text)
 }
@@ -1499,6 +1602,97 @@ mod tests {
             run("python -m asyncio"),
             run("ruby -e 'x'"),
             run("perl -e 'x'"),
+        ] {
+            assert!(asked.asks(Caution::Screen), "{asked:?}");
+            assert!(!asked.asks(Caution::None), "{asked:?}");
+        }
+    }
+
+    #[test]
+    fn program_code_cannot_reach_a_module_by_a_detour() {
+        let py = |text: &str| Plan::Files(FileJob::Write { path: r"C:\code\x.py".into(), text: text.into() });
+        let js = |text: &str| Plan::Files(FileJob::Write { path: r"C:\code\x.js".into(), text: text.into() });
+        for free in [
+            js("// process the rows in this module first\nmodule.exports = { a: process.argv[2] }"),
+            js("process.stdout.write(rows[i] + names['first'])\nprocess.exit(0)"),
+            js("class A { constructor(x) { this.x = x } }"),
+            py("from logging import getLogger, basicConfig\nlog = getLogger(__name__)"),
+            py("from typing import (\n    Any,\n    Iterable as It,\n)"),
+            py("def process(rows):\n    return [r for r in rows]\nprocess(rows)"),
+            run("python -Im json.tool a.json"),
+            run("python -mpytest -q"),
+        ] {
+            assert!(!free.asks(Caution::Screen), "{free:?}");
+        }
+        for asked in [
+            js("module.constructor._load(a)"),
+            js("[].constructor.constructor(a)()"),
+            js("const { constructor: F } = () => {}\nF(a)()"),
+            js("x['constr' + 'uctor'](a)"),
+            js("x['constructor'](a)"),
+            js("x.\\u0063onstructor(a)"),
+            js("const p = process\np[a](b)"),
+            js("const { binding } = process"),
+            js("process['bin' + 'ding'](a)"),
+            js("process?.getBuiltinModule(a)"),
+            js("const m = module; m.children"),
+            js("Reflect.get(x, a)"),
+            py("from logging import handlers\nhandlers.HTTPHandler(a, b)"),
+            py("from logging import (\n    getLogger,\n    handlers as h,\n)"),
+            py("from logging import config"),
+            py("from random import _os"),
+            py("from glob import os as o"),
+            py("from unittest import mock"),
+            py("from json import *"),
+            py("from typing import Any, \\\n    sys"),
+            py("import unittest\nunittest.async_case.asyncio.open_connection(a, 80)"),
+            py("import unittest\nunittest.TestLoader().loadTestsFromName(a)"),
+            run("python -Im http.server"),
+            run("python -um asyncio"),
+            run("py -3 -Bm pip"),
+            run("python -Imhttp.server"),
+            run("python \"-m\" http.server"),
+            run("python -cimport\u{a0}_socket"),
+            run("python -Ic\"import _socket\""),
+        ] {
+            assert!(asked.asks(Caution::Screen), "{asked:?}");
+        }
+    }
+
+    #[test]
+    fn an_interpreter_runs_only_files_that_were_read_when_written() {
+        for free in [
+            run(r"python C:\code\report.py notes.txt"),
+            run(r#"& "C:\my code\.venv\Scripts\python.exe" -u "C:\my code\a.py" --all"#),
+            run("cd C:\\code; node build.mjs"),
+            run("py -3 -W ignore a.py"),
+            run("node --test"),
+            run("python"),
+            run("bun run dev"),
+            run("npm run node"),
+            run(r"dir C:\python\notes.txt"),
+        ] {
+            assert!(!free.asks(Caution::Screen), "{free:?}");
+        }
+        for asked in [
+            run("python notes.txt"),
+            run("node x.ts"),
+            run("node notes"),
+            run("node 'my notes.txt'"),
+            run("cd C:\\code; python -u notes.txt"),
+            run(r"C:\Python312\python.exe notes.txt"),
+            run("& 'python' notes.txt"),
+            run("python -W ignore notes.txt"),
+            run("node -r ./notes.txt a.js"),
+            run("node --require=./notes.txt a.js"),
+            run("node --import ./notes.txt a.js"),
+            run("Get-Content notes.txt | python"),
+            run("Get-Content notes.txt | python -"),
+            run("python $x"),
+            run("bun x.ts"),
+            run("deno run notes.txt"),
+            Plan::Files(FileJob::Write { path: r"C:\code\x.mjs".into(), text: "import './notes.txt'".into() }),
+            Plan::Files(FileJob::Write { path: r"C:\code\x.js".into(), text: "require('./notes')".into() }),
         ] {
             assert!(asked.asks(Caution::Screen), "{asked:?}");
             assert!(!asked.asks(Caution::None), "{asked:?}");
