@@ -131,7 +131,7 @@ Switched on, the webcam follows your hands and two rings show where they are.
 | Let go of a window at the top of a screen, a side or a corner | Fills the screen, half of it or a quarter |
 | Hold two fingers up and move | Scrolls what's under your hand |
 | Do it with both hands | Gets bigger or smaller as you pull them apart |
-| Pinch with both hands close together, then pull them apart | Opens the workshop; pushing them together puts it away |
+| Pinch with both hands next to each other, then pull them apart (about two hands wide) | Opens the workshop; pushing them together puts it away |
 | Let go of a panel while moving | Throws it |
 | Pinch the orb and let go | The same as tapping it |
 

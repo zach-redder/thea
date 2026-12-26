@@ -17,7 +17,9 @@ import {
   snapArea,
   Steady,
   type Area,
+  type Hand,
   Stretch,
+  apart,
   type Side,
 } from '@/lib/hands'
 import { speedOf, type Point, type Screen, type Step } from '@/lib/hologram'
@@ -35,10 +37,11 @@ const HELP = [
   ['Pinch and move', 'Carry, or snap at an edge'],
   ['Two fingers up', 'Scroll'],
   ['Both hands', 'Resize'],
-  ['Pull a pinch apart', 'Workshop'],
+  ['Pinch both hands, pull apart', 'Workshop'],
 ]
 const AIM_MS = 80 // a hand moves a little while it closes: it meant where it was before
 const AHEAD_MS = 40
+const TOGETHER_MS = 700 // the second pinch of two never comes at the very same time
 const AGAIN_MS = 650 // two clicks this close together are meant for the same place
 const AGAIN_PX = 70
 const ROLL = 3 // how much farther the page goes than the hand
@@ -57,6 +60,7 @@ export type Holding = {
 }
 
 type Seen = {
+  hand: Hand | null
   at: Point | null
   /** Where the camera last saw it, and where it's drawn. */
   to: Point
@@ -146,6 +150,7 @@ export function Hands({
     video.playsInline = true
 
     const fresh = (): Seen => ({
+      hand: null,
       at: null,
       to: { x: 0, y: 0 },
       point: { x: 0, y: 0 },
@@ -158,6 +163,7 @@ export function Hands({
     })
     const seen = [fresh(), fresh()]
     let held: Held | null = null
+    let taken = 0
     let by: number[] = []
     let last = performance.now()
     let looks = 0
@@ -188,6 +194,7 @@ export function Hands({
       const aim = [...trail].reverse().find(([ms]) => now - ms >= AIM_MS)?.[1] ?? point
       const under = document.elementFromPoint(aim.x, aim.y)
       by = [slot]
+      taken = now
       scroll = null
       const button = under?.closest('button')
       const orb = under?.closest('[data-orb]')
@@ -278,9 +285,11 @@ export function Hands({
         seen.map((s) => s.at),
         found.map((f) => f.at),
       )
-      found.forEach(({ at, open, two }, i) => {
+      found.forEach((hand, i) => {
+        const { at, open, two } = hand
         const slot = slots[i]
         const s = seen[slot]
+        s.hand = hand
         s.at = at
         s.ms = now
         s.to = s.steady.next(reach(at, all), now)
@@ -305,7 +314,7 @@ export function Hands({
         if (!changed) return
         if (!closed) letGo(slot, true, now)
         else if (!held) take(slot, now)
-        else if (held.kind !== 'button' && by.length === 1) by.push(slot)
+        else if (held.kind !== 'button' && by.length === 1) join(slot, now)
       })
       seen.forEach((s, slot) => {
         if (s.at && now - s.ms > LOST_MS) {
@@ -319,6 +328,25 @@ export function Hands({
         told = now
         layer.point(pointing.point)
       }
+    }
+
+    const gap = () => {
+      const [a, b] = by.map((slot) => seen[slot].hand)
+      return a && b ? apart(a, b, video.videoWidth / video.videoHeight) : Infinity
+    }
+
+    /** The other hand pinches too. */
+    const join = (slot: number, now: number) => {
+      by.push(slot)
+      // The first may have moved a little and got hold of the window behind it by now. It wasn't meant.
+      const nothing = held?.kind === 'press' || held?.kind === 'reaching' || held?.kind === 'window'
+      const pull =
+        nothing && now - taken < TOGETHER_MS
+          ? Stretch.from(gap(), latest.current.holding.bench)
+          : null
+      if (!pull) return
+      waiting = null
+      held = { kind: 'stretch', pull }
     }
 
     const letGo = (slot: number, meant: boolean, now: number) => {
@@ -367,12 +395,10 @@ export function Hands({
       if (held?.kind === 'press') {
         const { pinch } = held
         const hands = by.map((slot) => seen[slot].point)
-        const pull = hands.length === 2 && Stretch.from(hands, latest.current.holding.bench)
-        if (pull) held = { kind: 'stretch', pull }
-        else if (hands.length === 2 || pinch.move(hands[0])) lift(pinch.at)
+        if (hands.length === 2 || pinch.move(hands[0])) lift(pinch.at)
       }
       if (held?.kind === 'stretch' && by.length === 2) {
-        if (held.pull.next(by.map((slot) => seen[slot].point))) latest.current.holding.stretch()
+        if (held.pull.next(gap())) latest.current.holding.stretch()
       }
       if (held && 'grip' in held) {
         const hands = by.map((slot) => seen[slot].point)

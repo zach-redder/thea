@@ -8,6 +8,7 @@ import {
   Pinch,
   Snap,
   Stretch,
+  apart,
   closes,
   reach,
   readHand,
@@ -186,14 +187,30 @@ test('where a snapped window goes', () => {
   assert.deepEqual(snapArea('bottom-left', TWO[0]), { left: 0, top: 720, width: 1280, height: 720 })
 })
 
+test('how far two pinches are apart is measured in hands, wherever the hands are', () => {
+  const near = (size: number) => {
+    const one = (x: number) =>
+      readHand(
+        hand(0.02, 0, 0).map((m) => ({ x: x + m.x * size, y: 0.5 + m.y * size })),
+        4 / 3,
+      )
+    // The same two hands, this many palms apart, near the camera and far from it.
+    return apart(one(0.5), one(0.5 + (1.5 * 0.2 * size) / (4 / 3)), 4 / 3)
+  }
+  assert.ok(Math.abs(near(1) - 1.5) < 0.01)
+  assert.ok(Math.abs(near(0.4) - 1.5) < 0.01)
+})
+
 test('two pinches pulled apart open the workshop, and pushed together they close it', () => {
-  const at = (x: number) => ({ x, y: 400 })
-  const pull = Stretch.from([at(900), at(1050)], false)!
-  assert.equal(pull.next([at(850), at(1100)]), null)
-  assert.equal(pull.next([at(600), at(1300)]), 'open')
-  assert.equal(pull.next([at(500), at(1400)]), null) // once
+  // Pinches that nearly touch are a palm or so apart for the camera.
+  const pull = Stretch.from(1.4, false)!
+  assert.equal(pull.next(2.5), null)
+  assert.equal(pull.next(4), 'open')
+  assert.equal(pull.next(5), null) // once
   // Far apart is a window being resized, unless there's a workshop to put away.
-  assert.equal(Stretch.from([at(300), at(1200)], false), null)
-  const push = Stretch.from([at(300), at(1200)], true)!
-  assert.equal(push.next([at(690), at(850)]), 'close')
+  assert.equal(Stretch.from(3, false), null)
+  const push = Stretch.from(4, true)!
+  assert.equal(push.next(3), null)
+  assert.equal(push.next(1.5), 'close')
+  assert.equal(Stretch.from(1.2, true), null) // already together: nothing to push
 })

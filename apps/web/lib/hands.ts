@@ -31,6 +31,9 @@ export type Hand = {
   open: number
   /** Two fingers up and the others down: the sign for scrolling. */
   two: boolean
+  /** Where thumb and forefinger meet, and how big the hand is, both as the camera sees them. */
+  pinch: Point
+  palm: number
 }
 
 export function readHand(marks: Mark[], aspect: number): Hand {
@@ -49,8 +52,17 @@ export function readHand(marks: Mark[], aspect: number): Hand {
     at: { x: 1 - (first.x + middle.x) / 2, y: (first.y + middle.y) / 2 },
     open: between(marks[THUMB], marks[FOREFINGER], aspect) / palm,
     two: up[0] && up[1] && !up[2] && !up[3],
+    pinch: {
+      x: (marks[THUMB].x + marks[FOREFINGER].x) / 2,
+      y: (marks[THUMB].y + marks[FOREFINGER].y) / 2,
+    },
+    palm,
   }
 }
+
+/** How far two pinches are apart, in palms: the same near the camera and far from it. */
+export const apart = (a: Hand, b: Hand, aspect: number): number =>
+  between(a.pinch, b.pinch, aspect) / ((a.palm + b.palm) / 2)
 
 /** Whether it holds something now. Letting go takes more than it took to take hold. */
 export const closes = (holding: boolean, open: number): boolean => open < (holding ? OPEN : CLOSED)
@@ -158,8 +170,9 @@ export class Pinch {
   }
 }
 
-const NEAR_PX = 280
-const APART_PX = 560
+// In palms, as the camera sees it. On the screens the same few centimeters can be a whole monitor.
+const NEAR = 2
+const APART = 3.6
 
 /** Two pinches on nothing of hers: pulled apart they open the workshop, pushed together they put it away. */
 export class Stretch {
@@ -170,16 +183,14 @@ export class Stretch {
     this.to = to
   }
 
-  static from(hands: Point[], open: boolean): Stretch | null {
-    if (open) return new Stretch('close')
-    return Stretch.gap(hands) < NEAR_PX ? new Stretch('open') : null
+  /** `gap`: how far they're `apart`. Null: they're meant for something else. */
+  static from(gap: number, open: boolean): Stretch | null {
+    if (open) return gap > NEAR ? new Stretch('close') : null
+    return gap < NEAR ? new Stretch('open') : null
   }
 
-  private static gap = ([a, b]: Point[]) => Math.hypot(a.x - b.x, a.y - b.y)
-
-  next(hands: Point[]): 'open' | 'close' | null {
-    const gap = Stretch.gap(hands)
-    if (this.over || (this.to === 'open' ? gap < APART_PX : gap > NEAR_PX)) return null
+  next(gap: number): 'open' | 'close' | null {
+    if (this.over || (this.to === 'open' ? gap < APART : gap > NEAR)) return null
     this.over = true
     return this.to
   }
