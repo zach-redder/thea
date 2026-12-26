@@ -6,6 +6,12 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## Not released yet
+
+### Fixed
+
+- Three more ways for a command to hide that it's making a program ask, once she has read something.
+
 ## 0.4.7 (2026-12-25)
 
 ### Fixed

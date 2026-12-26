@@ -658,6 +658,10 @@ static SCRIPT_NAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"(?i)(\.({shell}|{code}|{short})|(^|[^\w.])({project}))[.\s]*([^\w.\s]|\s|$)"))
         .expect("a valid pattern")
 });
+/// A value that's filled in while the command runs: `$n`, `%n%`, `!n!`.
+static FILLED_IN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\$[\p{L}_{(]|%[^\s%]+%|![^\s!]+!|`").expect("a valid pattern"));
+
 /// Windows' other name for a file with a long one: `PACKAG~1.JSO` is `package.json`.
 static SHORT_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"~\d").expect("a valid pattern"));
 
@@ -666,7 +670,10 @@ fn open_ending(word: &str) -> bool {
     let name = word.rsplit(['\\', '/']).next().unwrap_or(word);
     let ending = name.rsplit_once('.').map(|(_, ending)| ending);
     let wild = |text: &str| text.contains(['*', '?', '[', ']']);
-    wild(word) && name != "*" && ending.is_none_or(|e| e.is_empty() || wild(e))
+    wild(word)
+        && name != "*"
+        && ending
+            .is_none_or(|e| e.is_empty() || wild(e) || ["json", "toml", "cfg", "ini"].contains(&&*e.to_lowercase()))
 }
 
 /// Making a script with a command, or turning a file into one, would skip the question for writing it. So a command that
@@ -680,15 +687,16 @@ fn puts_a_script(command: &str, typed: bool) -> bool {
     let writes = |short: &Regex| any(&|text| WRITES.is_match(text) || short.is_match(text));
     let plain =
         rest.chars().all(|c| c.is_alphanumeric() || c.is_whitespace() || r#"\/:._-,;&|<>=+*?[]~#'""#.contains(c));
+    let anywhere = !typed || FILLED_IN.is_match(&rest);
+    let begins = writes(if anywhere { &WRITES_SHORT } else { &BEGINS_WITH_A_WRITE });
     let names_one = any(&|text| {
         let mut words = text.split(|c: char| c.is_whitespace() || ",;&|<>=+:".contains(c));
         SCRIPT_NAME.is_match(text)
             || SHORT_NAME.is_match(text)
-            // A question mark after a typed word ends a question.
-            || words.any(|w| open_ending(if typed && !w.contains('.') { w.trim_end_matches('?') } else { w }))
+            // Unless it's a command, a question mark after a word ends a question.
+            || words.any(|w| open_ending(if !begins && !w.contains('.') { w.trim_end_matches('?') } else { w }))
     });
-    let begins = if typed { &*BEGINS_WITH_A_WRITE } else { &*WRITES_SHORT };
-    PATCHES.is_match(command) || (names_one && writes(&WRITES_SHORT)) || (!plain && writes(begins))
+    PATCHES.is_match(command) || (names_one && writes(&WRITES_SHORT)) || (!plain && begins)
 }
 
 static JUST_STARTS: LazyLock<Regex> =
@@ -1768,6 +1776,9 @@ mod tests {
             "Copy-Item notes.txt Steam.lnk",
             "echo x > PACKAG~1.JSO",
             "echo x > PYPROJ~1.TOM",
+            "Set-Content packag?.json x",
+            "echo x > pyproj*.toml",
+            "echo x > packag[e].json",
         ] {
             assert!(run(asked).asks(Caution::Screen), "{asked}");
         }
@@ -1781,10 +1792,21 @@ mod tests {
             "^copy notes.txt %n%",
             "git mv notes.txt $n",
             "git mv notes.txt a.py",
+            "ren makefile.txt makefil?",
+            "copy justfile.txt justfil?",
+            "if 1==1 ren notes.txt %n%",
+            "if defined n copy notes.txt %n%",
+            "start /b copy notes.txt $n",
+            "git -C docs mv notes.txt ${n}",
         ] {
             assert!(typed(asked), "{asked}");
         }
-        for words in ["Did they move? Or copy me?", "Can we move it to 5 (or 6)?", "Please copy report.pdf for Sam!"] {
+        for words in [
+            "Did they move? Or copy me?",
+            "Can we move it to 5 (or 6)?",
+            "Please copy report.pdf for Sam!",
+            "We move 20% for $5!",
+        ] {
             assert!(!typed(words), "{words}");
         }
     }
