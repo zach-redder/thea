@@ -1,6 +1,6 @@
 [project]
 name = "thea-agent"
-version = "0.4.7"
+version = "0.4.8"
 description = "THEA's agent runtime and API gateway: context assembly, Claude, tools, memory, scheduler, and the HTTP/WebSocket API every client uses."
 requires-python = ">=3.12"
 dependencies = [

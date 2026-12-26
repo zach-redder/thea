@@ -143,9 +143,30 @@ pub fn pointer() -> Option<(i32, i32)> {
     system::pointer()
 }
 
-/// Whether what's in front fills its whole screen: a game, a film, a presentation. A maximized window doesn't.
-pub fn fills_the_screen() -> bool {
-    system::fills_the_screen()
+/// Whether what's in front fills its whole screen: a game, a film, a presentation. A maximized window doesn't, and
+/// neither does `own`, which lies over all the screens itself.
+pub fn fills_the_screen(own: isize) -> bool {
+    system::front_id() != own && !part_of_windows(&system::front().1) && system::fills_the_screen()
+}
+
+/// The desktop, the taskbar, the Start menu, search and Alt+Tab: as large as the screen, but nothing is going on there.
+fn part_of_windows(class: &str) -> bool {
+    const PARTS: [&str; 8] = [
+        "Progman",
+        "WorkerW",
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+        "XamlExplorerHostIslandWindow",
+        "MultitaskingViewFrame",
+        "ForegroundStaging",
+        "Windows.UI.Core.CoreWindow",
+    ];
+    PARTS.contains(&class)
+}
+
+/// Shows or hides a window of the app without bringing it to the front: whoever has the keyboard keeps it.
+pub fn reveal(handle: isize, shown: bool) {
+    system::reveal(handle, shown);
 }
 
 /// Makes a window of the app float over everything without being in the way: not in Alt+Tab, never in front by
@@ -278,8 +299,9 @@ mod system {
         EnumWindows, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowLongW,
         GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
         SetForegroundWindow, SetPropW, SetWindowLongW, SetWindowPos, ShowWindow, WindowFromPoint, GA_ROOT, GWL_EXSTYLE,
-        GW_OWNER, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WM_CLOSE,
-        WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+        GW_OWNER, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+        SW_SHOWNOACTIVATE, WM_CLOSE, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_EX_TRANSPARENT,
     };
 
     use super::Open;
@@ -322,10 +344,6 @@ mod system {
     }
 
     pub fn fills_the_screen() -> bool {
-        let (_, class) = front();
-        if ["Progman", "WorkerW", "Shell_TrayWnd", "XamlExplorerHostIslandWindow"].contains(&class.as_str()) {
-            return false; // the desktop itself
-        }
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..unsafe { std::mem::zeroed() } };
         let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
         // SAFETY: both structs outlive the calls; null (no window in front) makes them fail.
@@ -355,6 +373,13 @@ mod system {
             // It covers the screens but isn't a full-screen program: without this the taskbar could step aside.
             let name: Vec<u16> = "NonRudeHWND\0".encode_utf16().collect();
             SetPropW(window, name.as_ptr(), 1 as HANDLE);
+        }
+    }
+
+    pub fn reveal(handle: isize, shown: bool) {
+        // SAFETY: as above.
+        unsafe {
+            ShowWindow(handle as HWND, if shown { SW_SHOWNOACTIVATE } else { SW_HIDE });
         }
     }
 
@@ -488,6 +513,7 @@ mod system {
     }
     pub fn float(_: isize, _: bool, _: bool) {}
     pub fn raise(_: isize) {}
+    pub fn reveal(_: isize, _: bool) {}
     pub fn front() -> (String, String) {
         Default::default()
     }
@@ -512,6 +538,12 @@ mod system {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_start_menu_and_the_desktop_are_not_a_full_screen_program() {
+        assert!(part_of_windows("Windows.UI.Core.CoreWindow") && part_of_windows("Progman"));
+        assert!(!part_of_windows("UnityWndClass") && !part_of_windows("Tauri Window"));
+    }
 
     #[test]
     fn a_window_is_found_by_part_of_its_title_or_asked_about() {

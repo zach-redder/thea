@@ -637,7 +637,7 @@ static WRITES_SHORT: LazyLock<Regex> =
 /// In typed text these are also ordinary words, so there they count only where a command can begin.
 static BEGINS_WITH_A_WRITE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
-        r#"(?i)(^|[\r\n;|&(){{}}=@^]|\b(do|else|call|start|git|exist\s+\S+)\s)[\s"'&.]*{SHORT_WRITES}"#
+        r#"(?i)(^|[\r\n;|&(){{}}=@^]|\b(do|else|call|start|git|exist\s+\S+)\s|\b(if\s[^;|&\r\n]*(==|\b(exist|defined|errorlevel|equ|neq)\b)|start\s[^;|&\r\n]*/|git\s+-)[^;|&\r\n]*\s)[\s"'&.]*{SHORT_WRITES}"#
     ))
     .expect("a valid pattern")
 });
@@ -659,8 +659,9 @@ static SCRIPT_NAME: LazyLock<Regex> = LazyLock::new(|| {
         .expect("a valid pattern")
 });
 /// A value that's filled in while the command runs: `$n`, `%n%`, `!n!`.
-static FILLED_IN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\$[\p{L}_{(]|%[^\s%]+%|![^\s!]+!|`").expect("a valid pattern"));
+static FILLED_IN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\$[\p{L}_{($?^:]|\$\d+\s*=|%~?\p{L}|%\w[^%\r\n]*%|!\w[^!\r\n]*!|`").expect("a valid pattern")
+});
 
 /// Windows' other name for a file with a long one: `PACKAG~1.JSO` is `package.json`.
 static SHORT_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"~\d").expect("a valid pattern"));
@@ -1798,6 +1799,10 @@ mod tests {
             "if defined n copy notes.txt %n%",
             "start /b copy notes.txt $n",
             "git -C docs mv notes.txt ${n}",
+            "if 1==1 ren makefile.txt makefil?",
+            "start /b copy justfile.txt justfil?",
+            "for %x in (a.py) do @if 1==1 copy notes.txt %x",
+            "$1='a.py'; if (1) { git mv notes.txt $1 }",
         ] {
             assert!(typed(asked), "{asked}");
         }

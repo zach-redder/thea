@@ -6,10 +6,12 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
-## Not released yet
+## 0.4.8 (2026-12-25)
 
 ### Fixed
 
+- The hologram flashed on and off about once a second, and took the keyboard each time: it saw itself as something filling
+  the screen. It now appears without taking the keyboard, and stays hidden while you're in the dashboard.
 - Three more ways for a command to hide that it's making a program ask, once she has read something.
 
 ## 0.4.7 (2026-12-25)

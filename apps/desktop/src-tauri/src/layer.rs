@@ -95,6 +95,19 @@ impl Place {
     }
 }
 
+/// Whether it should be on screen. It goes at once and comes back once that has held for a moment, so nothing that
+/// flickers in front makes it flicker too.
+#[derive(Default)]
+struct Settle {
+    before: bool,
+}
+
+impl Settle {
+    fn next(&mut self, wanted: bool) -> bool {
+        std::mem::replace(&mut self.before, wanted) && wanted
+    }
+}
+
 fn touches(solid: &[Solid], (x, y): (f64, f64)) -> bool {
     solid.iter().any(|s| x >= s.x && y >= s.y && x < s.x + s.width && y < s.y + s.height)
 }
@@ -219,6 +232,15 @@ fn float(window: &WebviewWindow, through: bool, keys: bool) {
     }
 }
 
+/// Whether a game or a film has the screen.
+fn filled(window: &WebviewWindow) -> bool {
+    #[cfg(windows)]
+    let own = window.hwnd().map_or(0, |h| h.0 as isize);
+    #[cfg(not(windows))]
+    let own = 0;
+    desk::fills_the_screen(own)
+}
+
 fn areas(window: &WebviewWindow) -> Vec<Area> {
     let screens = window.available_monitors().unwrap_or_default();
     screens
@@ -304,7 +326,7 @@ pub fn want(app: &AppHandle, wanted: bool) {
 async fn watch(app: AppHandle) {
     let mut every = tokio::time::interval(POINTER_EVERY);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let (mut round, mut waited, mut dashboard) = (0_u32, 0_u32, None);
+    let (mut round, mut waited, mut settle) = (0_u32, 0_u32, Settle::default());
     loop {
         every.tick().await;
         let Some(window) = app.get_webview_window(NAME) else { continue };
@@ -320,16 +342,15 @@ async fn watch(app: AppHandle) {
                 }
                 continue;
             }
-            let wanted = settings::load(&app).is_some_and(|s| s.hologram) && !desk::fills_the_screen();
+            // The dashboard has the orb, her words and the questions itself.
+            let dashboard = app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false));
+            let wanted = settings::load(&app).is_some_and(|s| s.hologram) && !dashboard && !filled(&window);
+            let wanted = settle.next(wanted);
             if wanted != layer.showing.load(Ordering::SeqCst) {
                 show(&window, wanted);
             }
             if wanted && cover(&window) {
                 tell(&window, "screens", &json!(screens(&window)));
-            }
-            let front = app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false));
-            if dashboard.replace(front) != Some(front) {
-                tell(&window, "dashboard", &json!(front));
             }
             if layer.keys.load(Ordering::SeqCst) && !window.is_focused().unwrap_or(false) {
                 layer.keys.store(false, Ordering::SeqCst);
@@ -353,8 +374,14 @@ async fn watch(app: AppHandle) {
 
 fn show(window: &WebviewWindow, wanted: bool) {
     let layer = window.state::<Layer>();
+    float(window, true, false);
+    // Not `window.show()`: that brings it to the front, and takes the keyboard from whatever he's in.
+    #[cfg(windows)]
+    if let Ok(handle) = window.hwnd() {
+        desk::reveal(handle.0 as isize, wanted);
+    }
+    #[cfg(not(windows))]
     let _ = if wanted { window.show() } else { window.hide() };
-    float(window, true, false); // showing it puts back the styles it was made with
     layer.over.store(false, Ordering::SeqCst);
     layer.keys.store(false, Ordering::SeqCst);
     layer.showing.store(wanted, Ordering::SeqCst);
@@ -416,6 +443,17 @@ mod tests {
         let told = place.seen(&Seen::Click { x: 0, y: 300, how: "once" });
         assert_eq!(told, json!({"do": "click", "x": 1280.0, "y": 200.0, "how": "once"}));
         assert_eq!(place.area(MAIN)["left"], json!(1280.0));
+    }
+
+    #[test]
+    fn it_goes_at_once_and_comes_back_only_when_things_are_quiet() {
+        let mut seen = Settle::default();
+        assert!(!seen.next(true), "one look isn't enough to appear");
+        assert!(seen.next(true));
+        assert!(!seen.next(false), "but it's enough to go");
+        // Something that flickers in front never makes it flicker too.
+        assert!([true, false, true, false, true].into_iter().all(|wanted| !seen.next(wanted)));
+        assert!(seen.next(true));
     }
 
     #[test]
