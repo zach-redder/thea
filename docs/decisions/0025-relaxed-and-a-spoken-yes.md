@@ -38,7 +38,9 @@ the short everyday list. She even asked before going to sleep. And a question co
   Stop and the audit log are what's left for the rest. Zach chose this; the switch takes it back.
 - Before, only a click on the PC could approve something on the PC. Now whoever holds the API token can, too, so the
   token is worth more.
-- The patterns are a list of what's known to reach out or hide, so something new can get past them. A list of what's
+- **Program code isn't read (added in 0.4.3).** A list of bad names in Python or JavaScript was got past every time it was made longer. So
+  after she has read something, writing a program asks, and an interpreter runs freely only in a few exact forms.
+- For everything else the patterns are a list of what's known to reach out or hide, so something new can get past them. A list of what's
   allowed would be safer, and is what asked about everything. It's a backstop, as in 0016, not a sandbox.
 - In the app's own hands-free mode nobody checks whose voice it is, as with everything else said there. Whoever is next to
   that device could say yes; locks still need a tap.

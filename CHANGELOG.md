@@ -6,6 +6,14 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.4.3 (2026-12-25)
+
+### Changed
+
+- Once she has read your screen, files or anything from outside, saving a program (Python, JavaScript and the like) asks once, and so
+  does code typed straight into a command. Running a script that's already there doesn't. This replaces the checks of 0.4.1
+  and 0.4.2, which tried to tell good code from bad by reading it.
+
 ## 0.4.2 (2026-12-25)
 
 ### Fixed
