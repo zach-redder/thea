@@ -603,6 +603,7 @@ export function Hologram() {
         <Hands
           screens={screens}
           holding={holding}
+          asking={talk.approvals.length > 0}
           onStop={(why) => {
             setByHand(false)
             setCarried(null)

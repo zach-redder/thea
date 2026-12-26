@@ -18,19 +18,20 @@ use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
-use thea_bridge::act::{self, Area, Seen};
+use thea_bridge::act::{self, Area, Press, Seen};
 use thea_bridge::policy::{FileJob, Plan, WindowAct, WindowJob};
 use thea_bridge::wheel::{self, Wheel};
-use thea_bridge::windows as desk;
+use thea_bridge::windows::{self as desk, Side};
 use url::Url;
 
-use crate::{keys, settings, tray, windows};
+use crate::{ask, keys, settings, tray, windows};
 
 const NAME: &str = "hologram";
 const POINTER_EVERY: Duration = Duration::from_millis(30);
 const LOOK_EVERY: u32 = 20; // of those: how often to look at the slower things
 const FADE: Duration = Duration::from_millis(180);
 const ASKED_FOR: Duration = Duration::from_secs(3); // how long a key pressed for the chat counts
+const MOST_ROLL: f64 = 1200.0; // ten notches at once
 const LOAD_AGAIN: u32 = 20; // of these: a page that hasn't answered by then is asked for again
 
 #[derive(Default)]
@@ -223,7 +224,7 @@ fn build(app: &AppHandle) -> Result<(), String> {
     let page = page(&settings.web)?;
     let origin = page.origin();
     let mut rights = CapabilityBuilder::new(NAME).local(false).remote(format!("{}/*", settings.web)).window(NAME);
-    for command in ["ready", "solid", "keys", "open", "hide", "tune", "hands", "grab", "carry"] {
+    for command in ["ready", "solid", "keys", "open", "hide", "tune", "hands", "grab", "carry", "snap", "tap", "roll"] {
         rights = rights.permission(format!("allow-layer-{command}"));
     }
     app.add_capability(rights).map_err(|e| e.to_string())?;
@@ -416,9 +417,11 @@ async fn watch(app: AppHandle) {
                 }
                 continue;
             }
-            // The dashboard has the orb, her words and the questions itself.
+            let by_hand = layer.hands.load(Ordering::SeqCst); // or it would vanish from under them
+                                                              // The dashboard has the orb, her words and the questions itself.
             let dashboard = app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false));
-            let wanted = settings::load(&app).is_some_and(|s| s.hologram) && !dashboard && !filled(&window);
+            let wanted =
+                settings::load(&app).is_some_and(|s| s.hologram) && (!dashboard || by_hand) && !filled(&window);
             let wanted = settle.next(wanted);
             if wanted != layer.showing.load(Ordering::SeqCst) {
                 show(&window, wanted).await;
@@ -589,6 +592,32 @@ pub fn layer_carry(window: WebviewWindow, layer: State<'_, Layer>, to: Solid) {
     let held = *open(&layer.held);
     if let (true, Some(handle), Some(place)) = (layer.hands.load(Ordering::SeqCst), held, Place::of(&window)) {
         desk::carry(handle, place.real(to));
+    }
+}
+
+/// He lets go of the window at the edge of a screen.
+#[tauri::command]
+pub fn layer_snap(window: WebviewWindow, layer: State<'_, Layer>, x: f64, y: f64, side: Side) {
+    let held = open(&layer.held).take();
+    if let (true, Some(handle), Some(place)) = (layer.hands.load(Ordering::SeqCst), held, Place::of(&window)) {
+        desk::snap(handle, place.pixels(x, y), side);
+    }
+}
+
+/// A short pinch clicks. `asking`: the page shows a question of hers.
+#[tauri::command]
+pub fn layer_tap(app: AppHandle, window: WebviewWindow, x: f64, y: f64, how: Press, asking: bool) -> bool {
+    let layer = app.state::<Layer>();
+    let Some(place) = Place::of(&window).filter(|_| layer.hands.load(Ordering::SeqCst)) else { return false };
+    let (x, y) = place.pixels(x, y);
+    act::tap(x, y, how, asking || app.state::<ask::Desk>().asking())
+}
+
+#[tauri::command]
+pub fn layer_roll(window: WebviewWindow, layer: State<'_, Layer>, x: f64, y: f64, by: f64) {
+    if let (true, Some(place)) = (layer.hands.load(Ordering::SeqCst), Place::of(&window)) {
+        let (x, y) = place.pixels(x, y);
+        act::roll(x, y, by.clamp(-MOST_ROLL, MOST_ROLL) as i32);
     }
 }
 

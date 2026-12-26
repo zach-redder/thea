@@ -304,6 +304,42 @@ pub fn hands_busy() -> bool {
     matches!(HANDS.try_lock(), Err(std::sync::TryLockError::WouldBlock))
 }
 
+/// How he pressed with his own hand in front of the camera.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Press {
+    Once,
+    Right,
+}
+
+/// His own hand clicks here. Not while the mouse is hers, and not in one of her windows while she's `asking`
+/// something: a hand that only scratches a nose would have said yes.
+pub fn tap(x: i32, y: i32, how: Press, asking: bool) -> bool {
+    let Ok(_hands) = HANDS.try_lock() else { return false };
+    let Ok(mut hands) = Enigo::new(&Settings::default()) else { return false };
+    let button = match how {
+        Press::Once => Button::Left,
+        Press::Right => Button::Right,
+    };
+    hands.move_mouse(x, y, Coordinate::Abs).is_ok()
+        && may_tap(asking, || windows::hers_at(x, y))
+        && hands.button(button, Direction::Click).is_ok()
+}
+
+fn may_tap(asking: bool, hers: impl FnOnce() -> bool) -> bool {
+    !(asking && hers())
+}
+
+/// He scrolls what's here with his hand: 120 is one notch of a wheel, less is less.
+pub fn roll(x: i32, y: i32, by: i32) {
+    let Ok(_hands) = HANDS.try_lock() else { return };
+    let Ok(mut hands) = Enigo::new(&Settings::default()) else { return };
+    if windows::pointer() != Some((x, y)) {
+        let _ = hands.move_mouse(x, y, Coordinate::Abs);
+    }
+    windows::roll(by);
+}
+
 const ASKS_HERE: &str =
     "Another window is in front now, and there this needs a yes. Ask for just the steps that are left: Zach is asked.";
 
@@ -725,6 +761,12 @@ mod tests {
         assert_eq!(view.area(), Area { left: 2560, top: 174, width: 1920, height: 1080 });
         let sent = serde_json::to_value(Seen::HandsOff).unwrap();
         assert_eq!(sent, serde_json::json!({"do": "hands_off"}));
+    }
+
+    #[test]
+    fn a_hand_cant_answer_her_question() {
+        assert!(may_tap(false, || true) && may_tap(true, || false));
+        assert!(!may_tap(true, || true));
     }
 
     #[test]

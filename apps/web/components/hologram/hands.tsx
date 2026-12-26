@@ -3,7 +3,22 @@
 import type { HandLandmarker } from '@mediapipe/tasks-vision'
 import { useEffect, useRef } from 'react'
 
-import { closes, Grip, reach, readHand, sameHands, Steady, type Area } from '@/lib/hands'
+import {
+  closes,
+  Ease,
+  Firm,
+  Grip,
+  LONG_MS,
+  Pinch,
+  reach,
+  readHand,
+  sameHands,
+  Snap,
+  snapArea,
+  Steady,
+  type Area,
+  type Side,
+} from '@/lib/hands'
 import { speedOf, type Point, type Screen, type Step } from '@/lib/hologram'
 import * as layer from '@/lib/layer'
 import { play } from '@/lib/sound'
@@ -12,6 +27,19 @@ const LOST_MS = 300 // a hand the tracker loses for a moment still holds on
 const NOBODY_MS = 5_000 // then it looks less often
 const AWAY_MS = 3 * 60_000
 const FILES = '/hands'
+const HELP = [
+  ['Quick pinch', 'Click'],
+  ['Long pinch', 'Right click'],
+  ['Pinch and move', 'Carry, or snap at an edge'],
+  ['Two fingers up', 'Scroll'],
+  ['Both hands', 'Resize'],
+]
+const AIM_MS = 80 // a hand moves a little while it closes: it meant where it was before
+const AHEAD_MS = 40
+const AGAIN_MS = 650 // two clicks this close together are meant for the same place
+const AGAIN_PX = 70
+const ROLL = 3 // how much farther the page goes than the hand
+const COAST_MS = 280
 
 /** What the hands can do with what's hers. `orb` is one of the ids. */
 export type Holding = {
@@ -21,11 +49,31 @@ export type Holding = {
   tap: () => void
 }
 
-type Seen = { at: Point | null; point: Point; ms: number; closed: boolean; steady: Steady }
+type Seen = {
+  at: Point | null
+  /** Where the camera last saw it, and where it's drawn. */
+  to: Point
+  point: Point
+  ms: number
+  closed: boolean
+  steady: Steady
+  ease: Ease | null
+  two: Firm
+  trail: Step[]
+}
+type Scroll = { slot: number; at: Point; y: number; box: Element | null; speed: number }
 type Held =
+  | { kind: 'press'; pinch: Pinch }
   | { kind: 'reaching' }
   | { kind: 'button'; button: HTMLElement }
   | { kind: 'thing' | 'window'; id: string; grip: Grip; path: Step[]; far: number }
+
+function scrolls(under: Element | null): Element | null {
+  for (let el = under; el; el = el.parentElement)
+    if (el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY))
+      return el
+  return null
+}
 
 /** What went wrong with the camera, in words he can do something with. */
 function problem(err: unknown): string {
@@ -55,23 +103,29 @@ async function tracker(): Promise<HandLandmarker> {
 }
 
 /**
- * Moves her things, and the PC's windows, with his hands. The camera is on exactly as long as this is on the page;
+ * His hands as a mouse: a quick pinch clicks, a long one right-clicks, pinching and moving carries her things and the
+ * PC's windows, two fingers up scroll. The camera is on exactly as long as this is on the page;
  * each picture is looked at here and forgotten.
  */
 export function Hands({
   screens,
   holding,
+  asking,
   onStop,
 }: {
   screens: Screen[]
   holding: Holding
+  /** A question of hers is open. */
+  asking: boolean
   onStop: (why: string | null) => void
 }) {
   const rings = useRef<(HTMLSpanElement | null)[]>([])
   const line = useRef<SVGLineElement>(null)
-  const latest = useRef({ screens, holding, onStop })
+  const wave = useRef<HTMLSpanElement>(null)
+  const target = useRef<HTMLDivElement>(null)
+  const latest = useRef({ screens, holding, asking, onStop })
   useEffect(() => {
-    latest.current = { screens, holding, onStop }
+    latest.current = { screens, holding, asking, onStop }
   })
 
   useEffect(() => {
@@ -85,21 +139,47 @@ export function Hands({
 
     const fresh = (): Seen => ({
       at: null,
+      to: { x: 0, y: 0 },
       point: { x: 0, y: 0 },
       ms: 0,
       closed: true, // it has to be seen open first: a fist that comes into view takes nothing
       steady: new Steady(),
+      ease: null,
+      two: new Firm(3),
+      trail: [],
     })
     const seen = [fresh(), fresh()]
     let held: Held | null = null
     let by: number[] = []
     let last = performance.now()
-    let frame = 0
+    let looks = 0
+    let drawing = 0
+    let drawn = last
+    let scroll: Scroll | null = null
+    let clicked: { at: Point; ms: number } | null = null
+    const snap = new Snap()
+    let edge: { to: Side; screen: Screen } | null = null
 
-    const take = (slot: number) => {
-      const { point } = seen[slot]
-      const under = document.elementFromPoint(point.x, point.y)
+    // One place at a time: Windows would work through a queue of old ones long after the hand has stopped.
+    let sending = false
+    let waiting: Area | null = null
+    const carry = (to: Area) => {
+      if (sending) return void (waiting = to)
+      sending = true
+      void layer.carry(to).then(() => {
+        sending = false
+        const next = waiting
+        waiting = null
+        if (next) carry(next)
+      })
+    }
+
+    const take = (slot: number, now: number) => {
+      const { point, trail } = seen[slot]
+      const aim = [...trail].reverse().find(([ms]) => now - ms >= AIM_MS)?.[1] ?? point
+      const under = document.elementFromPoint(aim.x, aim.y)
       by = [slot]
+      scroll = null
       const button = under?.closest('button')
       const orb = under?.closest('[data-orb]')
       // A yes or a no isn't given by a hand that may just be scratching a nose.
@@ -113,9 +193,14 @@ export function Hands({
         held = { kind: 'thing', id, grip: new Grip(area, [point]), path: [], far: 0 }
         return play('tick')
       }
+      held = { kind: 'press', pinch: new Pinch(aim, now) }
+    }
+
+    /** The pinch turned out to be a drag: takes hold of the window it started on. */
+    const lift = (at: Point) => {
       const reaching: Held = { kind: 'reaching' }
       held = reaching
-      void layer.grab(point).then((found) => {
+      void layer.grab(at).then((found) => {
         if (gone || held !== reaching) return
         if (!found) return (held = null)
         const hands = by.map((s) => seen[s].point)
@@ -124,18 +209,45 @@ export function Hands({
       })
     }
 
-    const release = (thrown: boolean, now: number) => {
+    const click = (pinch: Pinch, now: number) => {
+      const how = pinch.end(now)
+      if (!how) return
+      const again =
+        clicked &&
+        now - clicked.ms < AGAIN_MS &&
+        Math.hypot(clicked.at.x - pinch.at.x, clicked.at.y - pinch.at.y) < AGAIN_PX
+      const at = again && clicked ? clicked.at : pinch.at
+      clicked = { at, ms: now }
+      layer.tap(at, how, latest.current.asking)
+      play('tick')
+      wave.current?.animate(
+        [0.2, 1].map((size) => ({
+          transform: `translate(${at.x}px, ${at.y}px) scale(${size})`,
+          opacity: 1.2 - size * 1.2,
+        })),
+        { duration: 420, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' },
+      )
+    }
+
+    const release = (meant: boolean, now: number, at: Point) => {
       const had = held
       held = null
-      if (had?.kind === 'button') {
-        if (thrown && had.button.isConnected) had.button.click()
+      if (had?.kind === 'press') {
+        if (meant) click(had.pinch, now)
+      } else if (had?.kind === 'button') {
+        if (meant && had.button.isConnected) had.button.click()
+      } else if (had?.kind === 'window') {
+        if (!edge || !meant) return
+        waiting = null
+        layer.snap(at, edge.to)
+        play('tick')
       } else if (had?.kind === 'thing') {
         const { area } = had.grip
         const middle = { x: area.left + area.width / 2, y: area.top + area.height / 2 }
         const { holding } = latest.current
-        if (had.id === 'orb' && thrown && had.far < 24) return holding.tap()
+        if (had.id === 'orb' && meant && had.far < 24) return holding.tap()
         const still = { x: 0, y: 0 }
-        holding.drop(had.id, area, thrown ? speedOf(had.path, [now, middle]) : still)
+        holding.drop(had.id, area, meant ? speedOf(had.path, [now, middle]) : still)
       }
     }
 
@@ -157,21 +269,33 @@ export function Hands({
         seen.map((s) => s.at),
         found.map((f) => f.at),
       )
-      found.forEach(({ at, open }, i) => {
+      found.forEach(({ at, open, two }, i) => {
         const slot = slots[i]
         const s = seen[slot]
         s.at = at
         s.ms = now
-        s.point = s.steady.next(reach(at, all), now)
+        s.to = s.steady.next(reach(at, all), now)
+        if (!s.ease) {
+          s.ease = new Ease(s.to)
+          s.point = s.to
+        }
+        s.trail = [...s.trail.slice(-6), [now, s.point]]
         const closed = closes(s.closed, open)
         const changed = closed !== s.closed
         s.closed = closed
+        const scrolling = s.two.next(two && !closed)
+        if (scrolling && !held && scroll?.slot !== slot) {
+          const under = document.elementFromPoint(s.point.x, s.point.y)
+          const box = under?.closest('[data-float]') ? scrolls(under) : null
+          scroll = { slot, at: s.point, y: s.point.y, box, speed: 0 }
+        }
         const ring = rings.current[slot]
         ring?.style.setProperty('--open', String(Math.min(1, Math.max(0, (open - 0.2) / 0.9))))
         ring?.toggleAttribute('data-closed', closed)
+        ring?.toggleAttribute('data-two', scrolling)
         if (!changed) return
         if (!closed) letGo(slot, true, now)
-        else if (!held) take(slot)
+        else if (!held) take(slot, now)
         else if (held.kind !== 'button' && by.length === 1) by.push(slot)
       })
       seen.forEach((s, slot) => {
@@ -181,33 +305,94 @@ export function Hands({
         }
       })
       if (found.length) last = now
+    }
 
+    const letGo = (slot: number, meant: boolean, now: number) => {
+      if (!by.includes(slot)) return
+      by = by.filter((s) => s !== slot)
+      if (by.length === 0) release(meant, now, seen[slot].point)
+    }
+
+    const roll = (ms: number) => {
+      if (!scroll) return
+      const s = seen[scroll.slot]
+      const holds = s.at && s.two.on
+      const moved = holds ? s.point.y - scroll.y : scroll.speed * ms
+      if (holds) {
+        scroll.speed += (moved / ms - scroll.speed) * 0.3
+        scroll.y = s.point.y
+      } else {
+        scroll.speed *= Math.exp(-ms / COAST_MS)
+        if (Math.abs(scroll.speed) < 0.03) return void (scroll = null)
+      }
+      const far = moved * ROLL
+      if (scroll.box) scroll.box.scrollTop -= far
+      else {
+        rest += far
+        // Not every hair's breadth: the pointer trembles, and each one is a message.
+        if (Math.abs(rest) < 6) return
+        layer.roll(scroll.at, rest)
+        rest = 0
+      }
+    }
+    let rest = 0
+
+    /** As often as the screen is drawn, which is more often than the camera looks. */
+    const draw = (now: number) => {
+      if (gone) return
+      drawing = requestAnimationFrame(draw)
+      const ms = Math.min(50, Math.max(1, now - drawn))
+      drawn = now
+      for (const s of seen) {
+        if (!s.at || !s.ease) continue
+        const ahead = Math.min(AHEAD_MS, Math.max(0, now - s.ms)) / 1000
+        const { x, y } = s.steady.speed
+        s.point = s.ease.next({ x: s.to.x + x * ahead, y: s.to.y + y * ahead }, ms)
+      }
+      roll(ms)
+      if (held?.kind === 'press') {
+        const { pinch } = held
+        if (by.length === 2 || pinch.move(seen[by[0]].point)) lift(pinch.at)
+      }
       if (held && 'grip' in held) {
         const hands = by.map((slot) => seen[slot].point)
         const before = held.grip.area
         const area = held.grip.move(hands)
         const middle = { x: area.left + area.width / 2, y: area.top + area.height / 2 }
         held.far += Math.hypot(area.left - before.left, area.top - before.top)
-        held.path = [...held.path.slice(-12), [now, middle]]
-        if (held.kind === 'window') layer.carry(area)
+        held.path = [...held.path.slice(-20), [now, middle]]
+        if (held.kind === 'window') carry(area)
         else latest.current.holding.put(held.id, area)
       }
-      draw()
+      edge =
+        held?.kind === 'window' && by.length === 1
+          ? snap.next(seen[by[0]].point, latest.current.screens, now)
+          : null
+      show(now)
     }
 
-    const letGo = (slot: number, thrown: boolean, now: number) => {
-      if (!by.includes(slot)) return
-      by = by.filter((s) => s !== slot)
-      if (by.length === 0) release(thrown, now)
-    }
-
-    const draw = () => {
+    const show = (now: number) => {
       seen.forEach((s, slot) => {
         const ring = rings.current[slot]
         if (!ring) return
         ring.style.opacity = s.at ? '1' : '0'
         if (s.at) ring.style.transform = `translate(${s.point.x}px, ${s.point.y}px)`
+        const long = held?.kind === 'press' && by[0] === slot && now - held.pinch.ms > LONG_MS
+        ring.toggleAttribute('data-long', long)
       })
+      const box = target.current
+      if (box) {
+        box.style.opacity = edge ? '1' : '0'
+        if (edge) {
+          const { left, top, width, height } = snapArea(edge.to, edge.screen)
+          Object.assign(box.style, {
+            left: `${left + 8}px`,
+            top: `${top + 8}px`,
+            width: `${width - 16}px`,
+            height: `${height - 16}px`,
+          })
+        }
+      }
       const both = held && by.length === 2 ? by.map((slot) => seen[slot].point) : null
       if (!line.current) return
       line.current.style.opacity = both ? '1' : '0'
@@ -223,12 +408,13 @@ export function Hands({
       timer = video.requestVideoFrameCallback(every)
       const now = performance.now()
       if (now - last > AWAY_MS) return latest.current.onStop('Nobody’s waving. Camera’s off.')
-      if (now - last > NOBODY_MS && frame++ % 4) return
+      if (now - last > NOBODY_MS && looks++ % 4) return
       look(now)
     }
 
     const end = () => {
       video.cancelVideoFrameCallback(timer)
+      cancelAnimationFrame(drawing)
       stream?.getTracks().forEach((track) => track.stop())
       finder?.close()
       stream = finder = null
@@ -252,6 +438,7 @@ export function Hands({
         if (gone) return
         last = performance.now()
         timer = video.requestVideoFrameCallback(every)
+        drawing = requestAnimationFrame(draw)
       } catch (err) {
         if (!gone) latest.current.onStop(problem(err))
       }
@@ -264,8 +451,24 @@ export function Hands({
     }
   }, [])
 
+  const main = screens.find((s) => s.main) ?? screens[0]
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0">
+      {main && (
+        <dl
+          className="hand-help"
+          style={{ left: main.left + main.width / 2, top: main.top + 56 }}
+        >
+          {HELP.map(([how, what]) => (
+            <div key={how}>
+              <dt>{how}</dt>
+              <dd>{what}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <div ref={target} className="snap-to" />
+      <span ref={wave} className="tap-wave" />
       <svg className="absolute inset-0 size-full">
         <line ref={line} className="stretch" />
       </svg>

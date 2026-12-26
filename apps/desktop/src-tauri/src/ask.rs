@@ -43,6 +43,11 @@ impl Desk {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// A question is on the screen.
+    pub fn asking(&self) -> bool {
+        self.lock().is_some()
+    }
+
     /// Whether the question is settled by this. A hasty yes isn't.
     fn answer(&self, id: &str, yes: bool, now: Instant) -> bool {
         let mut open = self.lock();

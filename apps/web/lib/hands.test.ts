@@ -1,21 +1,51 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { closes, Grip, reach, readHand, sameHands, Steady, type Mark } from './hands.ts'
+import {
+  Ease,
+  Firm,
+  Grip,
+  Pinch,
+  Snap,
+  closes,
+  reach,
+  readHand,
+  sameHands,
+  snapArea,
+  Steady,
+  type Mark,
+} from './hands.ts'
 
 /** A made-up hand: wrist below, knuckles above, thumb and forefinger this far apart. */
 function hand(apart: number, x = 0.5, y = 0.5): Mark[] {
   const marks: Mark[] = Array.from({ length: 21 }, () => ({ x, y }))
   marks[0] = { x, y: y + 0.3 }
-  marks[9] = { x, y: y + 0.1 }
+  marks[5] = marks[9] = { x, y: y + 0.1 }
   marks[4] = { x: x - apart / 2, y }
   marks[8] = { x: x + apart / 2, y }
   return marks
 }
 
-test('a hand is where thumb and forefinger meet, seen as in a mirror', () => {
-  const { at } = readHand(hand(0.1, 0.2, 0.4), 4 / 3)
-  assert.ok(Math.abs(at.x - 0.8) < 1e-9 && Math.abs(at.y - 0.4) < 1e-9)
+test('a hand is where its knuckles are, seen as in a mirror, so a pinch does not move it', () => {
+  const open = readHand(hand(0.2, 0.2, 0.4), 4 / 3).at
+  assert.ok(Math.abs(open.x - 0.8) < 1e-9)
+  assert.deepEqual(readHand(hand(0.02, 0.2, 0.4), 4 / 3).at, open)
+})
+
+test('two fingers up is a sign of its own, an open hand and a fist are not', () => {
+  const fingers = (up: number[]): Mark[] => {
+    const marks = hand(0.3)
+    for (const tip of [8, 12, 16, 20]) {
+      marks[tip - 2] = { x: 0.5, y: 0.5 }
+      marks[tip] = { x: 0.5, y: up.includes(tip) ? 0.3 : 0.65 }
+    }
+    marks[4] = { x: 0.8, y: 0.5 }
+    return marks
+  }
+  assert.equal(readHand(fingers([8, 12]), 1).two, true)
+  assert.equal(readHand(fingers([8, 12, 16, 20]), 1).two, false)
+  assert.equal(readHand(fingers([8]), 1).two, false)
+  assert.equal(readHand(fingers([]), 1).two, false)
 })
 
 test('how far it is open does not depend on how far away it is', () => {
@@ -80,4 +110,77 @@ test('one hand moves it, two hands pull it larger, and letting one go changes no
   ])
   assert.deepEqual(larger, { left: 100, top: 60, width: 400, height: 200 })
   assert.deepEqual(grip.move([{ x: 400, y: 160 }]), larger)
+})
+
+test('between two pictures it glides on instead of jumping', () => {
+  const ease = new Ease({ x: 0, y: 0 })
+  const steps = [0, 1, 2, 3].map(() => ease.next({ x: 100, y: 0 }, 16).x)
+  assert.ok(steps[0] > 20 && steps[0] < 80, `${steps[0]}`)
+  assert.ok(steps.every((x, i) => i === 0 || x > steps[i - 1]))
+  assert.ok(steps[3] > 85 && steps[3] <= 100)
+  // However often the screen is drawn, it gets as far in the same time.
+  const often = new Ease({ x: 0, y: 0 })
+  for (let i = 0; i < 8; i++) often.next({ x: 100, y: 0 }, 8)
+  assert.ok(Math.abs(often.at.x - ease.at.x) < 0.01)
+})
+
+test('a quick pinch clicks, a long one opens the menu, a moving one drags', () => {
+  const at = { x: 500, y: 300 }
+  const quick = new Pinch(at, 1000)
+  assert.equal(quick.move({ x: 508, y: 304 }), false)
+  assert.equal(quick.end(1200), 'once')
+  assert.equal(new Pinch(at, 1000).end(1900), 'right')
+  const drag = new Pinch(at, 1000)
+  assert.equal(drag.move({ x: 560, y: 300 }), true)
+  assert.equal(drag.move(at), true, 'coming back does not make it a click again')
+  assert.equal(drag.end(1100), null)
+})
+
+test('one odd picture does not change what the hand does', () => {
+  const firm = new Firm(3)
+  assert.deepEqual(
+    [true, true, false, true].map((s) => firm.next(s)),
+    [false, false, false, false],
+  )
+  assert.deepEqual(
+    [true, true, false, false].map((s) => firm.next(s)),
+    [false, true, true, true],
+  )
+  assert.equal(firm.next(false), false)
+})
+
+const TWO = [
+  { left: 0, top: 0, width: 2560, height: 1440, main: true },
+  { left: 2560, top: 174, width: 1920, height: 1080, main: false },
+]
+
+test('at the edge of a screen a window snaps: the top fills it, the sides take half, the corners a quarter', () => {
+  const to = (x: number, y: number) => {
+    const snap = new Snap()
+    snap.next({ x, y }, TWO, 0)
+    return snap.next({ x, y }, TWO, 400)?.to ?? null
+  }
+  assert.equal(to(1200, 4), 'full')
+  assert.equal(to(4, 700), 'left')
+  assert.equal(to(4, 20), 'top-left')
+  assert.equal(to(4, 1430), 'bottom-left')
+  assert.equal(to(1200, 700), null)
+  assert.equal(to(1200, 1438), null)
+  assert.equal(to(3500, 60), 'full', 'above the lower screen counts as its top')
+  assert.equal(to(4478, 700), 'right')
+})
+
+test('passing over the edge between two screens snaps nothing', () => {
+  const snap = new Snap()
+  assert.equal(snap.next({ x: 2540, y: 700 }, TWO, 0), null)
+  assert.equal(snap.next({ x: 2580, y: 700 }, TWO, 60), null)
+  assert.equal(snap.next({ x: 2700, y: 700 }, TWO, 120), null)
+  assert.equal(snap.next({ x: 2550, y: 700 }, TWO, 200), null)
+  assert.equal(snap.next({ x: 2552, y: 700 }, TWO, 600)?.to, 'right', 'staying there does')
+})
+
+test('where a snapped window goes', () => {
+  assert.deepEqual(snapArea('full', TWO[1]), { left: 2560, top: 174, width: 1920, height: 1080 })
+  assert.deepEqual(snapArea('right', TWO[0]), { left: 1280, top: 0, width: 1280, height: 1440 })
+  assert.deepEqual(snapArea('bottom-left', TWO[0]), { left: 0, top: 720, width: 1280, height: 720 })
 })

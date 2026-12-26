@@ -95,14 +95,18 @@ Switched on, the webcam follows your hands and two rings show where they are.
 
 | You | It |
 |---|---|
-| Pinch or make a fist on the orb, a panel or a window | Holds it; move and let go |
+| Pinch quickly | Clicks; twice is a double click |
+| Pinch and wait until the ring is dashed, then let go | Right-clicks |
+| Pinch or make a fist on the orb, a panel or a window, and move | Carries it until you let go |
+| Let go of a window at the top of a screen, a side or a corner | Fills the screen, half of it or a quarter |
+| Hold two fingers up and move | Scrolls what's under your hand |
 | Do it with both hands | Gets bigger or smaller as you pull them apart |
 | Let go of a panel while moving | Throws it |
 | Pinch the orb and let go | The same as tapping it |
 
 A blue hand on the orb means the camera is on. It goes off after three minutes without a hand, and when the hologram hides. The picture
-stays in that window: it isn't stored or sent anywhere. Windows can be moved and resized this way, not clicked in. One that
-fills the screen is made smaller first.
+stays in that window: it isn't stored or sent anywhere. A window that
+fills the screen is made smaller when you carry it. While she has a question open, a hand can't press anything in her own windows.
 
 ## How a request travels
 

@@ -6,6 +6,16 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.7.0 (2026-12-25)
+
+- **Your hands work like a mouse.** A quick pinch clicks, two of them double-click, a long pinch right-clicks, and two fingers up
+  scroll whatever is under your hand.
+- **Windows snap to the edges.** Carry one to the top of a screen and it fills it, to the side and it takes half, into a corner and
+  it takes a quarter. A blue frame shows where it will go before you let go.
+- **Hand movement is much smoother.** It's drawn as often as your screen refreshes instead of as often as the camera looks, a pinch no longer
+  shifts your aim, and letting go takes a smaller movement.
+- The hologram stays when you use the dashboard by hand. Her questions still can't be answered by a gesture.
+
 ## 0.6.1 (2026-12-25)
 
 ### Fixed

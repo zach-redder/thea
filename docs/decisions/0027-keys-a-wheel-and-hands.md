@@ -28,8 +28,10 @@ choosing, a round menu on the middle mouse button, and moving windows and panels
 
 ## Consequences
 
-- By hand, ordinary windows can be moved and resized but not clicked in: pointing is too coarse for buttons of other
-  programs, and a stray gesture there could do harm.
+- By hand, ordinary windows could at first be moved and resized but not clicked in. **Changed in 0.7.0, asked for by Zach:** a pinch that doesn't
+  move is a click with the real mouse (a long one a right click), and two fingers up scroll. A hand that scratches a nose can now press something,
+  so it still can't press anything in THEA's own windows while she has a question open, and it aims at where the hand was just before it closed.
+- A window let go at the edge of a screen snaps there; at an edge where another screen goes on, only after a moment's stay.
 - The model file (8 MB) comes from Google at build time and is checked against a fixed hash. Without a connection the build goes on
   and only this feature is missing.
 - This isn't the room camera. Seeing the room and remarking on it is Phase 8, in `services/vision`, with rules of its own.

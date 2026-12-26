@@ -184,6 +184,11 @@ pub fn pointer() -> Option<(i32, i32)> {
     system::pointer()
 }
 
+/// Turns the mouse wheel where the pointer is, in parts of a notch if need be.
+pub fn roll(by: i32) {
+    system::roll(by);
+}
+
 /// Takes hold of the program's window at a place, for his own hands in front of the camera: which it is and where it
 /// is now. One that fills the screen comes loose first.
 pub fn grab(x: i32, y: i32) -> Option<(isize, crate::act::Area)> {
@@ -204,6 +209,56 @@ pub fn carry(handle: isize, to: crate::act::Area) {
         handle,
         crate::act::Area { width: to.width.max(SMALLEST.0), height: to.height.max(SMALLEST.1), ..to },
     );
+}
+
+/// Where a window he lets go of at the edge of a screen goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Side {
+    Full,
+    Left,
+    Right,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// Lays a window against that side of the screen this place is on, beside the taskbar.
+pub fn snap(handle: isize, at: (i32, i32), side: Side) {
+    let Some(desk) = system::desk_at(at) else { return };
+    let to = part(desk, side);
+    let (Some(whole), Some(seen)) = (system::loosen(handle), system::area(handle)) else { return };
+    system::carry(handle, with_border(to, whole, seen));
+    if side == Side::Full {
+        system::change(WindowAct::Maximize, handle); // on the screen it has just been put on
+    }
+}
+
+fn part(desk: crate::act::Area, side: Side) -> crate::act::Area {
+    use Side::{BottomLeft, BottomRight, Full, Left, Right, TopLeft, TopRight};
+    let (half, low) = (desk.width / 2, desk.height / 2);
+    let (left, width) = match side {
+        Full => (desk.left, desk.width),
+        Left | TopLeft | BottomLeft => (desk.left, half),
+        Right | TopRight | BottomRight => (desk.left + half, desk.width - half),
+    };
+    let (top, height) = match side {
+        Full | Left | Right => (desk.top, desk.height),
+        TopLeft | TopRight => (desk.top, low),
+        BottomLeft | BottomRight => (desk.top + low, desk.height - low),
+    };
+    crate::act::Area { left, top, width, height }
+}
+
+/// Windows counts an invisible border to a window: without it there'd be a gap at the edges.
+fn with_border(to: crate::act::Area, whole: crate::act::Area, seen: crate::act::Area) -> crate::act::Area {
+    crate::act::Area {
+        left: to.left - (seen.left - whole.left),
+        top: to.top - (seen.top - whole.top),
+        width: to.width + whole.width - seen.width,
+        height: to.height + whole.height - seen.height,
+    }
 }
 
 fn contains(a: &crate::act::Area, (x, y): (i32, i32)) -> bool {
@@ -367,13 +422,15 @@ mod system {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, POINT, RECT};
     use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
     use windows_sys::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows_sys::Win32::System::SystemInformation::GetTickCount;
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetLastInputInfo, SendInput, INPUT, INPUT_0, INPUT_MOUSE, LASTINPUTINFO, MOUSEEVENTF_WHEEL, MOUSEINPUT,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowLongW,
         GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, PostMessageW,
@@ -407,6 +464,16 @@ mod system {
         let mut at = POINT { x: 0, y: 0 };
         // SAFETY: the struct outlives the call.
         (unsafe { GetCursorPos(&mut at) } != 0).then_some((at.x, at.y))
+    }
+
+    pub fn roll(by: i32) {
+        let turn =
+            MOUSEINPUT { dx: 0, dy: 0, mouseData: by as u32, dwFlags: MOUSEEVENTF_WHEEL, time: 0, dwExtraInfo: 0 };
+        let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: turn } };
+        // SAFETY: one input, with its real size.
+        unsafe {
+            SendInput(1, &input, size_of::<INPUT>() as i32);
+        }
     }
 
     pub fn area(handle: isize) -> Option<Area> {
@@ -485,6 +552,15 @@ mod system {
             cloaked == 0 // Windows keeps some that were closed, or are on another desktop
         };
         open().into_iter().filter(|w| seen(w.handle)).filter_map(|w| Some((w.handle, area(w.handle)?))).collect()
+    }
+
+    /// The part of the screen at this place that the taskbar leaves free.
+    pub fn desk_at((x, y): (i32, i32)) -> Option<Area> {
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..unsafe { std::mem::zeroed() } };
+        // SAFETY: the struct outlives the call and says its own size.
+        let known = unsafe { GetMonitorInfoW(MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST), &mut info) };
+        let r = info.rcWork;
+        (known != 0).then_some(Area { left: r.left, top: r.top, width: r.right - r.left, height: r.bottom - r.top })
     }
 
     pub fn loosen(handle: isize) -> Option<Area> {
@@ -654,6 +730,7 @@ mod system {
     pub fn pointer() -> Option<(i32, i32)> {
         None
     }
+    pub fn roll(_: i32) {}
     pub fn area(_: isize) -> Option<Area> {
         None
     }
@@ -669,6 +746,9 @@ mod system {
     pub fn to_front(_: isize) {}
     pub fn places() -> Vec<(isize, Area)> {
         vec![]
+    }
+    pub fn desk_at(_: (i32, i32)) -> Option<Area> {
+        None
     }
     pub fn loosen(_: isize) -> Option<Area> {
         None
@@ -699,6 +779,35 @@ mod system {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// On a real window: `THEA_TEST_WINDOW=<title> cargo test -- --ignored snaps_a_real`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "moves a window on the screen"]
+    fn snaps_a_real_window() {
+        let title = std::env::var("THEA_TEST_WINDOW").expect("a window's title");
+        let handle = system::open().into_iter().find(|w| w.title == title).expect("it's open").handle;
+        let desk = system::desk_at((10, 10)).unwrap();
+        for side in [Side::Full, Side::Left, Side::BottomRight] {
+            snap(handle, (10, 10), side);
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            assert_eq!(system::area(handle), Some(part(desk, side)), "{side:?}");
+        }
+    }
+
+    #[test]
+    fn a_window_let_go_at_an_edge_takes_its_part_of_the_screen() {
+        use crate::act::Area;
+        let desk = Area { left: 2560, top: 174, width: 1920, height: 1032 };
+        assert_eq!(part(desk, Side::Full), desk);
+        assert_eq!(part(desk, Side::Right), Area { left: 3520, top: 174, width: 960, height: 1032 });
+        assert_eq!(part(desk, Side::BottomLeft), Area { left: 2560, top: 690, width: 960, height: 516 });
+        // 7 pixels left, right and below that can't be seen.
+        let whole = Area { left: 0, top: 0, width: 814, height: 607 };
+        let seen = Area { left: 7, top: 0, width: 800, height: 600 };
+        let to = with_border(part(desk, Side::Left), whole, seen);
+        assert_eq!(to, Area { left: 2553, top: 174, width: 974, height: 1039 });
+    }
 
     #[test]
     fn the_start_menu_and_the_desktop_are_not_a_full_screen_program() {

@@ -3,7 +3,7 @@
  * MediaPipe's job (components/hologram/hands.tsx), and the picture never leaves that component.
  */
 
-import type { Point } from '@/lib/hologram'
+import { screenAt, type Point, type Screen } from './hologram.ts'
 
 export type Mark = { x: number; y: number }
 export type Area = { left: number; top: number; width: number; height: number }
@@ -11,24 +11,44 @@ export type Area = { left: number; top: number; width: number; height: number }
 // MediaPipe's numbers for the points of a hand.
 const [WRIST, THUMB, FOREFINGER, FIRST_KNUCKLE, MIDDLE_KNUCKLE, LAST_KNUCKLE] = [0, 4, 8, 5, 9, 17]
 const CLOSED = 0.3
-const OPEN = 0.55
+const OPEN = 0.45
+// Joint and tip of the other fingers; the forefinger is first.
+const FINGERS = [
+  [6, 8],
+  [10, 12],
+  [14, 16],
+  [18, 20],
+]
 // The part of the picture that covers all the screens: a hand at the very edge is only half seen.
-const EDGE = { left: 0.15, right: 0.85, top: 0.15, bottom: 0.75 }
+const EDGE = { left: 0.15, right: 0.85, top: 0.2, bottom: 0.78 }
 
 const between = (a: Mark, b: Mark, aspect: number) => Math.hypot((a.x - b.x) * aspect, a.y - b.y)
 
-/** Where a hand is (0..1, as in a mirror), and how far thumb and forefinger are apart, in palms. */
-export function readHand(marks: Mark[], aspect: number): { at: Point; open: number } {
-  const [thumb, finger] = [marks[THUMB], marks[FOREFINGER]]
+export type Hand = {
+  /** Where it is (0..1, as in a mirror): its knuckles, which stay put while the fingers pinch. */
+  at: Point
+  /** How far thumb and forefinger are apart, in palms. */
+  open: number
+  /** Two fingers up and the others down: the sign for scrolling. */
+  two: boolean
+}
+
+export function readHand(marks: Mark[], aspect: number): Hand {
+  const [first, middle, wrist] = [marks[FIRST_KNUCKLE], marks[MIDDLE_KNUCKLE], marks[WRIST]]
   // A hand that points at the camera looks short, one on its side looks narrow: the longer one is right.
   const palm = Math.max(
-    between(marks[WRIST], marks[MIDDLE_KNUCKLE], aspect),
-    between(marks[FIRST_KNUCKLE], marks[LAST_KNUCKLE], aspect) * 1.3,
+    between(wrist, middle, aspect),
+    between(first, marks[LAST_KNUCKLE], aspect) * 1.3,
     1e-6,
   )
+  const up = FINGERS.map(
+    ([joint, tip]) =>
+      between(marks[tip], wrist, aspect) > between(marks[joint], wrist, aspect) * 1.12,
+  )
   return {
-    at: { x: 1 - (thumb.x + finger.x) / 2, y: (thumb.y + finger.y) / 2 },
-    open: between(thumb, finger, aspect) / palm,
+    at: { x: 1 - (first.x + middle.x) / 2, y: (first.y + middle.y) / 2 },
+    open: between(marks[THUMB], marks[FOREFINGER], aspect) / palm,
+    two: up[0] && up[1] && !up[2] && !up[3],
   }
 }
 
@@ -52,6 +72,11 @@ const PER_SPEED = 0.006 // Hz for every pixel a second
 export class Steady {
   private last: { at: Point; speed: Point; ms: number } | null = null
 
+  /** Pixels a second. */
+  get speed(): Point {
+    return this.last?.speed ?? { x: 0, y: 0 }
+  }
+
   next(to: Point, ms: number): Point {
     const { last } = this
     if (!last || ms - last.ms > 500) {
@@ -67,6 +92,120 @@ export class Steady {
     const [x, y] = [one(to.x, last.at.x, last.speed.x), one(to.y, last.at.y, last.speed.y)]
     this.last = { at: { x: x.at, y: y.at }, speed: { x: x.speed, y: y.speed }, ms }
     return this.last.at
+  }
+}
+
+const CATCH_UP_MS = 26
+
+/** What's drawn between two pictures of the camera: it glides after the hand, at the screen's own pace. */
+export class Ease {
+  at: Point
+
+  constructor(at: Point) {
+    this.at = at
+  }
+
+  next(to: Point, ms: number): Point {
+    const share = 1 - Math.exp(-ms / CATCH_UP_MS)
+    const { x, y } = this.at
+    return (this.at = { x: x + (to.x - x) * share, y: y + (to.y - y) * share })
+  }
+}
+
+/** A sign that has to be seen this many times in a row, to start and to end. */
+export class Firm {
+  on = false
+  private against = 0
+  private times: number
+
+  constructor(times: number) {
+    this.times = times
+  }
+
+  next(seen: boolean): boolean {
+    this.against = seen === this.on ? 0 : this.against + 1
+    if (this.against >= this.times) {
+      this.on = seen
+      this.against = 0
+    }
+    return this.on
+  }
+}
+
+const DRAG_PX = 34
+export const LONG_MS = 650
+
+/** A pinch, from closing to opening: a click unless it moves, and a right click when it lasts. */
+export class Pinch {
+  readonly at: Point
+  readonly ms: number
+  private dragged = false
+
+  constructor(at: Point, ms: number) {
+    this.at = at
+    this.ms = ms
+  }
+
+  /** Whether it's dragging by now. */
+  move({ x, y }: Point): boolean {
+    this.dragged ||= Math.hypot(x - this.at.x, y - this.at.y) > DRAG_PX
+    return this.dragged
+  }
+
+  end(ms: number): 'once' | 'right' | null {
+    if (this.dragged) return null
+    return ms - this.ms < LONG_MS ? 'once' : 'right'
+  }
+}
+
+export type Side =
+  'full' | 'left' | 'right' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+
+const SNAP_PX = 40
+const BETWEEN_PX = 24 // where another screen goes on, the edge is there to be crossed
+const CORNER_PX = 170
+const STAYS_MS = 130
+
+function sideAt(at: Point, s: Screen, screens: Screen[]): Side | null {
+  const goesOn = (x: number, y: number) =>
+    screens.some(
+      (o) => o !== s && x >= o.left && x < o.left + o.width && y >= o.top && y < o.top + o.height,
+    )
+  const reachOf = (x: number, y: number) => (goesOn(x, y) ? BETWEEN_PX : SNAP_PX)
+  const [right, bottom] = [s.left + s.width, s.top + s.height]
+  const side =
+    at.x < s.left + reachOf(s.left - 1, at.y)
+      ? 'left'
+      : at.x > right - reachOf(right + 1, at.y)
+        ? 'right'
+        : null
+  if (side && at.y < s.top + CORNER_PX) return `top-${side}`
+  if (side && at.y > bottom - CORNER_PX) return `bottom-${side}`
+  if (side) return side
+  return at.y < s.top + reachOf(at.x, s.top - 1) ? 'full' : null
+}
+
+/** Where a carried window would snap to if it was let go here. */
+export class Snap {
+  private last: { to: Side; screen: Screen; ms: number } | null = null
+
+  next(at: Point, screens: Screen[], ms: number): { to: Side; screen: Screen } | null {
+    const screen = screenAt(at, screens)
+    const to = sideAt(at, screen, screens)
+    if (!to) return (this.last = null)
+    if (this.last?.to !== to || this.last.screen !== screen) this.last = { to, screen, ms }
+    return ms - this.last.ms >= STAYS_MS ? this.last : null
+  }
+}
+
+export function snapArea(to: Side, { left, top, width, height }: Screen): Area {
+  if (to === 'full') return { left, top, width, height }
+  const [half, low] = [width / 2, height / 2]
+  return {
+    left: to.endsWith('right') ? left + half : left,
+    top: to.startsWith('bottom') ? top + low : top,
+    width: half,
+    height: to.includes('-') ? low : height,
   }
 }
 

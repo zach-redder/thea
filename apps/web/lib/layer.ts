@@ -3,7 +3,7 @@
  * call does nothing, so the page can be looked at there too.
  */
 
-import type { Area } from '@/lib/hands'
+import type { Area, Side } from '@/lib/hands'
 import type { Point, Screen } from '@/lib/hologram'
 
 export type Box = { left: number; top: number; width: number; height: number }
@@ -57,7 +57,15 @@ export const grab = async ({ x, y }: Point): Promise<Area | null> => {
   return found && { left: found.x, top: found.y, width: found.width, height: found.height }
 }
 export const carry = ({ left, top, width, height }: Area) =>
-  void invoke('layer_carry', { to: { x: left, y: top, width, height } })
+  invoke('layer_carry', { to: { x: left, y: top, width, height } })
+
+/** Lets go of it at the edge of the screen this place is on. */
+export const snap = ({ x, y }: Point, side: Side) => void invoke('layer_snap', { x, y, side })
+/** Clicks there with the real mouse. `asking`: a question of hers is open, which a hand can't answer. */
+export const tap = ({ x, y }: Point, how: 'once' | 'right', asking: boolean) =>
+  void invoke('layer_tap', { x, y, how, asking })
+/** Scrolls what's there: 120 is one notch of a wheel. */
+export const roll = ({ x, y }: Point, by: number) => void invoke('layer_roll', { x, y, by })
 
 /** Hears `thea:<name>` from the app. */
 export function on<T>(name: string, listener: (detail: T) => void): () => void {
