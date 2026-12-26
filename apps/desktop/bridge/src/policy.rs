@@ -636,14 +636,17 @@ static WRITES_SHORT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"(?i)\b{SHORT_WRITES}")).expect("a valid pattern"));
 /// In typed text these are also ordinary words, so there they count only where a command can begin.
 static BEGINS_WITH_A_WRITE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r#"(?i)(^|[\r\n;|&(){{}}=@]|\bdo\s)[\s"'&.]*{SHORT_WRITES}"#)).expect("a valid pattern")
+    Regex::new(&format!(
+        r#"(?i)(^|[\r\n;|&(){{}}=@^]|\b(do|else|call|start|git|exist\s+\S+)\s)[\s"'&.]*{SHORT_WRITES}"#
+    ))
+    .expect("a valid pattern")
 });
 static PATCHES: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\bgit\s+(-\S+\s+(\S+\s+)?)*(apply|am)\b").expect("a valid pattern"));
 /// What says nothing about where something goes: output thrown away, and Windows' own folders.
 static PLAIN_PLACES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?i)\d?>+\s*\$null\b|2>&1|\$(home|env:(userprofile|appdata|localappdata|onedrive|temp|tmp))[\\/]",
+        r"(?i)\d?>+\s*\$null(?P<after>[\s;|&)}]|$)|2>&1|\$(home|env:(userprofile|appdata|localappdata|onedrive|temp|tmp))[\\/]",
         r"|%(userprofile|appdata|localappdata|onedrive|temp|tmp)%[\\/]",
     ))
     .expect("a valid pattern")
@@ -651,10 +654,13 @@ static PLAIN_PLACES: LazyLock<Regex> = LazyLock::new(|| {
 /// The name of a script or a project file, as Windows takes it: dots and spaces at the end don't count.
 static SCRIPT_NAME: LazyLock<Regex> = LazyLock::new(|| {
     let project = PROJECT.join("|").replace('.', r"\.");
-    let (shell, code) = (SHELL.join("|"), CODE.join("|"));
-    Regex::new(&format!(r"(?i)(\.({shell}|{code})|(^|[^\w.])({project}))[.\s]*([^\w.\s]|\s|$)"))
+    let (shell, code, short) = (SHELL.join("|"), CODE.join("|"), SHORTCUT.join("|"));
+    Regex::new(&format!(r"(?i)(\.({shell}|{code}|{short})|(^|[^\w.])({project}))[.\s]*([^\w.\s]|\s|$)"))
         .expect("a valid pattern")
 });
+/// Windows' other name for a file with a long one: `PACKAG~1.JSO` is `package.json`.
+static SHORT_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"~\d").expect("a valid pattern"));
+
 /// `*.txt` and `docs\*` say what they are; `a.p?` and `a?py` could turn out to be anything.
 fn open_ending(word: &str) -> bool {
     let name = word.rsplit(['\\', '/']).next().unwrap_or(word);
@@ -667,16 +673,22 @@ fn open_ending(word: &str) -> bool {
 /// writes is free only when it names no script anywhere, and is made of characters that mean just themselves: what else
 /// PowerShell or cmd could work out while it runs isn't listed here, it asks.
 fn puts_a_script(command: &str, typed: bool) -> bool {
-    let rest = PLAIN_PLACES.replace_all(command, " ");
+    let rest = PLAIN_PLACES.replace_all(command, " $after");
     // Quotes in the middle of a name aren't part of it.
     let bare = rest.replace(['"', '\''], "");
-    let short = if typed { &*BEGINS_WITH_A_WRITE } else { &*WRITES_SHORT };
     let any = |found: &dyn Fn(&str) -> bool| found(&rest) || found(&bare);
+    let writes = |short: &Regex| any(&|text| WRITES.is_match(text) || short.is_match(text));
     let plain =
         rest.chars().all(|c| c.is_alphanumeric() || c.is_whitespace() || r#"\/:._-,;&|<>=+*?[]~#'""#.contains(c));
-    PATCHES.is_match(command)
-        || (any(&|text| WRITES.is_match(text) || short.is_match(text))
-            && (!plain || any(&|text| SCRIPT_NAME.is_match(text) || text.split_whitespace().any(open_ending))))
+    let names_one = any(&|text| {
+        let mut words = text.split(|c: char| c.is_whitespace() || ",;&|<>=+:".contains(c));
+        SCRIPT_NAME.is_match(text)
+            || SHORT_NAME.is_match(text)
+            // A question mark after a typed word ends a question.
+            || words.any(|w| open_ending(if typed && !w.contains('.') { w.trim_end_matches('?') } else { w }))
+    });
+    let begins = if typed { &*BEGINS_WITH_A_WRITE } else { &*WRITES_SHORT };
+    PATCHES.is_match(command) || (names_one && writes(&WRITES_SHORT)) || (!plain && writes(begins))
 }
 
 static JUST_STARTS: LazyLock<Regex> =
@@ -715,6 +727,7 @@ fn ends_in(path: &Path, kinds: &[&str]) -> bool {
 }
 
 const SHELL: &[&str] = &["ps1", "psm1", "bat", "cmd"];
+const SHORTCUT: &[&str] = &["lnk", "url"];
 const CODE: &[&str] = &[
     "vbs", "vbe", "js", "jse", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "wsf", "wsh", "hta", "reg", "py", "pyw",
     "pth", "sh", "rb", "pl", "ahk", "psd1", "scr", "com", "exe", "msi", "jar",
@@ -744,7 +757,7 @@ fn script(path: &Path) -> bool {
 
 /// Opens as a program by its name, whatever it points to (`act::pick_app`).
 fn shortcut(path: &Path) -> bool {
-    ends_in(path, &["lnk", "url"])
+    ends_in(path, SHORTCUT)
 }
 
 /// A command mustn't get through by way of a file. Shell scripts are read like a command; programs can't be judged by
@@ -1729,6 +1742,50 @@ mod tests {
             for place in [Place::Terminal, Place::Starts] {
                 assert!(!Plan::Input(steps_of(&[words])).asks_there(&[], Caution::Screen, place), "{words}");
             }
+        }
+    }
+
+    #[test]
+    fn a_target_cannot_pass_for_something_else() {
+        for free in [
+            "dir > $null",
+            "dir 2>$null; echo done > notes.txt",
+            "Copy-Item *.txt, *.md docs",
+            r"Copy-Item ~\notes.txt docs",
+            r"copy docs\* old",
+            "echo x > notes.url.txt",
+        ] {
+            assert!(!run(free).asks(Caution::Screen), "{free}");
+        }
+        for asked in [
+            "Set-Content a.p?,b.txt x",
+            "ren notes.xy *.p?&rem.txt",
+            "ren notes.xy *.p?;echo b.txt",
+            r"echo x > $null\a.py",
+            "echo x > $null/a.py",
+            "echo x > $null.py",
+            "ren notes.txt notes.url",
+            "Copy-Item notes.txt Steam.lnk",
+            "echo x > PACKAG~1.JSO",
+            "echo x > PYPROJ~1.TOM",
+        ] {
+            assert!(run(asked).asks(Caution::Screen), "{asked}");
+        }
+        let typed = |words: &str| Plan::Input(steps_of(&[words])).asks_there(&[], Caution::Screen, Place::Starts);
+        for asked in [
+            "if exist notes.txt ren notes.txt a.py",
+            "if exist notes.txt ren notes.txt a.p?",
+            "if exist notes.txt copy notes.txt %n%",
+            "if 1==2 (dir) else ren notes.txt %n%",
+            "call copy notes.txt %n%",
+            "^copy notes.txt %n%",
+            "git mv notes.txt $n",
+            "git mv notes.txt a.py",
+        ] {
+            assert!(typed(asked), "{asked}");
+        }
+        for words in ["Did they move? Or copy me?", "Can we move it to 5 (or 6)?", "Please copy report.pdf for Sam!"] {
+            assert!(!typed(words), "{words}");
         }
     }
 

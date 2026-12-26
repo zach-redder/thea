@@ -6,6 +6,13 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.4.7 (2026-12-25)
+
+### Fixed
+
+- Once she has read something, making a shortcut with a command asks, like saving one does. So do a few more ways of writing a
+  file's name that hid what it was.
+
 ## 0.4.6 (2026-12-25)
 
 ### Fixed

@@ -1,6 +1,6 @@
 [project]
 name = "thea-contracts"
-version = "0.4.6"
+version = "0.4.7"
 description = "Shared event and command models passed between THEA services."
 requires-python = ">=3.12"
 dependencies = [
