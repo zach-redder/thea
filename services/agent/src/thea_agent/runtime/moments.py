@@ -217,5 +217,6 @@ class Moments:
             timezone=situation.config.timezone,
             location=situation.config.location,
             known=situation.known,
+            humor=situation.humor,
         )
         return build_request(situation.layers, ChannelKind.DESKTOP, live, history=[], user_message="\n".join(parts))

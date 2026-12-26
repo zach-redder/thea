@@ -699,10 +699,12 @@ class LearnedState(BaseModel):
     remarks: list[LearnedRemark]
     wrong: int  # she answered something that wasn't for her
     missed: int  # she let something pass that was
+    jokes: list[str]  # running ones that landed
 
 
 class AttentionSwitches(BaseModel):
     name_only: bool  # she only answers in a room when she hears her name
+    bookends: bool  # a word in the morning, a wrap-up in the evening
     prepares: bool  # she opens what he needs, and leaves replies in his drafts
 
 

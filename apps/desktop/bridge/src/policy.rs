@@ -31,6 +31,8 @@ pub enum Plan {
     /// 1 is the main screen.
     Screenshot {
         screen: usize,
+        /// Only what's around the pointer.
+        pointer: bool,
     },
     Command {
         command: String,
@@ -248,7 +250,8 @@ impl Plan {
             Plan::OpenUrl(url) => url.clone(),
             Plan::ReadClipboard => "The text on your clipboard is sent to THEA.".into(),
             Plan::ReadActiveWindow => "Its title is sent to THEA.".into(),
-            Plan::Screenshot { screen } => format!("One picture of screen {screen}, everything on it included."),
+            Plan::Screenshot { pointer: true, .. } => "One picture of what's around the pointer.".into(),
+            Plan::Screenshot { screen, .. } => format!("One picture of screen {screen}, everything on it included."),
             Plan::Command { command, folder: None } => command.clone(),
             Plan::Command { command, folder: Some(f) } => format!("{command}\n\nin {}", f.display()),
             Plan::Input(steps) => steps.iter().map(Step::describe).collect::<Vec<_>>().join("\n"),
@@ -869,7 +872,8 @@ pub fn check(action: Action, arguments: &Value) -> Result<Plan, String> {
         },
         Action::Screenshot => {
             let screen = arguments.get("screen").and_then(Value::as_u64).unwrap_or(1);
-            Ok(Plan::Screenshot { screen: usize::try_from(screen).unwrap_or(1).max(1) })
+            let pointer = arguments.get("near").and_then(Value::as_str) == Some("pointer");
+            Ok(Plan::Screenshot { screen: usize::try_from(screen).unwrap_or(1).max(1), pointer })
         }
         Action::Command => {
             let command = text("command", MAX_COMMAND)?;
@@ -1365,6 +1369,15 @@ mod tests {
     }
 
     #[test]
+    fn a_look_can_be_at_what_is_under_the_pointer() {
+        let look = |arguments: Value| check(Action::Screenshot, &arguments).unwrap();
+        assert!(matches!(look(json!({"near": "pointer"})), Plan::Screenshot { pointer: true, .. }));
+        for whole in [json!({}), json!({"screen": 2}), json!({"near": "elsewhere"})] {
+            assert!(matches!(look(whole), Plan::Screenshot { pointer: false, .. }));
+        }
+    }
+
+    #[test]
     fn what_he_asks_for_just_happens() {
         for free in [
             Plan::OpenApp("Spotify".into()),
@@ -1372,7 +1385,7 @@ mod tests {
             Plan::OpenUrl("https://example.com/some/page?x=1".into()),
             Plan::ReadClipboard,
             Plan::ReadActiveWindow,
-            Plan::Screenshot { screen: 1 },
+            Plan::Screenshot { screen: 1, pointer: false },
             Plan::Windows(WindowJob::List),
             Plan::Windows(WindowJob::Clear),
             Plan::Windows(WindowJob::Restore),
@@ -1423,7 +1436,7 @@ mod tests {
     #[test]
     fn after_looking_at_the_screen_only_what_counts_asks() {
         for free in [
-            Plan::Screenshot { screen: 2 },
+            Plan::Screenshot { screen: 2, pointer: false },
             Plan::ReadClipboard,
             Plan::OpenApp("Spotify".into()),
             Plan::OpenUrl("https://example.com/some/page".into()),
@@ -1891,7 +1904,7 @@ mod tests {
     #[test]
     fn after_reading_what_others_wrote_what_runs_or_carries_out_asks() {
         for free in [
-            Plan::Screenshot { screen: 1 },
+            Plan::Screenshot { screen: 1, pointer: false },
             Plan::OpenApp("Spotify".into()),
             Plan::OpenFile(r"C:\Users\me\Documents\lease.pdf".into()),
             Plan::OpenUrl("https://www.google.com/search?q=weather".into()),

@@ -14,5 +14,6 @@ test('how often she still says it, in words', () => {
 
 test('a kind without a name of its own is still readable', () => {
   assert.equal(kindName('long'), 'Taking a break')
+  assert.equal(kindName('connect'), 'Putting two things together')
   assert.equal(kindName('new_thing'), 'New thing')
 })

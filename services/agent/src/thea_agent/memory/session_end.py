@@ -18,6 +18,7 @@ from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.memory.extraction import Extractor
 from thea_agent.memory.retrieval import Retriever
 from thea_agent.memory.writer import MemoryWriter, WriteReport
+from thea_agent.runtime import humor
 from thea_agent.runtime.context_builder import clean_memory_text
 from thea_agent.runtime.loop import CONTINUITY_WINDOW
 from thea_db.db import transaction
@@ -51,6 +52,7 @@ class _Loaded:
     config: ConfigSnapshot | None
     entities: list[Entity]
     private: bool
+    bits: tuple[str, ...] = ()
 
 
 class SessionCloser:
@@ -79,6 +81,7 @@ class SessionCloser:
                 messages=conversation_repo.list_messages(session, conversation_id),
                 config=config_repo.get_config(session),
                 entities=entity_repo.directory(session),
+                bits=humor.bits(session),
             )
 
     def _end(self, conversation_id: int, now: datetime, summary: str | None) -> None:
@@ -121,6 +124,7 @@ class SessionCloser:
                 now=now,
                 timezone=config.timezone if config else None,
                 model=model,
+                bits=loaded.bits,
             )
         except LLMUnavailable as err:
             failures = await self._store.record_extraction_failure(conversation_id)
@@ -167,6 +171,7 @@ class SessionCloser:
                     now=now,
                     allowed_ids=allowed,
                 )
+                humor.learn(session, extraction.jokes, now)
                 conversation_repo.end_conversation(session, conversation_id, ended_at=now, summary=summary)
                 return report
 

@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from thea_agent.channels.base import ChannelKind
 from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.memory.extraction import StructuredLLM
+from thea_agent.runtime.bookends import MORNING_FROM, MORNING_TO
 from thea_agent.runtime.companion import wants_remarks
 from thea_agent.runtime.context_builder import LiveContext, PromptLayers, build_request, clean_awareness_text
 from thea_agent.runtime.prompt_loader import load_layers
@@ -74,6 +75,7 @@ class Arrival:
         keep: Callable[[str, ConfigSnapshot, datetime], Awaitable[bool]],
         say: Callable[[str], Awaitable[bool]],
         note: Callable[[str, str], Awaitable[bool]],
+        show_day: Callable[[], object],
         switched: Callable[[str, str], Awaitable[None]],
         clock: Callable[[], datetime],
     ) -> None:
@@ -86,6 +88,7 @@ class Arrival:
         self._keep = keep
         self._say = say
         self._note = note
+        self._show_day = show_day
         self._switched = switched
         self._clock = clock
         self.wait_s, self.look_every_s = WAIT_S, LOOK_EVERY_S
@@ -104,14 +107,16 @@ class Arrival:
         aloud = await self._voice_is_up()
         now = self._clock()
         took = round((now - signed_in).total_seconds())
-        day = now.astimezone(ZoneInfo(config.timezone or "UTC")).date()
-        again = not await self._redis.set(f"arrival:day:{day}", "1", nx=True, ex=_KEPT_S)
+        local = now.astimezone(ZoneInfo(config.timezone or "UTC"))
+        again = not await self._redis.set(f"arrival:day:{local.date()}", "1", nx=True, ex=_KEPT_S)
         text = await self._words(config, layers, took if aloud else None, again, now)
         if await self._busy():  # Zach got there first
             return False
         config, _ = await asyncio.to_thread(self._read)
         if config is None or not wants_remarks(config) or not await self._keep(text, config, now):
             return False
+        if not again and MORNING_FROM <= local.time() < MORNING_TO:  # this is the morning word (bookends.py)
+            self._show_day()
         if not (aloud and await self._say(text)):
             await self._note("THEA", text)
         return True

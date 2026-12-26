@@ -13,12 +13,13 @@ use crate::{layer, windows};
 
 /// What a key can do: its name for the page, what Zach reads, and the keys it starts with. None of them can answer
 /// one of her questions: she can press keys too.
-pub const ACTIONS: [(&str, &str, &str); 13] = [
+pub const ACTIONS: [(&str, &str, &str); 14] = [
     ("talk", "Talk to her", "Ctrl+Alt+Space"),
     ("stop", "Stop her", "Ctrl+Alt+X"),
     ("mute", "Microphone on or off", "Ctrl+Alt+M"),
     ("type", "Type to her", "Ctrl+Alt+C"),
     ("look", "Look at my screen", "Ctrl+Alt+L"),
+    ("what", "What's this, under my pointer?", "Ctrl+Alt+Q"),
     ("day", "Your day", "Ctrl+Alt+D"),
     ("pc", "This computer", "Ctrl+Alt+P"),
     ("workshop", "Open or put away the workshop", "Ctrl+Alt+W"),

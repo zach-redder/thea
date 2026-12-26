@@ -30,6 +30,7 @@ REMEMBERED = timedelta(days=90)
 EXPECTED = 0.35  # a remark needn't be answered to be welcome
 CREDIT = 6  # as if this many had gone as expected before the first
 LEAST = 0.15
+ROUTINE = frozenset({"morning", "evening"})  # a brief needs no answer, so silence says nothing about it
 UNWELCOME = 3  # "not now" says more than silence
 SILENCE_S = 60 * 60
 _LAST, _QUIET = "reception:last", "reception:quiet"
@@ -150,7 +151,11 @@ class Reception:
             if name.startswith("remark:"):
                 _, answer, kind, _ = name.split(":")
                 kinds[kind][answer == "no"] += count
-        remarks = [Seen(k, round(yes), round(no), _willing(yes, no)) for k, (yes, no) in sorted(kinds.items())]
+        remarks = [
+            Seen(k, round(yes), round(no), _willing(yes, no))
+            for k, (yes, no) in sorted(kinds.items())
+            if k not in ROUTINE
+        ]
         return Learned(remarks, round(counts.get("hearing:wrong", 0)), round(counts.get("hearing:missed", 0)))
 
     async def forget(self) -> None:
@@ -175,6 +180,8 @@ class Reception:
 
     async def _reaction(self, answer: str, last: tuple[str, datetime], by: int) -> None:
         kind, at = last
+        if kind in ROUTINE and by != UNWELCOME:
+            return
 
         def zone() -> ZoneInfo:
             with transaction(self._factory) as session:

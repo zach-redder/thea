@@ -613,6 +613,14 @@ pub fn layer_tap(app: AppHandle, window: WebviewWindow, x: f64, y: f64, how: Pre
     act::tap(x, y, how, asking || app.state::<ask::Desk>().asking())
 }
 
+/// Where his hand points, for "what's this?".
+#[tauri::command]
+pub fn layer_point(window: WebviewWindow, layer: State<'_, Layer>, x: f64, y: f64) {
+    if let (true, Some(place)) = (layer.hands.load(Ordering::SeqCst), Place::of(&window)) {
+        act::points(place.pixels(x, y));
+    }
+}
+
 #[tauri::command]
 pub fn layer_roll(window: WebviewWindow, layer: State<'_, Layer>, x: f64, y: f64, by: f64) {
     if let (true, Some(place)) = (layer.hands.load(Ordering::SeqCst), Place::of(&window)) {

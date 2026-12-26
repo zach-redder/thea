@@ -266,7 +266,12 @@ async fn perform(
         }
         Plan::ReadClipboard => blocking(act::clipboard).await.map(|text| (text, None)),
         Plan::ReadActiveWindow => windows::active().map(|title| (title, None)),
-        Plan::Screenshot { screen } => look(screen).await.inspect(|_| act::looked()),
+        Plan::Screenshot { pointer: true, .. } => {
+            let (text, picture) = blocking(act::around_pointer).await?;
+            act::looked();
+            Ok((text, Some(picture)))
+        }
+        Plan::Screenshot { screen, .. } => look(screen).await.inspect(|_| act::looked()),
         Plan::Command { command, folder } => act::command(&command, folder.as_deref()).await.map(|out| (out, None)),
         Plan::Input(steps) => {
             tokio::time::sleep(Duration::from_millis(250)).await; // the question has to be gone first

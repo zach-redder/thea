@@ -15,7 +15,7 @@ from thea_agent.api.v1.schemas import (
     ProtocolSaid,
 )
 from thea_agent.core.services import Services
-from thea_agent.runtime import switches
+from thea_agent.runtime import humor, switches
 from thea_agent.runtime.protocols import describe
 from thea_agent.stats.habits import utc_now
 from thea_agent.tools.registry import ToolContext, ToolFailure
@@ -66,6 +66,10 @@ async def delete_protocol(name: str, services: Services) -> DeleteResponse:
 
 @router.get("/learned")
 async def learned(services: Services) -> LearnedState:
+    def jokes() -> list[str]:
+        with transaction(services.session_factory) as session:
+            return list(humor.bits(session))
+
     found = await services.reception.learned(utc_now())
     return LearnedState(
         remarks=[
@@ -73,11 +77,17 @@ async def learned(services: Services) -> LearnedState:
         ],
         wrong=found.wrong,
         missed=found.missed,
+        jokes=await asyncio.to_thread(jokes),
     )
 
 
 @router.post("/learned/forget")
 async def forget_learned(services: Services) -> DeleteResponse:
+    def forget() -> None:
+        with transaction(services.session_factory) as session:
+            humor.forget(session)
+
+    await asyncio.to_thread(forget)
     await services.reception.forget()
     return DeleteResponse(deleted=True)
 
@@ -88,6 +98,7 @@ async def get_attention(services: Services) -> AttentionSwitches:
         with transaction(services.session_factory) as session:
             return AttentionSwitches(
                 name_only=switches.is_on(session, switches.NAME_ONLY),
+                bookends=switches.is_on(session, switches.BOOKENDS),
                 prepares=switches.is_on(session, switches.PREPARES),
             )
 
@@ -99,6 +110,7 @@ async def set_attention(request: AttentionSwitches, services: Services) -> Atten
     def save() -> None:
         with transaction(services.session_factory) as session:
             switches.switch(session, switches.NAME_ONLY, request.name_only, at=utc_now())
+            switches.switch(session, switches.BOOKENDS, request.bookends, at=utc_now())
             switches.switch(session, switches.PREPARES, request.prepares, at=utc_now())
 
     await asyncio.to_thread(save)

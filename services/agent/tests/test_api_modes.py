@@ -26,12 +26,14 @@ from thea_agent.channels.voice import VoiceClient
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import AppServices, _NoKeyLLM, assemble_services
 from thea_agent.main import create_app
+from thea_agent.memory.operations import Jokes
 from thea_agent.memory.transcripts import SUMMARY_FAILED, TranscriptSummary
+from thea_agent.runtime import humor
 from thea_agent.runtime.jobs import Job
 from thea_agent.runtime.reception import AREA, SOURCE
 from thea_contracts import SPEECH_SAMPLE_RATE
 from thea_db.models.thea import Config, Conversations, Memories, ModeChanges
-from thea_db.repositories import conversation_repo, metric_repo, mode_repo
+from thea_db.repositories import conversation_repo, metric_repo, mode_repo, reminder_repo
 
 pytestmark = pytest.mark.integration
 AUTH = {"Authorization": "Bearer t"}
@@ -504,17 +506,31 @@ def test_what_she_learned_is_shown_and_can_be_dropped(
     kept: dict[str, Any] = {"area": AREA, "source": SOURCE, "day": datetime.now(UTC).date(), "tz": ZoneInfo("UTC")}
     metric_repo.add(db_session, name="remark:yes:break:evening", by=1, **kept)
     metric_repo.add(db_session, name="hearing:wrong", by=2, **kept)
+    humor.learn(db_session, Jokes(landed=["the toaster union"]), datetime.now(UTC))
     found = client.get("/api/v1/learned").json()
+    assert found["jokes"] == ["the toaster union"]
     assert found["wrong"] == 2 and [(r["kind"], r["answered"]) for r in found["remarks"]] == [("break", 1)]
     client.post("/api/v1/learned/forget")
-    assert client.get("/api/v1/learned").json() == {"remarks": [], "wrong": 0, "missed": 0}
+    assert client.get("/api/v1/learned").json() == {"remarks": [], "wrong": 0, "missed": 0, "jokes": []}
+
+
+def test_the_day_is_put_together_from_what_is_connected(
+    make: Callable[..., TestClient], fake_llm: Any, db_session: Session
+) -> None:
+    now = datetime.now(UTC)
+    reminder_repo.add(db_session, "Call the bank", now, at=now)
+    client = make(fake_llm([]))
+    services: AppServices = client.app.state.services  # type: ignore[attr-defined]
+    assert client.portal is not None
+    seen = client.portal.call(services.bookends._look, now)
+    assert seen.areas["reminders"] == ["Due today or overdue: Call the bank"] and seen.tomorrow == []
 
 
 def test_she_can_be_told_to_wait_for_her_name(make: Callable[..., TestClient], fake_llm: Any) -> None:
     client = make(fake_llm([]))
-    assert client.get("/api/v1/attention").json() == {"name_only": False, "prepares": True}
-    client.post("/api/v1/attention", json={"name_only": True, "prepares": False})
-    assert client.get("/api/v1/attention").json() == {"name_only": True, "prepares": False}
+    assert client.get("/api/v1/attention").json() == {"name_only": False, "bookends": True, "prepares": True}
+    client.post("/api/v1/attention", json={"name_only": True, "bookends": False, "prepares": False})
+    assert client.get("/api/v1/attention").json() == {"name_only": True, "bookends": False, "prepares": False}
     assert client.get("/api/v1/voice/room").json()["name_only"] is True
 
 

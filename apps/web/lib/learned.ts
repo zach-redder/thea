@@ -7,6 +7,7 @@ const KINDS: Record<string, string> = {
   long: 'Taking a break',
   thought: 'Something that occurs to her',
   followup: 'How something went',
+  connect: 'Putting two things together',
   prepared: 'Having things open for you',
   draft: 'Replies in your drafts',
 }

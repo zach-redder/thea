@@ -83,6 +83,12 @@ that to choose from.
 - Press a tile to spread that out instead, a file or pull request to open it, any other line to pull it out on its own.
 - Ctrl+Alt+W, the wheel, two hands, or "put it away" close it.
 
+### Pointing
+
+Say "what's this?", "explain this", "fix this" or "translate this" with the mouse on something, or press Ctrl+Alt+Q. She sees just
+that part, sharp enough to read small print. With your hands on, she takes what your hand points at. In the chat,
+write "what's this, where I'm pointing".
+
 ### Keys
 
 They work in every program. Change or clear them under **Keys and mouse** in the tray menu, or in the orb's mode menu.
@@ -94,6 +100,7 @@ They work in every program. Change or clear them under **Keys and mouse** in the
 | Ctrl+Alt+M | Microphone on or off |
 | Ctrl+Alt+C | Type to her |
 | Ctrl+Alt+L | Have her look at the screen |
+| Ctrl+Alt+Q | "What's this?": explains what's under your pointer |
 | Ctrl+Alt+D | Your day |
 | Ctrl+Alt+P | This computer |
 | Ctrl+Alt+W | Open or put away the workshop |

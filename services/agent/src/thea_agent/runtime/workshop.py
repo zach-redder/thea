@@ -251,12 +251,15 @@ class Workshop:
     def _choice(self) -> WorkshopView:
         with transaction(self._factory) as session:
             found = {k: record_repo.search(session, kind=k, query=None, limit=MOST_ROWS) for k in _CHOICES}
+            empty = {a for a in _AREAS if a != "health" and not self._area_panels(session, a)}
         panels = [
             Panel(id=kind, title=title, look="tiles", rows=[_tile(r) for r in found[kind]])
             for kind, title in _CHOICES.items()
             if found[kind]
         ]
-        areas = [WorkshopRow(label=title, value=says, topic=key) for key, (title, says) in _AREAS.items()]
+        areas = [
+            WorkshopRow(label=title, value=says, topic=key) for key, (title, says) in _AREAS.items() if key not in empty
+        ]
         return WorkshopView(
             topic=None, title="Workshop", panels=[Panel(id="areas", title="Areas", look="tiles", rows=areas), *panels]
         )
@@ -299,8 +302,8 @@ class Workshop:
             return 2 + len(has) / 100
         return 1 + len(asked) / len(has) if asked <= has else 0
 
-    def _whole_area(self, session: Session, area: str) -> _Topic:
-        title = _AREAS[area][0] if area in _AREAS else area.capitalize()
+    @staticmethod
+    def _area_panels(session: Session, area: str) -> list[Panel]:
         panels = []
         for kind in _AREA_KINDS.get(area, (area,)):
             records = record_repo.search(session, kind=kind, query=None, limit=MOST_PANELS)
@@ -311,6 +314,11 @@ class Workshop:
                 panels += [Panel(id=kind, title=kind.capitalize(), look="tiles", rows=rows)] if rows else []
             else:
                 panels += [_facts(r, f"{kind}:{r.id}", _name(r)) for r in records]
+        return panels
+
+    def _whole_area(self, session: Session, area: str) -> _Topic:
+        title = _AREAS[area][0] if area in _AREAS else area.capitalize()
+        panels = self._area_panels(session, area)
         if not panels:
             raise ToolFailure(f"There's nothing on record for {title.lower()} yet.")
         return _Topic(area, title, [], panels)

@@ -27,9 +27,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from thea_agent.channels.base import ChannelKind
 from thea_agent.llm.claude_client import Done, Effort, LLMUnavailable, StreamEvent, TextDelta, ToolUse, Usage
 from thea_agent.memory.retrieval import Recalled
-from thea_agent.runtime import context_builder
+from thea_agent.runtime import context_builder, humor
 from thea_agent.runtime.context_builder import ClaudeRequest, LiveContext, MemoryNote, PromptLayers, Turn
 from thea_agent.runtime.delivery import Tone, Tones, untoned
+from thea_agent.runtime.humor import Humor
 from thea_agent.runtime.intent_router import asks_for_action, route
 from thea_agent.runtime.jobs import Job, Report, so_far
 from thea_agent.runtime.modes import OFF_REPLY, REPLIES, wanted
@@ -94,6 +95,17 @@ _ABOUT_THE_SCREEN = re.compile(
     r"\b(?:(?:my|the|this|on) (?:screen|monitor)|look at (?:this|that|it)|(?:do|can) you see"
     r"|what am i (?:looking at|doing)"
     r"|(?:this|that) (?:page|window|tab|error|code|button|website|video|image|picture|chart|message|popup))\b",
+    re.IGNORECASE,
+)
+# The thing under the pointer. "What's this?" by itself only counts out loud: written, it's often about the talk.
+_POINTING = re.compile(
+    r"\b(?:(?:i['’]?m|i am) pointing|under (?:my|the) (?:mouse|cursor|pointer|finger|hand))\b", re.IGNORECASE
+)
+_WHATS_THIS = re.compile(
+    r"^\W*(?:(?:hey|thea|okay|ok|so|and|please|can you|could you)\W+)*"
+    r"(?:what(?:['’]s| is| are| does| do) (?:this|that|these|those)"
+    r"(?: here| thing| there| do| for| mean| say)*|(?:explain|fix|translate|read) (?:this|that)(?: here| for me)*)"
+    r"(?:\W+(?:please|thea))*\W*$",
     re.IGNORECASE,
 )
 # "On it", "Opened it": fine to say, as long as a tool was called too.
@@ -219,6 +231,7 @@ class _Prepared:
     known: Known = Known((), ())
     private: bool = False
     may_pass: bool = False  # it may turn out not to have been for her, and then nothing of it is kept
+    humor: Humor = Humor()
     before: list[StoredTurn] | None = None  # the conversation without this turn, once it's read
 
 
@@ -411,6 +424,7 @@ class TurnRunner:
             room=room,
             awareness=(*await self._phone_news(config, now), *await self._news(prepared.groups)),
             known=prepared.known.lines,
+            humor=prepared.humor,
             unknown=prepared.known.missing if self._keeps_records(prepared) else (),
             protocol=on,
         )
@@ -481,8 +495,10 @@ class TurnRunner:
     ) -> AsyncGenerator[TurnEvent]:
         config, asked, sid = prepared.config, prepared.asked, prepared.session_id
         assert config is not None
-        if "desktop_screenshot" in offered and _ABOUT_THE_SCREEN.search(asked):
-            async for look_event in self._look(work, ctx, prepared.groups, offered):
+        pointing = _POINTING.search(asked) or (channel is ChannelKind.VOICE and _WHATS_THIS.match(asked))
+        if "desktop_screenshot" in offered and (pointing or _ABOUT_THE_SCREEN.search(asked)):
+            where = {"near": "pointer"} if pointing else {}
+            async for look_event in self._look(work, ctx, prepared.groups, offered, where):
                 yield look_event
             work.model = config.default_model or work.model
         async for work_event in self._work(
@@ -540,11 +556,11 @@ class TurnRunner:
         yield TurnDone(sid, done.text, replied_at, done.model, flagged)
 
     async def _look(
-        self, work: _Work, ctx: ToolContext, groups: dict[str, ToolGroup], offered: list[str]
+        self, work: _Work, ctx: ToolContext, groups: dict[str, ToolGroup], offered: list[str], where: dict[str, Any]
     ) -> AsyncIterator[TurnEvent]:
         """It's about what's on the screen, so she has it in front of her before she starts to think."""
         assert self._tools is not None
-        call = ToolUse(f"look_{uuid4().hex}", "desktop_screenshot", {})
+        call = ToolUse(f"look_{uuid4().hex}", "desktop_screenshot", where)
         async for event in self._tools.run(call, ctx=ctx, groups=groups, offered=offered, turn_started=ctx.now):
             if not isinstance(event, ToolOutcome):
                 yield event
@@ -818,6 +834,7 @@ class TurnRunner:
                 settled,
                 record_repo.known(session),
                 private,
+                humor=humor.read(session, now),
             )
 
     def _move_to_private(self, message_id: int, channel: ChannelKind, now: datetime) -> int:

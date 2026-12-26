@@ -6,6 +6,19 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.10.0 (2026-12-26)
+
+- **The day starts and ends with her.** When you sit down in the morning she says a word about the day with your day on the
+  screen. In the evening she wraps up: what got done, what's still open, and tomorrow on the screen. Switch it off in Settings.
+- **She connects the dots.** "Rain starts at four, an hour before your run. Want a reminder to grab a jacket?" She looks at sleep,
+  runs, calendar, reminders, habits and weather together, speaks up only when two things really clash, and a yes is enough.
+- **"What's this?"** Point at anything with the mouse, or your hand, and ask: she explains, fixes or translates it. Ctrl+Alt+Q does it
+  without speaking.
+- **Her jokes get better.** She notices which ones land, brings those back now and then, makes fewer when they fall flat, and
+  leaves them out when you're stressed. Settings shows your running jokes.
+- **She has opinions.** "You have a 9 AM. Another match, then." Once, and then she does what you asked.
+- Fixed: the workshop no longer offers areas with nothing in them.
+
 ## 0.9.0 (2026-12-26)
 
 - **Long jobs you can watch.** "Look into this and tell me tonight": she makes a plan, works through it in the background for up to an

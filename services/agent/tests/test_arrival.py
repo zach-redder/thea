@@ -33,6 +33,7 @@ class Desk:
         self.said: list[str] = []
         self.noted: list[str] = []
         self.switched: list[tuple[str, str]] = []
+        self.days: list[datetime] = []
 
     async def structured(self, request: ClaudeRequest, **kwargs: Any) -> Any:
         self.asked.append(request)
@@ -81,6 +82,7 @@ async def made(
         keep=desk.keep,
         say=desk.say,
         note=desk.note,
+        show_day=lambda: desk.days.append(desk.now),
         switched=desk.on_mode,
         clock=lambda: desk.now,
     )
@@ -136,6 +138,18 @@ async def test_the_second_time_that_day_is_shorter(made: Made) -> None:
     await arrival.greet(NOW + timedelta(hours=3))
     first, again = (r.messages[-1]["content"] for r in desk.asked)
     assert "already said hello today" not in first and "already said hello today" in again
+
+
+async def test_the_first_hello_in_the_morning_brings_the_day_with_it(made: Made) -> None:
+    arrival, desk = made
+    desk.now = NOW - timedelta(hours=3)  # 09:00 in New York
+    assert await arrival.greet(desk.now)
+    desk.now += timedelta(hours=1)
+    assert await arrival.greet(desk.now)
+    assert len(desk.days) == 1  # the second hello is only a hello
+    desk.now += timedelta(hours=33)  # the next evening
+    assert await arrival.greet(desk.now)
+    assert len(desk.days) == 1
 
 
 async def test_with_no_way_to_speak_it_goes_on_the_screen(made: Made) -> None:

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::prelude::{Engine, BASE64_STANDARD};
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
@@ -236,6 +236,74 @@ pub fn looked() {
     if let Some(view) = *VIEW.lock().unwrap_or_else(|e| e.into_inner()) {
         tell(Seen::Look { screen: view.area() });
     }
+}
+
+/// Where Zach's hand points, and when it last did. It goes before the mouse while it's up.
+static HAND: Mutex<Option<((i32, i32), Instant)>> = Mutex::new(None);
+const HAND_FRESH: Duration = Duration::from_millis(1500);
+const AROUND: (u32, u32) = (1100, 800);
+const RING: (f64, f64) = (24.0, 28.0);
+
+pub fn points(at: (i32, i32)) {
+    *HAND.lock().unwrap_or_else(|e| e.into_inner()) = Some((at, Instant::now()));
+}
+
+fn pointed() -> Option<(i32, i32)> {
+    let hand = *HAND.lock().unwrap_or_else(|e| e.into_inner());
+    hand.filter(|(_, at)| at.elapsed() < HAND_FRESH).map(|(at, _)| at).or_else(windows::pointer)
+}
+
+/// The part of a screen of this size to show around a point on it: (left, top, width, height), never past an edge.
+fn part(at: (i32, i32), full: (u32, u32)) -> (u32, u32, u32, u32) {
+    let along = |at: i32, full: u32, most: u32| {
+        let length = most.min(full);
+        ((at - length as i32 / 2).clamp(0, (full - length) as i32) as u32, length)
+    };
+    let ((left, width), (top, height)) = (along(at.0, full.0, AROUND.0), along(at.1, full.1, AROUND.1));
+    (left, top, width, height)
+}
+
+fn ring(picture: &mut image::RgbaImage, at: (u32, u32)) {
+    for (x, y, pixel) in picture.enumerate_pixels_mut() {
+        let far = (f64::from(x) - f64::from(at.0)).hypot(f64::from(y) - f64::from(at.1));
+        if (RING.0..=RING.1).contains(&far) {
+            *pixel = image::Rgba([255, 40, 40, 255]);
+        }
+    }
+}
+
+/// What Zach is pointing at, in full sharpness and with a red ring around the spot.
+pub fn around_pointer() -> Result<(String, String), String> {
+    let failed = "Couldn't take a screenshot";
+    let at = pointed().ok_or("There's no pointer to be found.")?;
+    let mut monitors = xcap::Monitor::all().map_err(said(failed))?;
+    monitors.sort_by_key(|m| !m.is_primary().unwrap_or(false));
+    let on = |m: &xcap::Monitor| {
+        let (left, top) = (m.x().unwrap_or(0), m.y().unwrap_or(0));
+        let (width, height) = (m.width().unwrap_or(0) as i32, m.height().unwrap_or(0) as i32);
+        (left..left + width).contains(&at.0) && (top..top + height).contains(&at.1)
+    };
+    let number = monitors.iter().position(on).ok_or("The pointer isn't on a screen.")?;
+    let monitor = &monitors[number];
+    let (x, y) = (monitor.x().unwrap_or(0), monitor.y().unwrap_or(0));
+    let shot = monitor.capture_image().map_err(said(failed))?;
+    let spot = (at.0 - x, at.1 - y);
+    let (left, top, width, height) = part(spot, shot.dimensions());
+    let mut picture = image::imageops::crop_imm(&shot, left, top, width, height).to_image();
+    let here = (spot.0 as u32 - left, spot.1 as u32 - top);
+    ring(&mut picture, here);
+    let mut jpeg = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY);
+    image::DynamicImage::ImageRgba8(picture).to_rgb8().write_with_encoder(encoder).map_err(said(failed))?;
+    *VIEW.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(View { left: x + left as i32, top: y + top as i32, width, height, scale: 1.0, screen: number + 1 });
+    let text = format!(
+        "What's around the pointer on screen {}, {width} by {height}. They're pointing at {}, {}, inside the red ring.",
+        number + 1,
+        here.0,
+        here.1
+    );
+    Ok((text, BASE64_STANDARD.encode(jpeg)))
 }
 
 /// A screen as (description, base64 JPEG), small enough for the model to read cheaply. 1 is the main one.
@@ -1026,5 +1094,38 @@ mod tests {
         for step in [press("win"), press("win+e"), press("alt+tab"), Step::Move { x: 5, y: 5 }] {
             assert!(!answers_herself(&step, true, true), "that only gets out of it: {step:?}");
         }
+    }
+
+    #[test]
+    fn what_is_around_the_pointer_stays_on_the_screen() {
+        assert_eq!(part((1280, 720), (2560, 1440)), (730, 320, 1100, 800));
+        assert_eq!(part((3, 2), (2560, 1440)), (0, 0, 1100, 800));
+        assert_eq!(part((2559, 1439), (2560, 1440)), (1460, 640, 1100, 800));
+        assert_eq!(part((500, 400), (1024, 768)), (0, 0, 1024, 768), "a small screen is shown whole");
+    }
+
+    #[test]
+    fn a_ring_marks_the_spot_and_leaves_it_visible() {
+        let mut picture = image::RgbaImage::from_pixel(100, 100, image::Rgba([9, 9, 9, 255]));
+        ring(&mut picture, (50, 50));
+        assert_eq!(picture.get_pixel(50, 50).0[0], 9);
+        assert_eq!(picture.get_pixel(76, 50).0[0], 255);
+        ring(&mut picture, (0, 0)); // at the edge there's just less of it
+    }
+
+    #[test]
+    fn a_hand_goes_before_the_mouse_only_while_it_is_up() {
+        points((-40, 12));
+        assert_eq!(pointed(), Some((-40, 12)));
+        *HAND.lock().unwrap() = Instant::now().checked_sub(HAND_FRESH * 2).map(|then| ((-40, 12), then));
+        assert_ne!(pointed(), Some((-40, 12)));
+    }
+
+    #[test]
+    #[ignore = "looks at the real screen: cargo test -- --ignored the_real_pointer --nocapture"]
+    fn the_real_pointer_can_be_looked_at() {
+        let (text, picture) = around_pointer().unwrap();
+        println!("{text}");
+        assert!(picture.len() > 1000);
     }
 }

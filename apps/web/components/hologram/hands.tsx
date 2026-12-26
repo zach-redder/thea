@@ -25,6 +25,7 @@ import * as layer from '@/lib/layer'
 import { play } from '@/lib/sound'
 
 const LOST_MS = 300 // a hand the tracker loses for a moment still holds on
+const POINT_MS = 200 // how often the app hears where the hand points
 const NOBODY_MS = 5_000 // then it looks less often
 const AWAY_MS = 3 * 60_000
 const FILES = '/hands'
@@ -160,6 +161,7 @@ export function Hands({
     let by: number[] = []
     let last = performance.now()
     let looks = 0
+    let told = 0
     let drawing = 0
     let drawn = last
     let scroll: Scroll | null = null
@@ -312,6 +314,11 @@ export function Hands({
         }
       })
       if (found.length) last = now
+      const pointing = seen.find((s) => s.at)
+      if (pointing && now - told > POINT_MS) {
+        told = now
+        layer.point(pointing.point)
+      }
     }
 
     const letGo = (slot: number, meant: boolean, now: number) => {

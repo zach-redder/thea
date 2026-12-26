@@ -11,7 +11,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time, timedelta
 from functools import partial
 from importlib.metadata import version
 from pathlib import Path
@@ -70,6 +70,7 @@ from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
 from thea_agent.runtime.addressed import Judge
 from thea_agent.runtime.answers import Answers
 from thea_agent.runtime.arrival import Arrival
+from thea_agent.runtime.bookends import Bookends, Picture, picture
 from thea_agent.runtime.companion import Companion, quiet_hours
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.guests import Guests
@@ -100,7 +101,7 @@ from thea_agent.tools.catalog import build_registry, make_platforms
 from thea_agent.tools.desktop import app_opener, desktop_tools
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolStarted
 from thea_agent.tools.registry import ToolContext, ToolFailure
-from thea_agent.tools.views import show_tool
+from thea_agent.tools.views import BuiltInView, show_tool
 from thea_contracts import Delivery, DesktopAction
 from thea_db.awareness_store import AwarenessStore
 from thea_db.control_store import ControlStore
@@ -168,6 +169,7 @@ class AppServices:
     workshop: Workshop
     guests: Guests
     nudges: Nudges
+    bookends: Bookends
     moments: Moments
     arrival: Arrival
     answers: Answers
@@ -553,6 +555,29 @@ def assemble_services(
                     lines.append("No weather: the service isn't answering.")
         return lines
 
+    async def forecast(config: ConfigSnapshot, now: datetime, days: int) -> str:
+        weather = registry.get("get_weather")
+        if weather is None or not config.location:
+            return ""
+        try:
+            said = await weather.handler({"days": days}, ToolContext(0, now, config.timezone, config.location))
+        except ToolFailure:
+            return ""
+        return str(said)
+
+    async def whole_day(now: datetime) -> Picture:
+        day, series, config = await asyncio.gather(
+            today.read(now), stats.series(30, now), asyncio.to_thread(read_config)
+        )
+        tomorrow = datetime.combine(day.date + timedelta(days=1), time(), ZoneInfo(day.timezone))
+        try:
+            events = await coming_events(tomorrow, tomorrow + timedelta(days=1))
+        except ToolFailure:
+            events = []
+        weather = await forecast(config, now, 2) if config else ""
+        imperial = config is not None and config.units == "imperial"
+        return picture(day, events, series, weather, now, imperial=imperial)
+
     def read_config() -> ConfigSnapshot | None:
         with transaction(session_factory) as session:
             return config_repo.get_config(session)
@@ -623,6 +648,9 @@ def assemble_services(
         protocols=protocols,
         preparing=Preparing(companion, redis, extraction_llm, desktop, calendar=coming_events, places=places_to_look),
         mail_drafts=MailDrafts(companion, redis, extraction_llm, Gmail(accounts, http), allowed=may_draft),
+        bookends=Bookends(
+            companion, redis, extraction_llm, look=whole_day, show=lambda view: live.publish(LiveShow(view=view))
+        ),
         moments=Moments(companion, redis, extraction_llm, facts=facts),
         arrival=Arrival(
             session_factory,
@@ -634,6 +662,7 @@ def assemble_services(
             keep=companion.keep,
             say=say,
             note=desktop.note,
+            show_day=lambda: live.publish(LiveShow(view=BuiltInView(name="day"))),
             switched=switched,
             clock=clock,
         ),

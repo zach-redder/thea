@@ -36,3 +36,4 @@ next number, and never rewrite an accepted ADR; supersede it with a new one.
 | [0028](0028-attentive.md) | Knowing who's meant, following up, getting things ready, protocols, learning when to be quiet |
 | [0029](0029-how-she-talks.md) | Reacting at once, a tone that fits, panels that follow what she says, a backup voice |
 | [0030](0030-jobs-and-the-workshop.md) | Long jobs with visible progress that survive a restart, and a workshop collected by code |
+| [0031](0031-both-ends-of-the-day.md) | A morning word and an evening wrap-up, connections, pointing, learned jokes, one opinion |

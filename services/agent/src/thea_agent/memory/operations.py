@@ -26,9 +26,19 @@ class MemoryOp(BaseModel):
     ask_after: bool = False
 
 
+class Jokes(BaseModel):
+    landed: list[str] = Field(
+        default_factory=list,
+        description="THEA's jokes they laughed at, quoted back or played along with, a few words each",
+    )
+    flat: int = Field(default=0, description="How many of THEA's jokes they ignored or were annoyed by")
+    stressed: bool = Field(default=False, description="They were clearly stressed, upset or worried")
+
+
 class Extraction(BaseModel):
     summary: str = Field(description="One plain sentence: what this conversation was about")
     operations: list[MemoryOp] = Field(default_factory=list)
+    jokes: Jokes = Field(default_factory=Jokes)
 
 
 # What the model fills in. One list per operation, each with its own required fields: a flat
@@ -65,6 +75,7 @@ class ExtractionOutput(BaseModel):
     corrections: list[CorrectionItem] = Field(default_factory=list, description="Existing memories now wrong")
     forget: list[int] = Field(default_factory=list, description="ids of existing memories to forget")
     links: list[LinkItem] = Field(default_factory=list, description="Existing memories about a directory entry")
+    jokes: Jokes = Field(default_factory=Jokes, description="How THEA's humor went down")
 
     def to_extraction(self) -> Extraction:
         ops = [
@@ -96,12 +107,12 @@ class ExtractionOutput(BaseModel):
                 for r in self.remember
             ),
         ]
-        return Extraction(summary=self.summary, operations=ops)
+        return Extraction(summary=self.summary, operations=ops, jokes=self.jokes)
 
     @classmethod
     def from_extraction(cls, extraction: Extraction) -> ExtractionOutput:
         """The inverse, for tests and fakes that describe results as operations."""
-        out = cls(summary=extraction.summary)
+        out = cls(summary=extraction.summary, jokes=extraction.jokes)
         for op in extraction.operations:
             if op.op == "remember":
                 out.remember.append(

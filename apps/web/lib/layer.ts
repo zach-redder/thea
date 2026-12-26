@@ -64,6 +64,8 @@ export const snap = ({ x, y }: Point, side: Side) => void invoke('layer_snap', {
 /** Clicks there with the real mouse. `asking`: a question of hers is open, which a hand can't answer. */
 export const tap = ({ x, y }: Point, how: 'once' | 'right', asking: boolean) =>
   void invoke('layer_tap', { x, y, how, asking })
+/** Where the hand points, for "what's this?". */
+export const point = ({ x, y }: Point) => void invoke('layer_point', { x, y })
 /** Scrolls what's there: 120 is one notch of a wheel. */
 export const roll = ({ x, y }: Point, by: number) => void invoke('layer_roll', { x, y, by })
 

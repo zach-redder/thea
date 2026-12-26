@@ -17,6 +17,12 @@ const SWITCHES: { key: keyof Attention; label: string; on: string; off: string }
     off: 'She works out whether you mean her. When it’s unclear, that one sentence goes to Claude to decide.',
   },
   {
+    key: 'bookends',
+    label: 'Starts and ends the day',
+    on: 'A word about the day when you sit down in the morning, and a short wrap-up in the evening.',
+    off: 'She lets the day begin and end by itself.',
+  },
+  {
     key: 'prepares',
     label: 'Gets things ready',
     on: 'Opens your files before something on your calendar, and leaves replies in your Gmail drafts. She never sends one.',
@@ -93,12 +99,12 @@ export function LearnedCard() {
   }
 
   if (state === 'unpaired') return null
-  const nothing = data && !data.remarks.length && !data.wrong && !data.missed
+  const nothing = data && !data.remarks.length && !data.wrong && !data.missed && !data.jokes.length
   return (
     <section aria-labelledby="learned" className="flex flex-col gap-4 frame p-5">
       <div className="flex flex-col gap-1">
         <h2 id="learned" className="font-semibold">
-          What she has learned about speaking up
+          What she has learned about speaking up and joking
         </h2>
         <p className="text-sm text-muted">
           Remarks you answer come more often, ones you ignore less. “Not now” buys you an hour of
@@ -133,6 +139,16 @@ export function LearnedCard() {
         <p className="text-sm text-muted">
           Answered when you didn’t mean her: {data.wrong}. Missed when you did: {data.missed}.
         </p>
+      )}
+      {data && data.jokes.length > 0 && (
+        <div className="flex flex-col gap-1 text-sm">
+          <h3 className="text-muted">Running jokes</h3>
+          <ul className="flex flex-col gap-1">
+            {data.jokes.map((joke) => (
+              <li key={joke}>{joke}</li>
+            ))}
+          </ul>
+        </div>
       )}
       {data && !nothing && (
         <button

@@ -72,7 +72,7 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
             brief=built.brief,
             nudges=built.nudges,
             jobs=built.jobs,
-            preparing=(built.preparing, built.mail_drafts),
+            preparing=(built.preparing, built.mail_drafts, built.bookends),
             moments=built.moments,
             recording=built.transcripts,
             on=lambda: _switched_on(built),

@@ -154,7 +154,8 @@ async def test_without_a_topic_there_is_a_choice(filled: Session, db_session_fac
     assert shown[0].topic is None
     panels = {p.id: p for p in shown[0].panels}
     assert [r.topic for r in panels["projects"].rows] == ["projects:Kite"]
-    assert {"health", "wardrobe", "home"} <= {r.topic for r in panels["areas"].rows}
+    areas = {r.topic for r in panels["areas"].rows}
+    assert "health" in areas and "skills" not in areas  # nothing on record there, so nothing to press
 
 
 async def test_health_is_numbers_with_their_days(

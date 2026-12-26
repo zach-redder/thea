@@ -198,6 +198,23 @@ rest is a note on the desktop. The switch "Speaks up by herself", quiet hours, d
 - `runtime/mail_drafts.py`: every ten minutes she looks at new unread mail from people. The model sees one email and a first name,
   has no tools, and answers with a draft or nothing. Code decides who it goes to: whoever wrote. Each email once, 15 a day.
 
+### Both ends of the day, and connections
+
+[ADR 0031](decisions/0031-both-ends-of-the-day.md). `runtime/bookends.py`, each at most once a day while Zach is at the PC:
+
+- **Morning** (5 to 11): a word about the day, with the day on the screen. Not after a hello at sign-in, which is the same thing.
+- **Evening** (from 21:00, or an hour before the quiet hours): what got done, what's open, how tomorrow starts, with tomorrow on the screen.
+- **A connection** (9 to 20, after ten minutes at it): two facts from different areas that change each other, and a suggestion.
+
+"Starts and ends the day" in Settings switches the first two off. Changed `prompts/bookend.md`, `morning.md`, `evening.md`, `connect.md`
+or the jokes part of `memory/prompts/extraction.md`? Run `pytest -m live -s services/agent/tests/persona/test_bookends_live.py`.
+
+### Jokes
+
+`runtime/humor.py` keeps up to six running jokes that landed, for 45 days, and counts the ones that fell flat. Both come from
+the same look at a finished conversation that finds memories. They go with the live context, never into the cached prompt.
+After a stressed conversation she leaves jokes out for twelve hours.
+
 ### When to be quiet
 
 `runtime/reception.py` counts each remark as answered (Zach says something within two minutes) or ignored, by kind and part of the

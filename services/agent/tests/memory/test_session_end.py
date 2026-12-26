@@ -13,10 +13,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from thea_agent.channels.base import ChannelKind
 from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.memory.extraction import Extractor
-from thea_agent.memory.operations import Extraction, ExtractionOutput, MemoryOp
+from thea_agent.memory.operations import Extraction, ExtractionOutput, Jokes, MemoryOp
 from thea_agent.memory.retrieval import Retriever
 from thea_agent.memory.session_end import MAX_EXTRACTION_ATTEMPTS, SessionCloser
 from thea_agent.memory.writer import MemoryWriter
+from thea_agent.runtime import humor
 from thea_agent.runtime.loop import TurnRunner, TurnStarted
 from thea_db.db import transaction
 from thea_db.models.thea import Config
@@ -238,3 +239,18 @@ async def test_repeated_extraction_failures_stop_retrying(
     assert (given_up.conversation_id, given_up.skipped) == (cid, "extraction_failed")
     assert len(llm.calls) == MAX_EXTRACTION_ATTEMPTS
     assert await c.sweep(now=later) == []  # closed: no further calls
+
+
+async def test_the_jokes_of_a_conversation_are_learned_from_unless_it_was_private(
+    config_row: None, db_session: Session, db_session_factory: sessionmaker[Session], store: SessionStore
+) -> None:
+    first = conversation(db_session_factory, ("user", "Toast is burnt."), ("assistant", "The toaster is plotting."))
+    llm = FakeStructured(
+        Extraction(summary="Toast.", jokes=Jokes(landed=["The toaster is plotting"])), Extraction(summary="More toast.")
+    )
+    await closer(db_session_factory, store, llm).close(first, now=DAY1 + timedelta(hours=3))
+    assert humor.read(db_session, DAY1 + timedelta(hours=4)).bits == ("The toaster is plotting",)
+
+    second = conversation(db_session_factory, ("user", "Toast again."))
+    await closer(db_session_factory, store, llm).close(second, now=DAY1 + timedelta(hours=8))
+    assert "The toaster is plotting" in llm.calls[1][0].messages[0]["content"]  # so it's recognized, not kept twice

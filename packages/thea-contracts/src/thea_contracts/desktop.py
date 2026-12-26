@@ -20,7 +20,7 @@ MAX_IMAGE_CHARS = 6_000_000
 class DesktopAction(StrEnum):
     OPEN = "open"  # {kind: file|app|url, target}
     READ = "read"  # {what: clipboard|active_window}
-    SCREENSHOT = "screenshot"  # {screen?}, 1 is the main one
+    SCREENSHOT = "screenshot"  # {screen?, near?: "pointer"}, 1 is the main one
     COMMAND = "command"  # {command, folder?}
     INPUT = "input"  # {steps: [...]}, in the pixels of the last screenshot
     CODE = "code"  # {folder, task}: a Claude Code session, reported when it ends

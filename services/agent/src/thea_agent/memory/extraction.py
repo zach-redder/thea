@@ -8,6 +8,7 @@ the writer still validates every operation.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from functools import cache
 from pathlib import Path
@@ -61,6 +62,7 @@ def render_input(
     entities: list[Entity],
     now: datetime,
     timezone: str | None,
+    bits: Sequence[str] = (),
 ) -> str:
     today = _local(now, timezone)
     # Spelled out so relative dates ("Friday", "tomorrow") never depend on the model's arithmetic.
@@ -83,6 +85,10 @@ def render_input(
         when = _local(m.occurred_at, timezone) if m.occurred_at else None
         lines.append(_json({"id": m.id, "date": f"{when.day} {when:%b %Y}" if when else None, "text": m.content}))
     parts.append("\n".join(lines) or "(none)")
+
+    if bits:
+        parts.append("## Running jokes")
+        parts.append("\n".join(_json({"text": b}) for b in bits))
 
     parts.append("## Conversation")
     parts.append(
@@ -113,6 +119,7 @@ class Extractor:
         now: datetime,
         timezone: str | None,
         model: str,
+        bits: Sequence[str] = (),
     ) -> Extraction:
         request = ClaudeRequest(
             system=[{"type": "text", "text": extraction_prompt()}],
@@ -120,7 +127,12 @@ class Extractor:
                 {
                     "role": "user",
                     "content": render_input(
-                        transcript=transcript, candidates=candidates, entities=entities, now=now, timezone=timezone
+                        transcript=transcript,
+                        candidates=candidates,
+                        entities=entities,
+                        now=now,
+                        timezone=timezone,
+                        bits=bits,
                     ),
                 }
             ],

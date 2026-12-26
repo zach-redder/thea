@@ -413,8 +413,10 @@ export type Learned = {
   remarks: { kind: string; answered: number; ignored: number; willing: number }[]
   wrong: number
   missed: number
+  /** Running ones that landed. */
+  jokes: string[]
 }
-export type Attention = { nameOnly: boolean; prepares: boolean }
+export type Attention = { nameOnly: boolean; bookends: boolean; prepares: boolean }
 
 export type Preference = { id: number; text: string }
 

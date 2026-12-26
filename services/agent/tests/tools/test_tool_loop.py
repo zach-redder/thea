@@ -900,3 +900,36 @@ async def test_words_not_for_her_are_gone_even_if_she_was_cut_off_before_thinkin
     assert isinstance(started, TurnStarted)
     await turn.aclose()  # type: ignore[attr-defined]
     assert conversation_repo.list_messages(db_session, started.session_id, limit=9) == []
+
+
+@pytest.mark.parametrize(
+    ("said", "channel", "near"),
+    [
+        ("What's this?", ChannelKind.VOICE, True),
+        ("hey thea, fix this please", ChannelKind.VOICE, True),
+        ("What's this, where I'm pointing?", ChannelKind.WEB, True),
+        ("What's this?", ChannelKind.WEB, None),
+        ("what's this about a party on friday", ChannelKind.VOICE, None),
+        ("what's wrong with this code", ChannelKind.VOICE, False),
+    ],
+)
+async def test_whats_this_means_what_is_under_the_pointer(
+    said: str,
+    channel: ChannelKind,
+    near: bool | None,
+    config_row: None,
+    db_session_factory: sessionmaker[Session],
+    redis_async: AsyncRedis,
+) -> None:
+    looked: list[dict[str, Any]] = []
+
+    async def picture(args: dict[str, Any], ctx: ToolContext) -> str:
+        looked.append(args)
+        return ToolOutput("The screen.", "aW1n")
+
+    schema = {"type": "object", "properties": {"near": {"type": "string"}}}
+    llm = ScriptedLLM("A missing bracket.", "OK")
+    registry = ToolRegistry([ToolSpec("desktop_screenshot", "reading", "See.", schema, picture)])
+    runner, _ = make_runner(db_session_factory, redis_async, llm, registry)
+    _ = [e async for e in runner.run(said, channel=channel)]
+    assert looked == ([] if near is None else [{"near": "pointer"} if near else {}])

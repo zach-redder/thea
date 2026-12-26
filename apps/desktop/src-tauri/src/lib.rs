@@ -33,6 +33,7 @@ pub fn run() {
             layer::layer_hide,
             layer::layer_tune,
             layer::layer_hands,
+            layer::layer_point,
             layer::layer_grab,
             layer::layer_carry,
             layer::layer_snap,

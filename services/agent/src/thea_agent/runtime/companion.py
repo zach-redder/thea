@@ -27,6 +27,7 @@ from thea_agent.channels.base import ChannelKind
 from thea_agent.channels.live import LiveFeed, LiveRemark
 from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.memory.extraction import StructuredLLM
+from thea_agent.runtime import humor
 from thea_agent.runtime.context_builder import (
     ClaudeRequest,
     LiveContext,
@@ -35,6 +36,7 @@ from thea_agent.runtime.context_builder import (
     build_request,
     clean_awareness_text,
 )
+from thea_agent.runtime.humor import Humor
 from thea_agent.runtime.loop import CONTINUITY_WINDOW
 from thea_agent.runtime.persona_guard import find_banned
 from thea_agent.runtime.prompt_loader import load_layers
@@ -90,6 +92,7 @@ class Situation:
     turns: list[Turn]
     active_since: datetime | None = None
     known: tuple[str, ...] = ()
+    humor: Humor = Humor()
 
 
 def _utc_now() -> datetime:
@@ -126,7 +129,7 @@ class Companion:
         clock: Callable[[], datetime] = _utc_now,
     ) -> None:
         self.factory = factory
-        self._store = store
+        self.store = store
         self._redis = redis
         self._llm = llm
         self._live = live
@@ -222,18 +225,20 @@ class Companion:
             return False
         return await self.bring_up(text, "screen", situation.config, now)
 
-    async def bring_up(self, text: str, kind: str, config: ConfigSnapshot, now: datetime) -> bool:
+    async def bring_up(
+        self, text: str, kind: str, config: ConfigSnapshot, now: datetime, *, outside: bool = False
+    ) -> bool:
         """Out loud if that's all right now, else as a note on the desktop. False: not any more.
 
         `kind` is what she learns by: whether he answers remarks like it."""
-        if not await self.keep(text, config, now):
+        if not await self.keep(text, config, now, outside=outside):
             return False
         if not await self._speak(text, config, now):
             await self._note("THEA", text)
         await self.reception.said(kind, self._clock())  # he can only answer once he has heard it
         return True
 
-    async def keep(self, text: str, config: ConfigSnapshot, now: datetime) -> bool:
+    async def keep(self, text: str, config: ConfigSnapshot, now: datetime, *, outside: bool = False) -> bool:
         """Something she said by herself: into the conversation and onto every screen. False: not any more."""
         session_id = await asyncio.to_thread(self._save, text, config, now)
         if session_id is None:
@@ -241,10 +246,10 @@ class Companion:
         await self._redis.set("companion:said", "1", px=int(BETWEEN_REMARKS.total_seconds() * 1000))
         self._last_said = now
         # Without a cached history the next turn reads all of it from the database, this included.
-        if await self._store.get_turns(session_id) is not None:
-            await self._store.append_turn(session_id, StoredTurn("assistant", text))
-        await self._store.set_current(session_id, channel=ChannelKind.DESKTOP.value)
-        await self._store.add_remark(session_id, text)
+        if await self.store.get_turns(session_id) is not None:
+            await self.store.append_turn(session_id, StoredTurn("assistant", text))
+        await self.store.set_current(session_id, channel=ChannelKind.DESKTOP.value)
+        await self.store.add_remark(session_id, text, outside=outside)
         self._live.publish(LiveRemark(session_id=session_id, text=text))
         return True
 
@@ -265,7 +270,14 @@ class Companion:
                 return None
             layers = load_layers(session, ["proactive"])
             turns = [Turn(m.role, m.content) for m in rows]
-            return Situation(config, layers, turns, mode_repo.since(session), record_repo.known(session).lines)
+            return Situation(
+                config,
+                layers,
+                turns,
+                mode_repo.since(session),
+                record_repo.known(session).lines,
+                humor.read(session, now),
+            )
 
     async def may_speak(self, now: datetime) -> bool:
         """Whether her last remark is long enough ago."""
@@ -338,6 +350,7 @@ class Companion:
             timezone=situation.config.timezone,
             location=situation.config.location,
             known=situation.known,
+            humor=situation.humor,
         )
         return build_request(situation.layers, ChannelKind.DESKTOP, live, history=[], user_message="\n".join(parts))
 

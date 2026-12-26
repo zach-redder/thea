@@ -513,6 +513,8 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
 ### Tasks
 - [x] Speaker enrollment (`input/voiceprint.py`, a card in Settings) and talking with guests without anything of Zach's (ADR 0021)
   ([ADR 0019](decisions/0019-knowing-his-voice.md)). Waits on Zach reading the text once.
+- [x] A morning word, an evening wrap-up, connections between areas, "what's this?" at the pointer, learned jokes, one opinion
+  ([ADR 0031](decisions/0031-both-ends-of-the-day.md)).
 - [ ] Go private by herself when guests are around (`privacy_mode`).
 - [x] Modes, phrases, transcripts, memory and records by voice, a status light and
   timings on the Health page ([modes-and-commands.md](modes-and-commands.md)).

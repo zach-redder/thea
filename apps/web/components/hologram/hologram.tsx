@@ -69,6 +69,7 @@ const WHEEL_FOLD_MS = 260
 const FLY_MS = 420
 const PROTOCOL_EVERY_MS = 60_000
 const LOOK = 'Take a look at my screen. What stands out?'
+const WHAT = 'What’s this, where I’m pointing?'
 // A click already on its way when a question appears can't be the answer.
 const ARM_MS = 700
 
@@ -366,6 +367,7 @@ export function Hologram() {
       keys(true)
     },
     look: () => conversation.sendTyped(LOOK),
+    what: () => conversation.sendTyped(WHAT),
     day: () => unfold({ kind: 'instrument', name: 'day' }),
     pc: () => unfold({ kind: 'instrument', name: 'pc' }),
     protocols: () => unfold({ kind: 'protocols' }),
