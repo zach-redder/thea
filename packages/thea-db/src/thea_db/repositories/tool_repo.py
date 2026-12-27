@@ -6,6 +6,7 @@ The row decides whether the group is offered at all (both it and its integration
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
@@ -108,23 +109,31 @@ def finish_call(
     )
 
 
+def _call(r: Any) -> ToolCallRow:
+    args = r["arguments"] or {}
+    return ToolCallRow(
+        id=r["id"],
+        conversation_id=r["conversation_id"],
+        tool=str(args.get("tool", "")),
+        arguments=dict(args.get("input") or {}),
+        status=r["status"],
+        approved_by=r["approved_by"],
+        output=(r["result"] or {}).get("output"),
+        created_at=r["created_at"],
+    )
+
+
 def calls_for_conversation(session: Session, conversation_id: int) -> list[ToolCallRow]:
     rows = session.execute(
         select(_calls).where(_calls.c.conversation_id == conversation_id).order_by(_calls.c.id)
     ).mappings()
-    out = []
-    for r in rows:
-        args = r["arguments"] or {}
-        out.append(
-            ToolCallRow(
-                id=r["id"],
-                conversation_id=r["conversation_id"],
-                tool=str(args.get("tool", "")),
-                arguments=dict(args.get("input") or {}),
-                status=r["status"],
-                approved_by=r["approved_by"],
-                output=(r["result"] or {}).get("output"),
-                created_at=r["created_at"],
-            )
-        )
-    return out
+    return [_call(r) for r in rows]
+
+
+def done_since(session: Session, tools: Sequence[str], since: datetime) -> list[ToolCallRow]:
+    """What was really done with these tools, oldest first."""
+    named = _calls.c.arguments["tool"].astext.in_(tools)
+    rows = session.execute(
+        select(_calls).where(named, _calls.c.status == "done", _calls.c.created_at >= since).order_by(_calls.c.id)
+    ).mappings()
+    return [_call(r) for r in rows]

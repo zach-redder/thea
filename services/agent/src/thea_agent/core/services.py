@@ -15,7 +15,7 @@ from datetime import UTC, datetime, time, timedelta
 from functools import partial
 from importlib.metadata import version
 from pathlib import Path
-from typing import Annotated, Protocol
+from typing import Annotated, Any, Protocol
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -38,7 +38,7 @@ from thea_agent.channels.live import (
     LiveRemark,
     LiveShow,
 )
-from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, send_web_push
+from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, notify_tools, send_web_push
 from thea_agent.channels.voice import RoomVoice, VoiceClient, VoiceUnavailable
 from thea_agent.core.config import Settings
 from thea_agent.core.machine import machine_lines, read_machine
@@ -51,6 +51,7 @@ from thea_agent.integrations.gmail import GROUP as GMAIL_GROUP
 from thea_agent.integrations.gmail import Gmail
 from thea_agent.integrations.google_calendar import GROUP as CALENDAR_GROUP
 from thea_agent.integrations.google_calendar import CalendarSync, Event, GoogleCalendar, OwnEvents
+from thea_agent.integrations.home_assistant import GROUP as HOME_GROUP
 from thea_agent.integrations.home_assistant import HomeAssistant
 from thea_agent.integrations.keys import ConnectorKeys
 from thea_agent.integrations.oauth import AppKeys, OAuthAccounts
@@ -67,25 +68,28 @@ from thea_agent.memory.session_end import SessionCloser
 from thea_agent.memory.tools import memory_tools
 from thea_agent.memory.transcripts import Transcripts, transcript_tools
 from thea_agent.memory.writer import Embedder, MemoryWriter, make_voyage
+from thea_agent.runtime import switches
 from thea_agent.runtime.addressed import Judge
 from thea_agent.runtime.answers import Answers
 from thea_agent.runtime.arrival import Arrival
 from thea_agent.runtime.bookends import Bookends, Picture, picture
+from thea_agent.runtime.catchup import Catchup
 from thea_agent.runtime.companion import Companion, quiet_hours
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.guests import Guests
 from thea_agent.runtime.jobs import Job, JobRows, Jobs, Report, job_tools
 from thea_agent.runtime.loop import CONTINUITY_WINDOW, LLM, TurnRunner
 from thea_agent.runtime.mail_drafts import MailDrafts
+from thea_agent.runtime.missed import bring_up_lights, missed, on_the_calendar
 from thea_agent.runtime.modes import mode_tool
 from thea_agent.runtime.moments import Moments
 from thea_agent.runtime.offers import Offers
 from thea_agent.runtime.preferences import preference_tools
 from thea_agent.runtime.preparing import Preparing, find_files, open_on_pc
 from thea_agent.runtime.protocols import Protocols, protocol_tools
-from thea_agent.runtime.reactions import Reactions
 from thea_agent.runtime.reception import Reception
 from thea_agent.runtime.reflexes import Reflexes
+from thea_agent.runtime.routines import Routines
 from thea_agent.runtime.whereabouts import Whereabouts
 from thea_agent.runtime.workshop import Sources, Workshop, workshop_tool
 from thea_agent.scheduler.brief import MorningBrief
@@ -103,7 +107,7 @@ from thea_agent.tools.desktop import app_opener, desktop_tools
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolStarted
 from thea_agent.tools.registry import ToolContext, ToolFailure
 from thea_agent.tools.views import BuiltInView, show_tool
-from thea_contracts import Delivery, DesktopAction
+from thea_contracts import Caution, Delivery, DesktopAction
 from thea_db.awareness_store import AwarenessStore
 from thea_db.control_store import ControlStore
 from thea_db.db import make_engine, make_session_factory, transaction
@@ -173,13 +177,14 @@ class AppServices:
     nudges: Nudges
     bookends: Bookends
     moments: Moments
+    catchup: Catchup
+    routines: Routines
     arrival: Arrival
     answers: Answers
     # Who is talking in the room right now, and with which voice, so a question on the PC can be said there too.
     room_voice: tuple[RoomVoice, str] | None = None
     answering: Answering | None = None  # the newest spoken turn
     answering_guest: Answering | None = None  # and the newest answer to someone who isn't surely Zach
-    reactions: Reactions = field(default_factory=Reactions)
     background: set[asyncio.Task[None]] = field(default_factory=set)  # answers being given in a room
 
 
@@ -187,6 +192,8 @@ logger = logging.getLogger(__name__)
 
 HTTP_TIMEOUT_S = 10.0
 REPORT_TTL_S = 4 * 60 * 60
+GLANCE_S = 6.0
+AHEAD_DAYS, MAX_AHEAD = 7, 20
 MAX_PLACES = 4
 DEFAULT_TRANSCRIPTS_DIR = Path.home() / "Documents" / "THEA" / "Transcripts"
 DEFAULT_WEB_URL = "http://localhost:3000"
@@ -345,6 +352,7 @@ def assemble_services(
         *habit_tools(habits),
         stats_tool(stats),
         *reminder_tools(reminders),
+        *notify_tools(notifier),
         *desktop_tools(desktop),
         *memory_tools(session_factory, writer, retriever),
         *preference_tools(session_factory),
@@ -503,8 +511,12 @@ def assemble_services(
         reception=reception,
         hushed=protocols.quiet,
         clock=clock,
+        glance=lambda: glance(),
+        knows=lambda now: coming_up(now),
     )
     offers = protocols.offers = Offers(companion, protocols, live, clock=clock)
+    routines = Routines(offers, protocols, companion)
+    protocols.on_begun = routines.happened
 
     async def can_speak() -> bool:
         try:
@@ -525,6 +537,87 @@ def assemble_services(
     async def coming_events(begin: datetime, end: datetime) -> list[Event]:
         return await on_calendar(begin, end, None)
 
+    async def signed_out() -> list[str]:
+        def read() -> list[str]:
+            with transaction(session_factory) as session:
+                found = integration_repo.list_integrations(session)
+            return [i.name for i in found if i.enabled and i.status == "expired"]
+
+        return await asyncio.to_thread(read)
+
+    async def glance() -> str | None:
+        """The window he's in, as a picture. The app refuses what's private, and nothing of it is kept."""
+
+        def wanted() -> bool:
+            with transaction(session_factory) as session:
+                return switches.is_on(session, switches.LOOKS)
+
+        if not desktop.allows(DesktopAction.SCREENSHOT) or not await asyncio.to_thread(wanted):
+            return None
+        try:
+            result = await desktop.ask(
+                DesktopAction.SCREENSHOT, {"near": "front"}, since=clock(), limit_s=GLANCE_S, caution=Caution.NONE
+            )
+        except ToolFailure:
+            return None
+        return None if isinstance(result, str) or result.status != "done" else result.image
+
+    async def coming_up(now: datetime) -> list[str]:
+        """What's on the screen may clash with it."""
+        config = await asyncio.to_thread(read_config)
+        zone = (config.timezone if config else None) or "UTC"
+        try:
+            events = await coming_events(now, now + timedelta(days=AHEAD_DAYS))
+        except Exception as err:  # a look without the calendar is still a look
+            logger.warning("couldn't read what's coming up (%s)", type(err).__name__)
+            return []
+        return on_the_calendar(events, zone)[:MAX_AHEAD]
+
+    async def new_mail(since: datetime) -> list[dict[str, Any]]:
+        if not await usable(GMAIL_GROUP):
+            return []
+        return await Gmail(accounts, http).search(f"in:inbox is:unread after:{int(since.timestamp())}", full=True)
+
+    async def while_away(since: datetime, now: datetime) -> list[str]:
+        config = await asyncio.to_thread(read_config)
+        return await missed(
+            since,
+            now,
+            timezone=(config.timezone if config else None) or "UTC",
+            imperial=config is not None and config.units == "imperial",
+            jobs=jobs.all,
+            reminders=to_remind,
+            events=coming_events,
+            mail=new_mail,
+            broken=signed_out,
+        )
+
+    async def lights_up(percent: int) -> None:
+        if home.configured and await usable(HOME_GROUP):
+            await bring_up_lights(home, percent)
+
+    async def came_home() -> datetime | None:
+        place = (await phone.read()).get("place")
+        return place.since if place is not None and str(place.value).strip().casefold() == "home" else None
+
+    catchup = runner.away = Catchup(
+        companion,
+        redis,
+        extraction_llm,
+        missed=while_away,
+        lights=lights_up,
+        came_home=came_home,
+        show_day=lambda: live.publish(LiveShow(view=BuiltInView(name="day"))),
+        switched=switched,
+        clock=clock,
+    )
+    companion.on_here = catchup.arrived
+
+    async def signing_in() -> list[str]:
+        """The report when the PC starts has what he missed in it, so it isn't told twice."""
+        lines, away = await asyncio.gather(facts(), catchup.news(clock()))
+        return [*lines, *(f"While they were away: {line}" for line in (away.lines if away else ()))]
+
     async def facts() -> list[str]:
         """What she reports when the PC starts. Event titles stay out: it's said out loud."""
         now = clock()
@@ -543,12 +636,7 @@ def assemble_services(
         if due := sum(1 for h in day.habits if h.stats.due and not h.stats.today):
             lines.append(f"Habits still to do today: {due}.")
 
-        def broken() -> list[str]:
-            with transaction(session_factory) as session:
-                found = integration_repo.list_integrations(session)
-            return [i.name for i in found if i.enabled and i.status == "expired"]
-
-        lines += [f"{name} signed itself out and needs signing in again." for name in await asyncio.to_thread(broken)]
+        lines += [f"{name} signed itself out and needs signing in again." for name in await signed_out()]
         if (weather := registry.get("get_weather")) is not None:
             config = await asyncio.to_thread(read_config)
             if config is not None and config.location:
@@ -658,14 +746,16 @@ def assemble_services(
             companion, redis, extraction_llm, look=whole_day, show=lambda view: live.publish(LiveShow(view=view))
         ),
         moments=Moments(companion, redis, extraction_llm, facts=facts),
+        catchup=catchup,
+        routines=routines,
         arrival=Arrival(
             session_factory,
             redis,
             extraction_llm,
-            facts=facts,
+            facts=signing_in,
             can_speak=can_speak,
             busy=in_the_middle_of_something,
-            keep=companion.keep,
+            keep=partial(companion.keep, outside=True),  # subjects of mail may be in it
             say=say,
             note=desktop.note,
             show_day=lambda: live.publish(LiveShow(view=BuiltInView(name="day"))),
@@ -720,8 +810,10 @@ def build_services(settings: Settings) -> AppServices:
 
 async def close_services(services: AppServices) -> None:
     await services.companion.close()
+    await services.catchup.close()
     await services.offers.close()
     await services.jobs.close()
+    await services.notifier.close()
     for task in services.background:
         task.cancel()
     await asyncio.gather(*services.background, return_exceptions=True)

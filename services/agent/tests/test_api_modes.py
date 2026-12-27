@@ -487,7 +487,7 @@ def test_protocols_are_started_ended_and_removed_from_the_dashboard(
     client = make(fake_llm([]))
     listed = client.get("/api/v1/protocols").json()
     assert listed["active"] is None and {"focus", "movie night"} <= {i["name"] for i in listed["items"]}
-    assert "Clear the windows away" in listed["items"][1]["steps"]
+    assert "Clear the windows away" in next(i for i in listed["items"] if i["name"] == "movie night")["steps"]
     said = client.post("/api/v1/protocols/run", json={"name": "movie night"}).json()["said"]
     assert said.startswith("Movie night")
     assert client.get("/api/v1/protocols").json()["active"] == "movie night"
@@ -533,14 +533,21 @@ def test_she_can_be_told_to_wait_for_her_name(make: Callable[..., TestClient], f
         "bookends": True,
         "prepares": True,
         "offers": True,
+        "catch_up": True,
+        "routines": True,
+        "looks": True,
     }
-    client.post("/api/v1/attention", json={"name_only": True, "bookends": False, "prepares": False, "offers": False})
-    assert client.get("/api/v1/attention").json() == {
+    changed = {
         "name_only": True,
         "bookends": False,
         "prepares": False,
         "offers": False,
+        "catch_up": False,
+        "routines": False,
+        "looks": False,
     }
+    client.post("/api/v1/attention", json=changed)
+    assert client.get("/api/v1/attention").json() == changed
     assert client.get("/api/v1/voice/room").json()["name_only"] is True
 
 

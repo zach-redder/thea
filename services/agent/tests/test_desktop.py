@@ -438,7 +438,7 @@ def test_the_app_says_what_he_is_in_only_while_it_gives_access(make_client: Call
     seen: list[tuple[str, str]] = []
     offered: list[tuple[str, str, bool]] = []
     services.offers.noticed = lambda app, title, game: offered.append((app, title, game))
-    services.companion.noticed = lambda app, title: seen.append((app, title))
+    services.companion.noticed = lambda app, title, game: seen.append((app, title))
     services.companion.forget = lambda: seen.append(("", ""))
     focus = {"kind": "desktop_focus", "app": "excel.exe", "title": "Budget", "game": True}
     with client.websocket_connect("/api/v1/desktop") as ws:

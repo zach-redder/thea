@@ -61,7 +61,7 @@ async def test_the_model_decides_with_the_conversation_as_data(judge: Desk, db_s
     assert await it.meant(SAID, NOW + 40 * SECOND)
     prompt = str(model.asked[0].messages[-1]["content"])
     assert SAID in prompt and prompt.count("</talk>") == 1
-    model.sure = 0.5
+    model.sure = 0.45
     assert not await it.meant(SAID, NOW)
 
 
@@ -84,7 +84,7 @@ async def test_mistakes_move_the_bar_both_ways(judge: Desk) -> None:
     it, model, reception, _ = judge
     model.sure = 0.65
     assert await it.meant(SAID, NOW)
-    for _ in range(2):
+    for _ in range(4):
         await reception.count("hearing:wrong", NOW)
     assert not await it.meant(SAID, NOW)
     for _ in range(4):
@@ -129,3 +129,12 @@ def test_the_words_for_it() -> None:
         assert not_for_her(said), said
     for said in ("Not you again", "What are you talking about", "I was talking to you"):
         assert not not_for_her(said), said
+
+
+async def test_she_is_told_who_else_was_talking(judge: Desk) -> None:
+    it, model, _, _ = judge
+    await it.meant(SAID, NOW, company=True, sure_voice=False)
+    asked = model.asked[0].messages[0]["content"]
+    assert "Someone else was talking" in asked and "too little to be sure" in asked
+    await it.meant(SAID, NOW)
+    assert "Someone else" not in model.asked[1].messages[0]["content"]

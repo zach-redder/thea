@@ -8,6 +8,8 @@ logged. Meant for her is:
 - what only an assistant can do ("what's on my calendar"), on a call too;
 - once Zach's voice is learned, and nobody else is there or on a call: that voice saying something that sounds meant
   for her, or might be (the agent then looks at it once more, ADR 0028);
+- what clearly sounds like a request, although it isn't surely his voice or someone else was just talking: the agent
+  looks at that once more too, because silence is worse than a "who was that?" (ADR 0034);
 - "stop", whenever it's said;
 - one of Zach's phrases, but only on its own after a quiet moment.
 While a transcript runs, everything said is passed on as text, because Zach asked for that.
@@ -45,8 +47,10 @@ QUIET_S = 4.0  # a phrase without her name counts only after this much silence
 FOLLOW_UP_SURE = 0.9  # no name was said, but it's an answer to something she said
 UNCALLED_SURE = 0.87  # it's Zach, it sounds meant for her, but nobody said so
 WARM_S = 60.0  # this long after talking with her, what he says is probably still for her
-HIS_S = 15 * 60.0  # this long after his voice was recognized, words too short to tell are his too, unless others talk
+HIS_S = 2 * 3600.0  # this long after his voice was recognized, words too short to tell are his too, unless others talk
 COMPANY_S = 30.0  # someone else spoke this recently: he's probably talking with them
+ALONE_S = 10 * 60.0  # nobody else for this long, so a voice that's probably his is his
+LOOK_AGAIN = 0.79  # clear enough as a request, but not who it's from or for: the agent decides
 CONTINUE_S = 6.0  # how long after a request more of it may follow, if she hasn't begun to answer
 PEEK_S = 0.5  # how often to look at what's being said over her
 FOR_HER, CLEARLY_FOR_HER = 0.5, 0.8  # how sure to be: when it's their turn, and when it's hers
@@ -158,6 +162,7 @@ class Listener:
         self._peek_voice: Future[Who | None] | None = None
         self._next_peek = 0.0
         self._warm_until = self._company_until = self._his_until = 0.0
+        self._other_last = -ALONE_S
         self._guest = False  # she's talking with someone who isn't surely Zach
         self._activity = activity
         self._doing: Doing = "idle"
@@ -322,6 +327,7 @@ class Listener:
         continues = heard.continues and guest == self._guest  # nobody adds to what another voice asked
         theirs = heard.broke_in or continues or (heard.expected and not heard.over_her)
         if who == "other" and not called and not (self._guest and theirs) and not _STOP.match(words):
+            self._let_pass("another voice")
             return
         uncalled = False
         if not called and not phrase and not (_HALT.match(words) and who != "other"):
@@ -331,6 +337,10 @@ class Listener:
                 if self._only_hers(who, words):
                     sure = DIRECT
                 elif not self._his_to_her(who, sure):
+                    if not self._worth_a_look(who, sure):
+                        self._let_pass(self._why(who, sure))
+                        return
+                    self._send(words, TriggerSource.AMBIENT, who, addressed=min(sure, LOOK_AGAIN), uncalled=True)
                     return
                 if sure < CLEARLY_FOR_HER and self._now >= self._warm_until:
                     # Nothing changes here: the agent looks at it first, and most of it isn't for her.
@@ -338,8 +348,10 @@ class Listener:
                     return
             elif guest and not self._speaker.asked_back:  # guests also talk with each other
                 if sure < CLEARLY_FOR_HER:
+                    self._let_pass("not clearly for her")
                     return
             elif sure < (FOR_HER if theirs or who == "owner" else CLEARLY_FOR_HER):
+                self._let_pass("her own echo or muttering")
                 return
         self._guest = guest
         said = request if request is not None else words
@@ -395,8 +407,33 @@ class Listener:
                 over_her=over_her,
                 addressed=addressed,
                 uncalled=uncalled,
+                company=uncalled and self._now < self._company_until,
             )
         )
+
+    @staticmethod
+    def _let_pass(why: str) -> None:
+        """Why, never what: being ignored without a trace can't be looked into."""
+        logger.info("let pass: %s", why)
+
+    def _why(self, who: Speaking | None, sure: float) -> str:
+        if self.name_only:
+            return "she only answers to her name"
+        if self.on_call:
+            return "on a call"
+        if sure < FOR_HER:
+            return "muttering"
+        if self._now < self._company_until:
+            return "someone else was talking"
+        return "not surely Zach's voice" if who != "owner" else "not clearly for her"
+
+    def _worth_a_look(self, who: Speaking | None, sure: float) -> bool:
+        """It sounds like a request, only it isn't clear from whom, or for whom."""
+        if self.on_call or self.name_only or sure < CLEARLY_FOR_HER:
+            return False
+        if self._now < self._company_until:
+            return who == "owner"
+        return who == "unclear"
 
     def _only_hers(self, who: Speaking | None, words: str) -> bool:
         """Something only she can do. On a call, or before she knows his voice, she needn't be called for it."""
@@ -421,9 +458,12 @@ class Listener:
             who = heard.voice.result()
         except Exception as err:
             logger.warning("couldn't tell whose voice it was (%s)", type(err).__name__)
+        if who == "likely":
+            who = "owner" if self._now - self._other_last >= ALONE_S else None
         if who == "owner":
             self._his_until = self._now + HIS_S
         elif who == "other":
+            self._other_last = self._now
             self._his_until = 0.0
             self._company_until = self._now + COMPANY_S
         elif self._knows() and self._now >= self._his_until:

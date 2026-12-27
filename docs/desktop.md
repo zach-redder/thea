@@ -170,19 +170,23 @@ sequenceDiagram
 
 While the app is connected and may use the PC, it tells the agent which window you
 are in: the program and the title, when it changes. Once you've stayed with
-something for 20 seconds, she may say one thing about it, and usually doesn't
-(`runtime/companion.py`, prompt in `runtime/prompts/companion.md`).
+something for 12 seconds, she may take one quiet look at that window and says something
+only when it matters (`runtime/companion.py`, [ADR 0034](decisions/0034-when-it-matters.md)).
 
-- **Limits:** a look at most every 4 minutes and 30 a day, a remark at most every
-  10 minutes, 3 a day out loud (the voice has a monthly allowance). The others show
-  in the conversation and as a notification.
+- **How much it matters** decides when: urgent at once, helpful from 3 minutes after the last
+  remark, an aside from 45.
+- **Limits:** the same window again after 4 minutes, 150 looks a day, 12 remarks a day out loud
+  (urgent ones go past that). The others show in the conversation and as a notification.
+- **The look** is a picture of that one window. It shows nothing on the screen, never asks, and is
+  neither stored nor logged. Games, private windows, banking, payment and sign-in pages are left out, by title.
+  Switch it off with "Sees what I'm doing"; she then has only the titles.
 - **Quiet** while you're talking to her, while a transcript runs, with do not
   disturb on, and in every mode but active. In the quiet hours in `thea.config`
   she shows it and doesn't say it.
 - **Kept on the PC:** private browser windows, sign-in and password pages, password
   managers, anything with "bank" in its title. This goes by the title, and a browser
   may not give a private window away there.
-- Titles go to Claude with that one question. They aren't stored or logged, and what was
+- Titles and looks go to Claude with that one question. They aren't stored or logged, and what was
   open during private, asleep or off is never told afterwards.
 - After a remark, using the PC in that conversation asks as it does once she has read the
   screen: a title someone else wrote may have led to it.

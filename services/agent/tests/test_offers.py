@@ -112,7 +112,7 @@ async def says(protocols: Protocols, text: str) -> str | None:
         (MOVIE, "movie night"),
         (("msedge.exe", "Prime Video: Dune", False), "movie night"),
         (("vlc.exe", "holiday.mkv - VLC media player", False), "movie night"),
-        (("Code.exe", "main.py - thea", False), "work time"),
+        (("Code.exe", "main.py - thea", False), "focus"),
         (("chrome.exe", "Netflix stock falls again - News", False), None),
         (("chrome.exe", "The steam engine - Wikipedia", False), None),
         (OTHER, None),
@@ -212,7 +212,7 @@ async def test_when_she_keeps_it_to_herself(desk: Set, db_session: Session) -> N
     switches.switch(db_session, switches.OFFERS, False, at=NOON)
     assert not await opens(offers, GAME)
     switches.switch(db_session, switches.OFFERS, True, at=NOON)
-    await protocols.begin("work time", ctx())
+    await protocols.begin("focus", ctx())
     assert not await opens(offers, GAME)  # one at a time
     await protocols.end(ctx())
     assert await opens(offers, GAME)

@@ -47,9 +47,12 @@ async def _switched_on(services: AppServices) -> bool:
 
 async def _report_in(services: AppServices, signed_in: datetime) -> None:
     try:
-        await services.arrival.greet(signed_in)
+        if await services.arrival.greet(signed_in):
+            await services.catchup.told()
     except Exception as err:  # nobody waits for this
         logger.warning("couldn't report in (%s)", type(err).__name__)
+    finally:
+        services.catchup.paused = False
 
 
 def create_app(settings: Settings | None = None, services: AppServices | None = None) -> FastAPI:
@@ -72,13 +75,14 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
             brief=built.brief,
             nudges=built.nudges,
             jobs=built.jobs,
-            preparing=(built.preparing, built.mail_drafts, built.bookends),
+            preparing=(built.catchup, built.preparing, built.mail_drafts, built.bookends, built.routines),
             moments=built.moments,
             recording=built.transcripts,
             on=lambda: _switched_on(built),
         )
         scheduler.start()
         if settings.thea_signed_in_at is not None:
+            built.catchup.paused = True
             greeting = asyncio.create_task(_report_in(built, settings.thea_signed_in_at))
             built.background.add(greeting)
             greeting.add_done_callback(built.background.discard)

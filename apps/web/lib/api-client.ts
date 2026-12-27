@@ -420,7 +420,15 @@ export type Learned = {
   /** Running ones that landed. */
   jokes: string[]
 }
-export type Attention = { nameOnly: boolean; bookends: boolean; prepares: boolean; offers: boolean }
+export type Attention = {
+  nameOnly: boolean
+  bookends: boolean
+  prepares: boolean
+  offers: boolean
+  catchUp: boolean
+  routines: boolean
+  looks: boolean
+}
 
 export type Preference = { id: number; text: string }
 

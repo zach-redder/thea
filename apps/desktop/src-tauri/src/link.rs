@@ -116,7 +116,7 @@ async fn session(app: &AppHandle, settings: &settings::Settings, token: &str) ->
                 Ok(FromAgent::DesktopCancel { request_id }) => cancelled.add(request_id),
                 Ok(FromAgent::DesktopAnswer { request_id, yes }) => ask::answered_aloud(app, &request_id, yes),
                 Ok(FromAgent::DesktopNote { title, body, tag }) => {
-                    if layer::note(app, &title, &body, &tag) {
+                    if layer::note(app, &title, &body, &tag) && !layer::for_windows_too(&tag) {
                         continue;
                     }
                     let _ = app.notification().builder().title(title).body(body).show();
@@ -217,6 +217,10 @@ async fn handle(
     // Read now, not when it connected: the tray switch counts from the next request on.
     let asks = plan.asks_there(&act::unsent(), caution, windows::place_in_front());
     let free = !asks && settings::load(app).is_some_and(|s| s.free);
+    if !free && matches!(plan, Plan::Glance) {
+        return end(Status::Error, "Looking by herself isn't allowed here.".into(), None);
+        // not worth a question
+    }
     if !free {
         let _ = send.send(ToAgent::DesktopAsking { request_id: id.into(), title: plan.title().into() });
         match ask::ask(app, id, &plan).await {
@@ -267,6 +271,7 @@ async fn perform(
         }
         Plan::ReadClipboard => blocking(act::clipboard).await.map(|text| (text, None)),
         Plan::ReadActiveWindow => windows::active().map(|title| (title, None)),
+        Plan::Glance => blocking(act::glance).await.map(|(text, picture)| (text, Some(picture))),
         Plan::Screenshot { pointer: true, .. } => {
             let (text, picture) = blocking(act::around_pointer).await?;
             act::looked();

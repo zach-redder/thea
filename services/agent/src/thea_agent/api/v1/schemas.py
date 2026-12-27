@@ -709,6 +709,9 @@ class AttentionSwitches(BaseModel):
     bookends: bool  # a word in the morning, a wrap-up in the evening
     prepares: bool  # she opens what he needs, and leaves replies in his drafts
     offers: bool  # she offers the protocol that goes with what he's doing
+    catch_up: bool  # when he's back: the lights, and what he missed
+    routines: bool  # she asks for what he usually does about now
+    looks: bool  # she sees what's in the window he's in, not just what it's called
 
 
 class RecordField(BaseModel):

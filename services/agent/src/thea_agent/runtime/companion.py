@@ -1,22 +1,24 @@
 """What she says unasked about what Zach is doing on the PC (docs/agent-runtime.md#proactivity).
 
-The desktop app says which window he's in. Once he has stayed with it for a bit, the fast model gets one look and
-may say one thing, or nothing, which is the usual answer. Everything here is about not being a nuisance: never
-over a conversation, a recording, do-not-disturb or a mode that isn't active, with a gap between remarks and a
-limit a day. Window titles are other people's words as often as his, so the model gets them as data, has no
-tools, and they are neither stored nor logged.
+The desktop app says which window he's in and lets her look into it (ADR 0034). Once he has stayed with it for a bit,
+the fast model says whether anything in it matters: urgent, helpful, an aside, or nothing, which is the usual answer.
+What does is looked at again by the better model before she says a word. The more it matters, the less she waits.
+Never over a conversation, a recording, do-not-disturb or a mode that isn't active. What's on the screen is other
+people's words as often as his, so the models get it as data, have no tools, and it's neither stored nor logged.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from collections import deque
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
@@ -49,15 +51,16 @@ from thea_db.session_store import Turn as StoredTurn
 
 logger = logging.getLogger(__name__)
 
-DWELL_S = 20.0  # passing through a window isn't doing something
-RETRY_S = 60.0
-BETWEEN_ASKING = timedelta(minutes=4)  # each look costs a model call
+DWELL_S = 12.0  # passing through a window isn't doing something
+RETRY_S = 45.0
+BETWEEN_ASKING = timedelta(seconds=75)  # each look costs a model call
+LOOK_AGAIN = timedelta(minutes=4)  # a page moves on under the same title
 BETWEEN_REMARKS = timedelta(minutes=10)
 AFTER_TALKING = timedelta(minutes=1)
 A_BREAK = timedelta(minutes=10)
 AGAIN_AFTER = timedelta(hours=1)  # an hour at the same thing is news again
-ASKED_A_DAY = 30
-SPOKEN_A_DAY = 4  # said out loud; the voice has a monthly allowance. The rest shows on the screen
+ASKED_A_DAY = 150  # at about a twentieth of a cent each
+SPOKEN_A_DAY = 12  # said out loud; the voice has a monthly allowance. The rest shows on the screen
 TRAIL = 12
 TURNS_SHOWN = 6
 MAX_TOKENS = 200
@@ -70,6 +73,17 @@ class Remark(BaseModel):
 
 
 MAX_REMARK_CHARS = 240
+Matters = Literal["nothing", "aside", "helpful", "urgent"]
+GAPS: dict[Matters, timedelta] = {
+    "aside": timedelta(minutes=45),
+    "helpful": timedelta(minutes=3),
+    "urgent": timedelta(0),
+}
+
+
+class Noticed(BaseModel):
+    matters: Matters = Field(description="How much it matters to them right now. Usually nothing")
+    text: str = Field(description="What you say, one or two short sentences, or empty")
 
 
 @dataclass(frozen=True)
@@ -77,12 +91,7 @@ class Seen:
     app: str
     title: str
     since: datetime
-
-
-@dataclass(frozen=True)
-class Back:
-    at: datetime
-    gone: timedelta
+    game: bool = False
 
 
 @dataclass(frozen=True)
@@ -127,7 +136,16 @@ class Companion:
         reception: Reception,
         hushed: Callable[[], Awaitable[bool]] | None = None,
         clock: Callable[[], datetime] = _utc_now,
+        glance: Callable[[], Awaitable[str | None]] | None = None,
+        knows: Callable[[datetime], Awaitable[list[str]]] | None = None,
     ) -> None:
+        """`glance`: a picture of the window he's in, as base64 JPEG, if she may have one.
+        `knows`: what's coming up, for what's on the screen to clash with."""
+        self._glance = glance
+        self._knows = knows
+        self.on_here: Callable[[], None] | None = None  # he's at the PC again (catchup.py)
+        self.returning = False  # what he missed comes before anything else she'd bring up
+        self._remarks: deque[str] = deque(maxlen=8)
         self.factory = factory
         self.store = store
         self._redis = redis
@@ -141,14 +159,12 @@ class Companion:
         self._clock = clock
         self.dwell_s, self.retry_s = DWELL_S, RETRY_S
         self._trail: deque[Seen] = deque(maxlen=TRAIL)
-        self._considered: dict[tuple[str, str], datetime] = {}
+        self._considered: dict[tuple[str, str], tuple[datetime, str]] = {}
         self._now: Seen | None = None
         self._last_said: datetime | None = None
         self._last_asked: datetime | None = None
         self._waiting: asyncio.Task[None] | None = None
-        # For moments.py: since when he's been at it without a break, and the last time he came back.
-        self.at_it_since: datetime | None = None
-        self.back: Back | None = None
+        self.at_it_since: datetime | None = None  # without a break, for moments.py
         self._left: datetime | None = None
 
     @property
@@ -158,22 +174,24 @@ class Companion:
     async def busy(self) -> bool:
         return await self._busy()
 
-    def saw(self, app: str, title: str) -> None:
+    def saw(self, app: str, title: str, game: bool = False) -> None:
         """What's in front from now on. Empty: he's away, or it's private."""
         if self._now is not None:
             self._trail.append(self._now)
         now, was_here = self._clock(), self.here
-        self._now = Seen(app, title, now) if app or title else None
+        self._now = Seen(app, title, now, game) if app or title else None
         if self.here and not was_here:
             gone = now - self._left if self._left is not None else None
             if gone is None or gone >= A_BREAK:
                 self.at_it_since = now
-                self.back = Back(now, gone) if gone is not None else None
         elif was_here and not self.here:
             self._left = now
 
-    def noticed(self, app: str, title: str) -> None:
-        self.saw(app, title)
+    def noticed(self, app: str, title: str, game: bool = False) -> None:
+        was_here = self.here
+        self.saw(app, title, game)
+        if self.here and not was_here and self.on_here is not None:
+            self.on_here()
         if self._waiting is not None:
             self._waiting.cancel()
         self._waiting = asyncio.create_task(self._stay_with_it()) if self._now is not None else None
@@ -210,20 +228,32 @@ class Companion:
         if seen is None or await self._busy():
             return False
         before = self._considered.get((seen.app, seen.title))
-        if before is not None and now - before < AGAIN_AFTER:
+        if before is not None and now - before[0] < LOOK_AGAIN:
+            return False
+        if self._last_asked is not None and now - self._last_asked < BETWEEN_ASKING:
             return False
         situation = await self.situation(now)
-        if situation is None or not await self._may_ask(situation.config, now):
+        if situation is None:
             return False
-        self._considered = {k: at for k, at in self._considered.items() if now - at < AGAIN_AFTER}
-        self._considered[(seen.app, seen.title)] = now
-        if not await self.reception.allows("screen", now):
+        picture = await self._glance() if self._glance is not None and not seen.game else None
+        looks = hashlib.sha256(picture.encode()).hexdigest() if picture else ""
+        if before is not None and before[1] == looks and (looks or now - before[0] < AGAIN_AFTER):
+            return False  # nothing has moved, or there's only the title to go by
+        if self._now is not seen or not await self.one_more("asked", ASKED_A_DAY, situation.config, now):
             return False
-        text = await self._think(situation, seen, now)
+        self._last_asked = now
+        self._considered = {k: v for k, v in self._considered.items() if now - v[0] < AGAIN_AFTER}
+        self._considered[(seen.app, seen.title)] = (now, looks)
+        found = await self._think(situation, seen, picture, now)
         # Things move on while she thinks.
-        if not text or self._now is not seen or await self._busy():
+        if found is None or self._now is not seen or await self._busy():
             return False
-        return await self.bring_up(text, "screen", situation.config, now)
+        if not await self.may_speak(now, GAPS[found.matters]):
+            return False
+        kind = "screen" if found.matters == "aside" else found.matters
+        if found.matters != "urgent" and not await self.reception.allows(kind, now):
+            return False
+        return await self.bring_up(found.text, kind, situation.config, now, aloud=found.matters == "urgent")
 
     async def bring_up(
         self,
@@ -234,14 +264,16 @@ class Companion:
         *,
         outside: bool = False,
         offer: str | None = None,
+        aloud: bool = False,
     ) -> bool:
         """Out loud if that's all right now, else as a note on the desktop. False: not any more.
 
         `kind` is what she learns by: whether he answers remarks like it.
-        `offer`: the protocol she's asking about. A few words, and useless in silence, so they're always spoken."""
+        `offer`: the protocol she's asking about. A few words, and useless in silence, so they're always spoken.
+        `aloud`: worth it even when she has said enough today."""
         if not await self.keep(text, config, now, outside=outside, offer=offer):
             return False
-        if not await self._speak(text, config, now, always=offer is not None):
+        if not await self._speak(text, config, now, always=aloud or offer is not None):
             await self._note("THEA", text)
         await self.reception.said(kind, self._clock())  # he can only answer once he has heard it
         return True
@@ -253,8 +285,9 @@ class Companion:
         session_id = await asyncio.to_thread(self._save, text, config, now)
         if session_id is None:
             return False
-        await self._redis.set("companion:said", "1", px=int(BETWEEN_REMARKS.total_seconds() * 1000))
+        await self._redis.set("companion:said", now.isoformat(), ex=3600)
         self._last_said = now
+        self._remarks.append(text)
         # Without a cached history the next turn reads all of it from the database, this included.
         if await self.store.get_turns(session_id) is not None:
             await self.store.append_turn(session_id, StoredTurn("assistant", text))
@@ -289,21 +322,14 @@ class Companion:
                 humor.read(session, now),
             )
 
-    async def may_speak(self, now: datetime) -> bool:
+    async def may_speak(self, now: datetime, gap: timedelta = BETWEEN_REMARKS) -> bool:
         """Whether her last remark is long enough ago."""
-        if self._last_said is not None:
-            return now - self._last_said >= BETWEEN_REMARKS
-        return not await self._redis.exists("companion:said")  # said just before a restart
-
-    async def _may_ask(self, config: ConfigSnapshot, now: datetime) -> bool:
-        if self._last_asked is not None and now - self._last_asked < BETWEEN_ASKING:
+        if self.returning:
             return False
-        if not await self.may_speak(now):
-            return False
-        if not await self.one_more("asked", ASKED_A_DAY, config, now):
-            return False
-        self._last_asked = now
-        return True
+        last = self._last_said
+        if last is None and (kept := await self._redis.get("companion:said")):  # said just before a restart
+            last = datetime.fromisoformat(str(kept))
+        return last is None or now - last >= gap
 
     async def one_more(self, what: str, most: int, config: ConfigSnapshot, now: datetime) -> bool:
         """Counts one more today, unless that's too many."""
@@ -315,36 +341,36 @@ class Companion:
             count, _ = await pipe.execute()
         return int(count) <= most
 
-    async def _think(self, situation: Situation, seen: Seen, now: datetime) -> str:
+    async def _think(self, situation: Situation, seen: Seen, picture: str | None, now: datetime) -> Noticed | None:
+        """The fast model looks at everything; what it finds worth saying, the better one looks at too."""
         config = situation.config
-        model = config.fast_model or config.default_model
-        if model is None:
-            return ""
-        try:
-            remark = await self._llm.structured(
-                self._request(situation, seen, now), model=model, max_tokens=MAX_TOKENS, output_format=Remark
-            )
-        except LLMUnavailable as err:
-            logger.warning("no remark: %s", err)
-            return ""
-        text = " ".join(remark.text.split())
-        if not remark.worth_saying or len(text) > MAX_REMARK_CHARS or find_banned(text):
-            return ""
-        return text
+        request = await self._request(situation, seen, picture, now)
+        found: Noticed | None = None
+        for model in dict.fromkeys(m for m in (config.fast_model, config.default_model) if m):
+            try:
+                found = await self._llm.structured(request, model=model, max_tokens=MAX_TOKENS, output_format=Noticed)
+            except LLMUnavailable as err:
+                logger.warning("no remark: %s", err)
+                return None
+            text = " ".join(found.text.split())
+            if found.matters == "nothing" or not text or len(text) > MAX_REMARK_CHARS or find_banned(text):
+                return None
+            found = Noticed(matters=found.matters, text=text)
+        return found
 
-    def _request(self, situation: Situation, seen: Seen, now: datetime) -> ClaudeRequest:
+    async def _request(self, situation: Situation, seen: Seen, picture: str | None, now: datetime) -> ClaudeRequest:
         def line(what: Seen, until: datetime) -> str:
             minutes = round((until - what.since).total_seconds() / 60)
             name = clean_awareness_text(f"{what.app.removesuffix('.exe')}: {what.title}")
             return f"- {name} ({minutes} min)" if minutes else f"- {name}"
 
+        def fenced(tag: str, lines: Sequence[str]) -> list[str]:
+            return [f"<{tag}>", *(f"- {clean_awareness_text(text)}" for text in lines), f"</{tag}>"] if lines else []
+
         ends = [*(s.since for s in list(self._trail)[1:]), seen.since]
         fresh = situation.active_since  # what was open in private stays there, even once that's over
         before = [line(s, end) for s, end in zip(self._trail, ends, strict=False) if fresh is None or s.since >= fresh]
-        talk = [
-            f"- {'You' if t.role == 'assistant' else 'Them'}: {clean_awareness_text(t.content)}"
-            for t in situation.turns
-        ]
+        talk = [f"{'You' if t.role == 'assistant' else 'Them'}: {t.content}" for t in situation.turns]
         parts = [
             _instructions(),
             "<screen>",
@@ -352,9 +378,11 @@ class Companion:
             "Now:",
             line(seen, now),
             "</screen>",
+            *([] if picture else ["You can't see into this window, only what it's called. That's rarely enough."]),
+            *fenced("known", await self._knows(now) if self._knows is not None else []),
+            *fenced("conversation", talk),
+            *fenced("said", list(self._remarks)),
         ]
-        if talk:
-            parts += ["", "The last of your conversation:", "<conversation>", *talk, "</conversation>"]
         live = LiveContext(
             now=now,
             timezone=situation.config.timezone,
@@ -362,7 +390,13 @@ class Companion:
             known=situation.known,
             humor=situation.humor,
         )
-        return build_request(situation.layers, ChannelKind.DESKTOP, live, history=[], user_message="\n".join(parts))
+        words = "\n".join(parts)
+        request = build_request(situation.layers, ChannelKind.DESKTOP, live, history=[], user_message=words)
+        if picture is None:
+            return request
+        source = {"type": "base64", "media_type": "image/jpeg", "data": picture}
+        content = [{"type": "image", "source": source}, {"type": "text", "text": words}]
+        return replace(request, messages=[{"role": "user", "content": content}])
 
     def _save(self, text: str, config: ConfigSnapshot, now: datetime) -> int | None:
         with transaction(self.factory) as session:

@@ -1,8 +1,10 @@
 /** What she has learned, in words. The kinds are the agent's (runtime/moments.py, companion.py, preparing.py). */
 
 const KINDS: Record<string, string> = {
-  screen: 'What’s on your screen',
-  back: 'When you come back',
+  urgent: 'Something urgent on your screen',
+  helpful: 'Something useful about your screen',
+  screen: 'A remark about your screen',
+  back: 'What you missed',
   late: 'How late it is',
   long: 'Taking a break',
   thought: 'Something that occurs to her',

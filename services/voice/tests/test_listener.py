@@ -501,9 +501,9 @@ def test_his_short_commands_dont_need_repeating_for_a_good_while(room: Room) -> 
     room.knows, room.voice = True, "owner"
     room.say("Hey Thea, what's on today?")
     room.voice = None
-    room.quiet(14 * 60)
+    room.quiet(110 * 60)
     room.say("Hey Thea, lights off.")
-    room.quiet(16 * 60)
+    room.quiet(121 * 60)
     room.say("Hey Thea, lights on.")
     assert [s.speaker for s in room.sent] == ["owner", None, "unclear"]
 
@@ -512,8 +512,8 @@ def test_her_own_talking_doesnt_stretch_how_long_short_words_are_his(room: Room)
     room.knows, room.voice = True, "owner"
     room.say("Hey Thea, what's on today?")
     room.voice = None
-    for _ in range(4):
-        room.quiet(4 * 60)
+    for _ in range(2):
+        room.quiet(61 * 60)
         answers(room)
     room.say("Hey Thea, lights off.")
     assert [s.speaker for s in room.sent] == ["owner", "unclear"]
@@ -589,10 +589,46 @@ def test_when_he_is_talking_with_someone_she_needs_her_name(room: Room) -> None:
     room.voice = "other"
     room.say("So how was your weekend?")
     room.voice = "owner"
-    room.say("What did you do on Sunday?")
+    room.say("I went hiking on Sunday")
     assert room.sent == []
     room.say("Hey Thea, what's the weather?")
     assert len(room.sent) == 1
+
+
+def test_in_company_what_sounds_like_a_request_is_looked_at_once_more(room: Room) -> None:
+    """The other voice may only have been a video."""
+    room.voice = "other"
+    room.say("So how was your weekend?")
+    room.voice = "owner"
+    room.say("Can you tell me how far that is?")
+    [said] = room.sent
+    assert said.uncalled and said.addressed < 0.85 and said.company
+
+
+def test_a_request_that_is_not_surely_his_is_not_just_dropped(room: Room) -> None:
+    room.knows = True
+    room.say("Can you tell me how far that is?")
+    [said] = room.sent
+    assert (said.speaker, said.uncalled, said.company) == ("unclear", True, False) and said.addressed < 0.85
+
+
+def test_probably_his_is_his_while_nobody_else_is_there(room: Room) -> None:
+    room.knows, room.voice = True, "likely"
+    room.say("Can you open Spotify?")
+    assert heard(room) == [("Can you open Spotify?", "owner")]
+    room.voice = "other"
+    room.say("Hey Thea, how old is the moon?")
+    room.voice = "likely"
+    room.quiet(60)
+    room.say("Hey Thea, read my messages.")
+    assert room.sent[-1].speaker == "unclear"
+
+
+def test_why_something_was_let_pass_is_logged_but_not_what(room: Room, caplog: pytest.LogCaptureFixture) -> None:
+    room.knows = True
+    with caplog.at_level("INFO"):
+        room.say("My secret is safe with you.")
+    assert "let pass" in caplog.text and "secret" not in caplog.text
 
 
 def test_asleep_his_voice_alone_is_not_enough(room: Room) -> None:

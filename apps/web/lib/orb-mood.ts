@@ -4,6 +4,13 @@ const HARD_MS = 6_000 // from here on it's plainly not a simple question
 const TIRED_FROM = 23
 const TIRED_UNTIL = 6
 
+type Doing = { state: 'idle' | 'listening' | 'thinking' | 'speaking'; asking: boolean }
+
+/** Whether something begins that deserves a wave of light: she listens, speaks, or needs him. */
+export const sendsWave = (before: Doing, now: Doing): boolean =>
+  (now.asking && !before.asking) ||
+  (now.state !== before.state && (now.state === 'listening' || now.state === 'speaking'))
+
 /** What her face shows of what's going on. */
 export function moodOf(now: {
   state: 'idle' | 'listening' | 'thinking' | 'speaking'

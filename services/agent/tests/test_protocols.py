@@ -324,10 +324,7 @@ async def test_while_a_marked_one_is_on_every_turn_is_careful(around: Set) -> No
     ("words", "name"),
     [
         ("Game time.", "game time"),
-        ("Work time", "work time"),
         ("Let's wind down", "wind down"),
-        ("House party protocol", "house party"),
-        ("Rise and shine", "rise and shine"),
     ],
 )
 async def test_there_are_more_to_start_with(around: Set, words: str, name: str) -> None:
@@ -337,7 +334,7 @@ async def test_there_are_more_to_start_with(around: Set, words: str, name: str) 
     assert active is not None and active.name == name and active.end
 
 
-@pytest.mark.parametrize("words", ["Status report", "Clean slate protocol", "Close up shop", "I'm home"])
+@pytest.mark.parametrize("words", ["I'm home", "i'm home protocol"])
 async def test_some_happen_once_and_leave_what_was_on(around: Set, words: str) -> None:
     protocols, house, _, runner = around
     await say(runner, "focus")
@@ -350,10 +347,9 @@ async def test_some_happen_once_and_leave_what_was_on(around: Set, words: str) -
     assert house.shown == [] and len(house.passed) == 1
 
 
-async def test_a_status_report_puts_everything_on_the_screen(around: Set) -> None:
-    _, house, _, runner = around
-    await say(runner, "status report")
-    assert [args["what"] for name, args in house.did if name == "show_on_screen"] == ["day", "habits", "pc"]
+async def test_she_brings_five_and_no_more(around: Set) -> None:
+    protocols, _, _, _ = around
+    assert [p.name for p in await protocols.every()] == ["focus", "game time", "i'm home", "movie night", "wind down"]
 
 
 async def test_the_built_in_ones_are_made_of_steps_that_fit(around: Set) -> None:

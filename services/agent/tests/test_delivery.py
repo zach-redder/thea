@@ -7,12 +7,13 @@ from typing import Any, cast
 
 import pytest
 
+from thea_agent.api.v1 import spoken
 from thea_agent.api.v1.schemas import StreamDelta, StreamDone, StreamEvent, StreamSaying, StreamTone, StreamTool
 from thea_agent.api.v1.spoken import speak_along
 from thea_agent.channels.voice import VoiceClient, VoiceUnavailable
 from thea_agent.llm.claude_client import TextDelta
 from thea_agent.runtime.delivery import Tones, untoned
-from thea_agent.runtime.reactions import Reactions
+from thea_agent.runtime.meanwhile import meanwhile
 
 DONE = StreamDone(session_id=1, reply="x", created_at=datetime(2026, 1, 1, tzinfo=UTC))
 
@@ -37,28 +38,26 @@ def test_what_is_kept_has_no_directions() -> None:
     assert untoned("[soft] Go to bed.\n\n[dry] Please.") == "Go to bed.\n\nPlease."
 
 
-# --- which reaction
+# --- what she says while something takes a moment
 
 
-@pytest.mark.parametrize("words", ["open Spotify and play something", "can you add milk to the list?"])
-def test_a_request_gets_an_acknowledgement(words: str) -> None:
-    assert Reactions().to(words) in ("On it.", "Mm-hm.", "Right.")
+@pytest.mark.parametrize(
+    ("doing", "said"),
+    [
+        ("Checking your calendar", "Let me check your calendar."),
+        ("Looking at your habits", "Let me look at your habits."),
+        ("Searching the web", "Let me search the web."),
+        ("Thinking back", "Let me think back."),
+        ("Reading an email", "Let me read the email."),
+    ],
+)
+def test_a_lookup_is_named_the_way_a_person_would(doing: str, said: str) -> None:
+    assert meanwhile(doing) == said
 
 
-@pytest.mark.parametrize("words", ["what's on my calendar tomorrow", "do fish get thirsty?", "should I take the job?"])
-def test_a_question_is_thought_about(words: str) -> None:
-    assert Reactions().to(words) in ("Let's see.", "Hmm.")
-
-
-@pytest.mark.parametrize("words", ["hey", "good morning thea", "thanks", "I had an awful day", "you're useless"])
-def test_chatting_is_not_a_task(words: str) -> None:
-    assert Reactions().to(words) is None
-
-
-def test_never_the_same_one_twice_in_a_row() -> None:
-    reactions = Reactions()
-    said = [reactions.to("open the door please now") for _ in range(20)]
-    assert all(a != b for a, b in zip(said, said[1:], strict=False))
+@pytest.mark.parametrize("doing", ["Setting a reminder", "Putting that on", "Working on it", ""])
+def test_what_is_simply_done_needs_no_words_first(doing: str) -> None:
+    assert meanwhile(doing) is None
 
 
 # --- when it's said
@@ -92,30 +91,47 @@ async def play(mouth: Mouth, *script: StreamEvent | float, **more: Any) -> list[
     return [e async for e in speak_along(turn(), cast(VoiceClient, mouth), "v", **more)]
 
 
-async def test_she_reacts_when_the_answer_takes_a_moment() -> None:
+def tool(status: str = "running", label: str | None = "Checking your calendar") -> StreamTool:
+    return StreamTool(session_id=1, call_id="c", name="t", status=status, label=label)  # type: ignore[arg-type]
+
+
+ANSWER = StreamDelta(text="You have one meeting.")
+
+
+@pytest.fixture(autouse=True)
+def impatient(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(spoken, "MEANWHILE_S", 0.1)
+
+
+async def test_thinking_alone_gets_no_filler() -> None:
     mouth = Mouth()
-    await play(mouth, 0.45, StreamDelta(text="You have one meeting."), reaction="Let's see.")
-    assert mouth.said == [("Let's see.", None, True), ("You have one meeting.", None, False)]
+    await play(mouth, 0.4, ANSWER)
+    assert [s[0] for s in mouth.said] == ["You have one meeting."]
 
 
-async def test_a_quick_answer_needs_no_reaction() -> None:
+async def test_a_lookup_that_takes_a_moment_is_mentioned_once() -> None:
     mouth = Mouth()
-    await play(mouth, 0.05, StreamDelta(text="It's ten past nine."), 0.4, reaction="Hmm.")
-    assert [s[0] for s in mouth.said] == ["It's ten past nine."]
+    await play(mouth, tool(), 0.3, tool("done"), tool(), 0.3, tool("done"), ANSWER)
+    assert mouth.said == [("Let me check your calendar.", None, True), ("You have one meeting.", None, False)]
 
 
-async def test_a_reaction_that_fails_costs_nothing() -> None:
+async def test_a_quick_lookup_is_not() -> None:
+    mouth = Mouth()
+    await play(mouth, tool(), 0.02, tool("done"), 0.3, ANSWER)
+    assert [s[0] for s in mouth.said] == ["You have one meeting."]
+
+
+async def test_nor_one_she_mentioned_herself() -> None:
+    mouth = Mouth()
+    await play(mouth, StreamDelta(text="Hang on, that was Tuesday I think."), tool(), 0.3, ANSWER)
+    assert [s[0] for s in mouth.said] == ["Hang on, that was Tuesday I think.", "You have one meeting."]
+
+
+async def test_when_that_fails_the_answer_is_still_said() -> None:
     mouth = Mouth(breaks=True)
-    events = await play(mouth, 0.45, StreamDelta(text="You have one meeting."), reaction="Hmm.")
+    events = await play(mouth, tool(), 0.3, ANSWER)
     assert mouth.said[-1][0] == "You have one meeting."
     assert not [e for e in events if e.type == "speech_failed"]
-
-
-async def test_a_lookup_is_still_announced_after_a_reaction() -> None:
-    mouth = Mouth()
-    tool = StreamTool(session_id=1, call_id="c", name="t", status="running", label="Checking your calendar")
-    await play(mouth, 0.45, tool, 0.1, reaction="Let's see.")
-    assert [s[0] for s in mouth.said] == ["Let's see.", "Checking your calendar."]
 
 
 async def test_a_direction_is_for_one_sentence_and_never_reaches_a_screen() -> None:

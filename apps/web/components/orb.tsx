@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react'
 
 import { conversation, type OrbState } from '@/lib/conversation'
-import { moodOf } from '@/lib/orb-mood'
+import { moodOf, sendsWave } from '@/lib/orb-mood'
 import { OrbScene } from '@/lib/orb-scene'
 
 const CALM_MS = 60
@@ -15,6 +15,7 @@ export function Orb({
   calm = false,
   helpers = 0,
   asking = false,
+  bare = false,
 }: {
   state: OrbState
   className?: string
@@ -24,6 +25,8 @@ export function Orb({
   helpers?: number
   /** She needs an answer, or something can't wait. */
   asking?: boolean
+  /** For a display behind glass: brighter points, and nothing behind them. */
+  bare?: boolean
 }) {
   const hostRef = useRef<HTMLSpanElement>(null)
   const glowRef = useRef<HTMLSpanElement>(null)
@@ -54,8 +57,13 @@ export function Orb({
     let rest: ReturnType<typeof setTimeout> | undefined
     let last = performance.now()
     let thinkingSince: number | null = null
+    let before = now.current
+    if (still.matches) scene.settle()
+    if (bare) scene.shine()
     const draw = (time: number) => {
       const { state: mode, helpers, asking } = now.current
+      if (!still.matches && sendsWave(before, now.current)) scene.pulse()
+      before = now.current
       thinkingSince = mode === 'thinking' ? (thinkingSince ?? time) : null
       // Resting, it doesn't even ask for a frame in between: each one redraws the window, and the hologram's
       // covers every screen. The dashboard rests like that while you're in another window.
@@ -89,20 +97,24 @@ export function Orb({
       scene.dispose()
       canvas.remove()
     }
-  }, [calm])
+  }, [calm, bare])
 
   return (
     <span ref={hostRef} aria-hidden className={`relative block aspect-square ${className}`}>
-      <span
-        ref={glowRef}
-        // A blur is worked out again for every step she makes; over the whole desktop a gradient has to do.
-        className={
-          calm
-            ? 'absolute -inset-[10%] rounded-full bg-radial from-arc/25 to-arc/0 to-70%'
-            : 'absolute inset-[20%] rounded-full bg-arc/30 blur-3xl transition-colors duration-700'
-        }
-      />
-      <span className="absolute inset-[34%] rounded-full bg-radial from-arc/60 to-arc/0 to-70%" />
+      {!bare && (
+        <>
+          <span
+            ref={glowRef}
+            // A blur is worked out again for every step she makes; over the whole desktop a gradient has to do.
+            className={
+              calm
+                ? 'absolute -inset-[10%] rounded-full bg-radial from-arc/25 to-arc/0 to-70%'
+                : 'absolute inset-[20%] rounded-full bg-arc/30 blur-3xl transition-colors duration-700'
+            }
+          />
+          <span className="absolute inset-[34%] rounded-full bg-radial from-arc/60 to-arc/0 to-70%" />
+        </>
+      )}
     </span>
   )
 }

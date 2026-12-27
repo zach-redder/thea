@@ -29,7 +29,7 @@ from thea_voice.input.vad import SAMPLE_RATE
 
 logger = logging.getLogger(__name__)
 
-Who = Literal["owner", "other"]
+Who = Literal["owner", "likely", "other"]
 
 MODEL = REPO_ROOT / "services/voice/models/speaker/wespeaker_en_voxceleb_resnet34_LM.onnx"
 KEPT_IN = REPO_ROOT / "services/voice/data/voiceprint.json"
@@ -38,6 +38,8 @@ KEPT_IN = REPO_ROOT / "services/voice/data/voiceprint.json"
 # of the others. Below 0.25 is somebody else: at 2 s the right person never scored under 0.4 but for 0.8%.
 OWNER_FROM = 0.4
 OTHER_BELOW = 0.25
+# In between, a cold or a noisy room is likelier than a stranger, if no stranger has been heard (pipeline.py).
+LIKELY_FROM = 0.32
 OWNER_FROM_S, OTHER_FROM_S = 1.2, 2.4  # of recording, which has about a second of quiet around the words
 LISTEN_S = 6.0  # more than this changes nothing and takes longer
 
@@ -143,6 +145,8 @@ class Voices:
         alike = float(self._numbers(audio[: round(LISTEN_S * SAMPLE_RATE)]) @ owner)
         if alike >= OWNER_FROM:
             return "owner"
+        if alike >= LIKELY_FROM:
+            return "likely"
         return "other" if alike < OTHER_BELOW and seconds >= OTHER_FROM_S else None
 
     def _numbers(self, audio: Audio) -> Audio:

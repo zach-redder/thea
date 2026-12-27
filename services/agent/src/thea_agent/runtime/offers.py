@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 from thea_agent.channels.live import LiveFeed, LiveOfferOver
 from thea_agent.runtime import switches
 from thea_agent.runtime.answers import meaning
-from thea_agent.runtime.companion import Companion
+from thea_agent.runtime.companion import Companion, Situation
 from thea_agent.runtime.protocols import ANY_GAME, BUILT_IN, Protocol, Protocols
 from thea_agent.tools.registry import ToolContext
 from thea_db.db import transaction
@@ -102,6 +102,7 @@ class Offers:
         self._front: Front | None = None
         self._offered: str | None = None
         self._until: datetime | None = None
+        self.extra: Protocol | None = None  # what she's offering, when it's no protocol of its own (routines.py)
         self._with_it: str | None = None  # the quiet one that's on because of what he's in, and ends with it
         self._waiting: asyncio.Task[None] | None = None
         self._leaving: asyncio.Task[None] | None = None
@@ -146,7 +147,7 @@ class Offers:
 
     def drop(self) -> None:
         if self._offered is not None:
-            self._offered = self._until = None
+            self._offered = self._until = self.extra = None
             self._live.publish(LiveOfferOver())
 
     def answers(self, said: str) -> bool:
@@ -175,8 +176,7 @@ class Offers:
         self.drop()
         self._stay()
         self._with_it = protocol.name if protocol.quiet and self.suits(protocol) else None
-        if protocol.offer_for or self.suits(protocol):
-            await asyncio.to_thread(self._keep, protocol.name, "", 0)
+        await asyncio.to_thread(self._taken, protocol.name)
 
     async def consider(self) -> bool:
         """One look at what he's in. False: worth another look in a while."""
@@ -199,12 +199,33 @@ class Offers:
         if situation is None:
             return False
         day = now.astimezone(ZoneInfo(situation.config.timezone or "UTC")).date().isoformat()
-        untaken = await asyncio.to_thread(self._may, protocol.name, day)
+        untaken = await asyncio.to_thread(self._may, protocol.name, day, switches.OFFERS)
         if untaken is None or self._front != front or self.open is not None:
             return True
+        words = self._rng.choice(_ASK).format(name=protocol.name, Name=protocol.name.capitalize())
+        await self._ask(protocol, words, situation, day, untaken)
+        return True
+
+    async def propose(self, protocol: Protocol, words: str, switch: str) -> bool:
+        """Asks for a reason of somebody else's (routines.py). False: not now."""
+        if self.open is not None or await self._protocols.active() is not None or await self._companion.busy():
+            return False
+        now = self._clock()
+        situation = await self._companion.situation(now)
+        if situation is None:
+            return False
+        day = now.astimezone(ZoneInfo(situation.config.timezone or "UTC")).date().isoformat()
+        untaken = await asyncio.to_thread(self._may, protocol.name, day, switch)
+        if untaken is None or self.open is not None:
+            return False
+        self.extra = protocol
+        await self._ask(protocol, words, situation, day, untaken)
+        return True
+
+    async def _ask(self, protocol: Protocol, words: str, situation: Situation, day: str, untaken: int) -> None:
+        now = self._clock()
         # Counted as not taken until he takes it, so silence needs no clock.
         await asyncio.to_thread(self._keep, protocol.name, day, untaken + 1)
-        words = self._rng.choice(_ASK).format(name=protocol.name, Name=protocol.name.capitalize())
         self._offered, self._until = protocol.name, now + OPEN_FOR
         speaking = asyncio.create_task(
             self._companion.bring_up(words, KIND, situation.config, now, offer=protocol.name)
@@ -216,7 +237,6 @@ class Offers:
             self.drop()
         elif self._offered == protocol.name:
             self._until = self._clock() + OPEN_FOR
-        return True
 
     @staticmethod
     def _matching(front: Front, every: list[Protocol]) -> Protocol | None:
@@ -224,14 +244,20 @@ class Offers:
         fitting = [p for p in every if belongs(p, front)]
         return min(fitting, key=lambda p: p in BUILT_IN, default=None)
 
-    def _may(self, name: str, day: str) -> int | None:
+    def _may(self, name: str, day: str, switch: str) -> int | None:
         """How many in a row weren't taken. None: not today, or not any more."""
         with transaction(self._companion.factory) as session:
-            if not switches.is_on(session, switches.OFFERS):
+            if not switches.is_on(session, switch):
                 return None
             kept = json.loads(prompts_repo.kept(session, KEPT).get(name) or "{}")
         untaken = int(kept.get("untaken", 0))
         return None if kept.get("day") == day or untaken >= GIVE_UP_AFTER else untaken
+
+    def _taken(self, name: str) -> None:
+        with transaction(self._companion.factory) as session:
+            offered = name in prompts_repo.kept(session, KEPT)
+        if offered:
+            self._keep(name, "", 0)
 
     def _keep(self, name: str, day: str, untaken: int) -> None:
         with transaction(self._companion.factory) as session:

@@ -6,6 +6,22 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.13.0 (2026-12-27)
+
+- **She tells you what you missed.** Back after an hour or more: the lights come up (once you have some), and she says what happened. If you
+  speak first, it's in her answer.
+- **She learns your routines.** After three days of the same thing at about the same time she asks: "You usually start winding down about
+  now. Want me to?"
+- **She sees what's in the window you're in** and speaks up when it matters: an error she knows, a clash with your calendar, a deadline.
+  Banking, sign-in, private and game windows are left out. The random remarks are gone.
+- Each of these has a switch in Settings.
+- Fixed: notifications never reached the iPhone, and on the PC they only showed inside the hologram. She can also send one when you ask.
+- Fixed: awake, she often let pass what you said when she wasn't sure of your voice. She now works out whether it was for her.
+- No more "hmm" and "on it" before answers. If a lookup takes a moment, she says what she's checking.
+- Five protocols instead of eleven: movie night, focus, game time, wind down, I'm home. Your own are still there.
+- **The orb** gathers out of scattered light, has a dial turning behind it, and sends out a wave when she starts to listen or speak.
+- New page, More → Orb display: only the orb on black, for a tablet under glass as a hologram.
+
 ## 0.12.0 (2026-12-26)
 
 - **She notices what you're doing and offers the protocol for it.** Start a game: "Want game time?" Netflix, Plex or VLC gets movie

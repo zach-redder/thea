@@ -12,7 +12,6 @@ from thea_agent.api.v1.spoken import speak_along
 from thea_agent.api.v1.timed import timed
 from thea_agent.api.v1.turns import run_turn, stream_turn
 from thea_agent.api.v1.voice import chosen_voice
-from thea_agent.channels.base import ChannelKind
 from thea_agent.core.services import Services
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -34,8 +33,7 @@ async def chat_stream(request: ChatRequest, services: Services) -> StreamingResp
         voice, usual = await asyncio.gather(
             asyncio.to_thread(chosen_voice, services), asyncio.to_thread(usual_delivery, services)
         )
-        reaction = services.reactions.to(request.message) if request.channel == ChannelKind.VOICE else None
-        turn = speak_along(with_approvals_said(turn), services.voice, voice, reaction=reaction, usual=usual)
+        turn = speak_along(with_approvals_said(turn), services.voice, voice, usual=usual)
     turn = timed(turn, services.timings, request.channel)
 
     async def events() -> AsyncIterator[str]:

@@ -1,6 +1,6 @@
 # 0029: Reacting at once, a tone that fits, showing what she says, and a voice for when ElevenLabs is out
 
-**Status:** accepted (0.8.0)
+**Status:** accepted; the short sounds before an answer were dropped in [0034](0034-when-it-matters.md) (0.8.0)
 
 ## Context
 

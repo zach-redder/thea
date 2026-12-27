@@ -200,6 +200,11 @@ def latest_active_conversation(
     return None if r is None else _conversation(r)
 
 
+def last_words_at(session: Session) -> datetime | None:
+    """When the owner last said or wrote something."""
+    return session.execute(select(func.max(_messages.c.created_at)).where(_messages.c.role == "user")).scalar()
+
+
 def idle_conversations(session: Session, *, now: datetime, idle: timedelta) -> list[int]:
     """Open conversations with no activity for `idle`: ready to close and distill into memories."""
     last = func.coalesce(_conversations.c.last_active_at, _conversations.c.started_at)

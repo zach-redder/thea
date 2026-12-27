@@ -27,6 +27,7 @@ from thea_agent.memory.extraction import StructuredLLM
 from thea_agent.runtime.bookends import MORNING_FROM, MORNING_TO
 from thea_agent.runtime.companion import wants_remarks
 from thea_agent.runtime.context_builder import LiveContext, PromptLayers, build_request, clean_awareness_text
+from thea_agent.runtime.delivery import untoned
 from thea_agent.runtime.prompt_loader import load_layers
 from thea_db.db import transaction
 from thea_db.repositories import config_repo, mode_repo
@@ -162,4 +163,4 @@ class Arrival:
         except LLMUnavailable as err:
             logger.warning("no greeting from the model: %s", err)
             return plain
-        return _shortened(found.text) or plain
+        return _shortened(untoned(found.text)) or plain

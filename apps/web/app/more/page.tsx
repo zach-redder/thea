@@ -23,6 +23,11 @@ const ITEMS = [
     blurb: 'Write down what’s said in the room, with a summary.',
   },
   { href: '/logs', title: 'Logs', blurb: 'Conversations, tool calls and approvals.' },
+  {
+    href: '/orb',
+    title: 'Orb display',
+    blurb: 'Only her, on black: for a spare screen, or a tablet under glass.',
+  },
   { href: '/health', title: 'Health', blurb: 'Is she running, and how fast does she answer?' },
   { href: '/settings', title: 'Settings', blurb: 'Accounts, phrases, listening and pairing.' },
 ] as const

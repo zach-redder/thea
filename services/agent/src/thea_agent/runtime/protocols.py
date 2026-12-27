@@ -12,7 +12,7 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -135,20 +135,6 @@ BUILT_IN = (
         end=[_PAUSE, _windows("restore")],
         mood="They're concentrating. Answer in one short sentence, straight to the point, no banter.",
         quiet=True,
-    ),
-    Protocol(
-        name="game time",
-        start=[_lights(30), _PAUSE, Step(tool="desktop_open", arguments={"kind": "app", "target": "Steam"})],
-        end=[_lights(80)],
-        mood="They're playing. A few words at most, dry and quick, like a good teammate. Never in the way.",
-        quiet=True,
-        offer_for=[ANY_GAME, "minecraft", "roblox"],
-    ),
-    Protocol(
-        name="work time",
-        start=[_lights(100), _windows("clear"), *_show("day")],
-        end=[_windows("restore")],
-        mood="They're working. Be brisk and useful, and point out what's next when it helps.",
         offer_for=[
             "code",
             "cursor",
@@ -164,34 +150,19 @@ BUILT_IN = (
         ],
     ),
     Protocol(
+        name="game time",
+        start=[_lights(30), _PAUSE, Step(tool="desktop_open", arguments={"kind": "app", "target": "Steam"})],
+        end=[_lights(80)],
+        mood="They're playing. A few words at most, dry and quick, like a good teammate. Never in the way.",
+        quiet=True,
+        offer_for=[ANY_GAME, "minecraft", "roblox"],
+    ),
+    Protocol(
         name="wind down",
         start=[_lights(25), _play("calm evening"), _volume(30), _windows("clear")],
         end=[_PAUSE, _lights(80), _windows("restore")],
         mood="The day is over. Soft and unhurried, no work unless they bring it up.",
         quiet=True,
-    ),
-    Protocol(
-        name="house party",
-        start=[_lights(100), _play("party hits"), _volume(75), _windows("clear")],
-        end=[_PAUSE, _windows("restore")],
-        mood="There's a party. Playful and quick. Others are listening, so nothing personal.",
-    ),
-    Protocol(
-        name="rise and shine",
-        start=[_lights(80), _play("morning energy"), _volume(40), *_show("day", "habits")],
-        end=[_PAUSE],
-        mood="They're just getting up. Warm, short, a little cheeky.",
-    ),
-    Protocol(name="status report", start=_show("day", "habits", "pc"), once=True),
-    Protocol(name="clean slate", start=[_windows("clear"), _PAUSE], once=True),
-    Protocol(
-        name="close up shop",
-        start=[
-            _PAUSE,
-            _windows("clear"),
-            Step(tool="home_control", arguments={"devices": [LIGHTS], "action": "turn_off"}),
-        ],
-        once=True,
     ),
     Protocol(name="i'm home", start=[_lights(80), *_show("day")], once=True),
 )
@@ -247,6 +218,7 @@ class Protocols:
         self._on_event = on_event
         self.tools: ToolExecutor | None = None  # set once the tools exist; some of them are ours
         self.offers: Offers | None = None  # likewise
+        self.on_begun: Callable[[str, datetime], Awaitable[None]] | None = None  # routines.py learns from it
 
     async def every(self) -> list[Protocol]:
         def read() -> dict[str, str]:
@@ -296,6 +268,11 @@ class Protocols:
 
     async def begin(self, name: str, ctx: ToolContext) -> str:
         protocol = {p.name: p for p in await self.every()}.get(key_of(name))
+        extra = self.offers.extra if self.offers is not None else None
+        if protocol is None and self.offers is not None and extra is not None and extra.name == key_of(name):
+            self.offers.drop()
+            await self.offers.begun(extra)
+            return _said("Done.", await self._run(extra.start, extra, ctx))
         if protocol is None:
             raise ToolFailure("There's no protocol by that name.")
         if protocol.once:
@@ -308,6 +285,8 @@ class Protocols:
             if self.offers.suits(protocol):  # he's in it already: nothing may open over the game
                 steps = [s for s in steps if s.tool != "desktop_open"]
             await self.offers.begun(protocol)
+        if self.on_begun is not None:
+            await self.on_begun(protocol.name, ctx.now)
         failed = await self._run(steps, protocol, ctx)
         return _said(f"{protocol.name.capitalize()}.", failed)
 

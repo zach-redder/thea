@@ -18,6 +18,7 @@ from thea_agent.api.v1.schemas import (
     StreamTool,
 )
 from thea_agent.channels.voice import VoiceUnavailable
+from thea_agent.runtime.meanwhile import meanwhile
 from thea_agent.runtime.speech import SentenceSplitter, speakable
 from thea_contracts import SPEECH_SAMPLE_RATE, Delivery
 
@@ -27,8 +28,8 @@ logger = logging.getLogger(__name__)
 MAX_SPOKEN_CHARS = 1200
 # No new words for this long and the sentence reads as finished: say it. It's usually a lookup being written.
 SETTLE_S = 0.12
-# Nothing to say after this long, and she lets on that she heard. Lights and the like are done sooner than that.
-REACT_S = 0.3
+# A lookup that takes longer than this without a word from her gets mentioned.
+MEANWHILE_S = 0.9
 
 
 class Mouth(Protocol):
@@ -87,31 +88,35 @@ async def speak_along(
     client: Mouth,
     voice: str | None,
     *,
-    reaction: str | None = None,
     usual: Delivery | None = None,
 ) -> AsyncIterator[StreamEvent]:
     """Passes a turn's events through untouched and adds the audio of each sentence as it's finished.
 
     Text never waits for speech, so `done` usually arrives while audio is still coming; the stream ends
-    after both. Losing the voice is reported once and costs nothing else. `reaction` is said if there's nothing
-    else to say yet; `usual` is how she sounds where she didn't choose herself.
+    after both. Losing the voice is reported once and costs nothing else. `usual` is how she sounds where she
+    didn't choose herself.
     """
     watch = _Stopwatch()
     out: asyncio.Queue[StreamEvent | None] = asyncio.Queue()
-    sentences: asyncio.Queue[tuple[str, Delivery | None] | None] = asyncio.Queue()
-
-    something = asyncio.Event()  # to say, or nothing more to come
+    sentences: asyncio.Queue[tuple[str, Delivery | None, bool] | None] = asyncio.Queue()  # True: only meanwhile
 
     async def read() -> None:
         splitter = SentenceSplitter()
         announced = False  # she has said something, so a lookup needs no introduction
         tone: Delivery | None = None
+        looking: dict[str, asyncio.Task[None]] = {}
+
+        async def mention(words: str) -> None:
+            nonlocal announced
+            await asyncio.sleep(MEANWHILE_S)
+            if not announced:
+                announced = True
+                await sentences.put((words, usual, True))
 
         async def add(ready: list[str]) -> None:
             nonlocal announced, tone
             for sentence in ready:
-                await sentences.put((sentence, tone or usual))
-                something.set()
+                await sentences.put((sentence, tone or usual, False))
                 announced, tone = True, None
 
         try:
@@ -129,36 +134,39 @@ async def speak_along(
                     watch.mark("first_text")
                     ready = splitter.feed(event.text)
                 elif isinstance(event, StreamTool):
-                    ready = splitter.flush()  # "Let me check." is said while she checks, not after
-                    if not ready and not announced and event.status == "running" and event.label:
-                        ready = [f"{event.label}."]
+                    ready = splitter.flush()  # what she says about it is said while she looks, not after
+                    if event.status != "running":
+                        if (waiting := looking.pop(event.call_id, None)) is not None:
+                            waiting.cancel()
+                    elif not ready and not announced and (words := meanwhile(event.label or "")):
+                        looking[event.call_id] = asyncio.create_task(mention(words))
                 elif isinstance(event, StreamError) and event.reply:
                     ready = [*splitter.flush(), event.reply]
                 await add(ready)
             await add(splitter.flush())
         finally:
+            for waiting in looking.values():
+                waiting.cancel()
             await sentences.put(None)
-            something.set()
 
-    async def react(words: str, voice: str) -> None:
+    async def murmur(words: str, voice: str) -> None:
+        """The voice service keeps these once they're made, so they come at once and cost nothing."""
         try:
-            # Quiet at night too; otherwise there'd be four of each to make.
             async for chunk in client.synthesize(words, voice, None, usual, reaction=True):
-                watch.mark("reaction")
+                watch.mark("meanwhile")
                 await out.put(audio(chunk))
         except VoiceUnavailable as err:
-            logger.info("couldn't react (%s)", err.status)  # if it matters, the answer will say so
+            logger.info("couldn't say what she's doing (%s)", err.status)  # if it matters, the answer will say so
 
     async def say() -> None:
         previous: str | None = None
         spoken = 0
-        if reaction is not None and voice is not None:
-            try:
-                await asyncio.wait_for(something.wait(), REACT_S)
-            except TimeoutError:
-                await react(reaction, voice)
         while (following := await sentences.get()) is not None:
-            sentence, delivery = following
+            sentence, delivery, only_meanwhile = following
+            if only_meanwhile:
+                if voice is not None:
+                    await murmur(sentence, voice)
+                continue
             watch.mark("first_sentence")
             text = speakable(sentence)
             if not any(c.isalnum() for c in text):

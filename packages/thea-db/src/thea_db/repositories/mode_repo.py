@@ -40,6 +40,12 @@ def since(session: Session) -> datetime | None:
     ).scalar()
 
 
+def began_since(session: Session, mode: str, since: datetime) -> list[datetime]:
+    """When she went into this mode."""
+    rows = session.execute(select(_modes.c.started_at).where(_modes.c.mode == mode, _modes.c.started_at >= since))
+    return list(rows.scalars())
+
+
 def unremembered_between(session: Session, begin: datetime, end: datetime) -> bool:
     """Whether any part of this time was private or off."""
     found = session.execute(

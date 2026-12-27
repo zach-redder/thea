@@ -52,3 +52,20 @@ async def test_messages_are_encrypted_and_errors_sorted(
     headers = {k.lower(): str(v) for k, v in sent["headers"].items()}
     assert headers["ttl"] == "60" and headers["urgency"] == "high" and headers["authorization"].startswith("vapid ")
     assert b"needs your OK" not in sent["data"]
+
+
+async def test_the_push_services_certificates_are_known_without_windows_help(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Python on Windows only sees the roots Windows has already fetched, and Apple's wasn't one of them."""
+    trusted: list[int] = []
+
+    async def post(self: Any, url: str, **kwargs: Any) -> Reply:
+        trusted.append(self.connector._ssl.cert_store_stats()["x509_ca"])
+        return Reply(201)
+
+    monkeypatch.setattr(aiohttp.ClientSession, "post", post)
+    server, device = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    keys = VapidKeys(
+        point(server), b64(server.private_numbers().private_value.to_bytes(32, "big")), "https://t.example"
+    )
+    await send_web_push(Device("https://web.push.apple.com/abc", point(device), b64(b"s" * 16), None), "x", keys, 60)
+    assert trusted[0] > 50

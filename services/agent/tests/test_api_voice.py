@@ -715,6 +715,22 @@ def test_what_only_might_be_for_her_is_looked_at_first(
     assert [s["text"] for s in voice.in_room] == ["Eight."]
 
 
+def test_a_request_from_a_voice_that_is_not_sure_gets_an_answer_without_anything_of_his(
+    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
+) -> None:
+    llm = fake_llm(["Sorry, who was that?"])
+    client = make_client(llm)
+
+    async def structured(request: ClaudeRequest, **kwargs: Any) -> Meant:
+        return Meant(for_her=0.9)
+
+    client.app.state.services.judge._llm = SimpleNamespace(structured=structured)  # type: ignore[attr-defined]
+    hear(client, "what's on my calendar", source="ambient", speaker="unclear", addressed=0.79, uncalled=True)
+    until(lambda: not client.app.state.services.background)  # type: ignore[attr-defined]
+    assert [s["text"] for s in voice.in_room] == ["Sorry, who was that?"]
+    assert llm.calls[0][0].tools == [] and client.get("/api/v1/session", headers=AUTH).status_code == 404
+
+
 def test_told_it_was_not_for_her_she_takes_it_back(
     make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
 ) -> None:
@@ -745,30 +761,6 @@ def test_answering_a_remark_is_noticed(make_client: Callable[..., TestClient], f
     assert [(s.kind, s.answered) for s in learned.remarks] == [("thought", 1)]
 
 
-def test_a_request_from_a_room_is_acknowledged_while_she_thinks(
-    make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
-) -> None:
-    llm = fake_llm(["You have one meeting."])
-    answered = llm.stream_reply
-
-    async def slowly(*args: Any, **kwargs: Any) -> Any:
-        await asyncio.sleep(0.6)
-        async for event in answered(*args, **kwargs):
-            yield event
-
-    llm.stream_reply = slowly
-    client = make_client(llm)
-    hear(client, "what's on my calendar tomorrow?")
-    until(lambda: len(voice.in_room) == 2)
-    assert [s["reaction"] for s in voice.in_room] == [True, False]
-    assert voice.in_room[0]["text"] in ("Let's see.", "Hmm.")
-    voice.in_room.clear()
-    # Said to nobody in particular, it may not be for her, and then she'd better not make a sound.
-    hear(client, "what's on my calendar tomorrow?", source="ambient", speaker="owner", addressed=0.87, uncalled=True)
-    until(lambda: bool(voice.in_room))
-    assert not voice.in_room[0]["reaction"]
-
-
 def test_a_yes_to_an_offer_is_too_short_to_need_a_known_voice(
     make_client: Callable[..., TestClient], fake_llm: Any, voice: FakeVoice
 ) -> None:
@@ -780,13 +772,13 @@ def test_a_yes_to_an_offer_is_too_short_to_need_a_known_voice(
         services.offers._offered = name
         services.offers._until = datetime.now(UTC) + timedelta(minutes=1)
 
-    offer("clean slate")
+    offer("i'm home")
     hear(client, "yeah", speaker="unclear")
     settled(client)
     assert services.offers.open is None and llm.calls == []
-    offer("clean slate")
+    offer("i'm home")
     hear(client, "yeah", speaker="other")  # not theirs to give
     settled(client)
-    assert services.offers.open == "clean slate"
+    assert services.offers.open == "i'm home"
     assert client.post("/api/v1/protocols/decline", headers=AUTH).json() == {"deleted": True}
     assert client.post("/api/v1/protocols/decline", headers=AUTH).json() == {"deleted": False}

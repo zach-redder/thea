@@ -263,6 +263,59 @@ fn part(at: (i32, i32), full: (u32, u32)) -> (u32, u32, u32, u32) {
     (left, top, width, height)
 }
 
+/// Small enough for the model to read cheaply: the picture as base64 JPEG, its size, and how much it was shrunk.
+fn encoded(shot: &image::RgbaImage) -> Result<(String, (u32, u32), f64), String> {
+    let (full_width, full_height) = shot.dimensions();
+    let scale = (f64::from(full_width.max(full_height)) / f64::from(LONGEST_EDGE)).max(1.0);
+    let small = |v: u32| ((f64::from(v) / scale).round() as u32).max(1);
+    let (width, height) = (small(full_width), small(full_height));
+    let picture = image::imageops::resize(shot, width, height, image::imageops::FilterType::Triangle);
+    let mut jpeg = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY);
+    image::DynamicImage::ImageRgba8(picture)
+        .to_rgb8()
+        .write_with_encoder(encoder)
+        .map_err(said("Couldn't take a screenshot"))?;
+    Ok((BASE64_STANDARD.encode(jpeg), (width, height), scale))
+}
+
+/// The part of a screen that a window covers: (left, top, width, height), or None if it's elsewhere.
+fn covered(window: Area, screen: Area) -> Option<(u32, u32, u32, u32)> {
+    let along = |from: i32, length: i32, begin: i32, whole: i32| {
+        let start = (from - begin).max(0);
+        let end = (from + length - begin).min(whole);
+        (end > start).then_some((start as u32, (end - start) as u32))
+    };
+    let (left, width) = along(window.left, window.width, screen.left, screen.width)?;
+    let (top, height) = along(window.top, window.height, screen.top, screen.height)?;
+    Some((left, top, width, height))
+}
+
+/// The window he's in, for her to see by herself whether something in it matters (ADR 0034). Doesn't touch what her
+/// clicks are measured by. Refused for what's private, and when he moved on while the picture was taken.
+pub fn glance() -> Result<(String, String), String> {
+    const NOT_NOW: &str = "There's nothing to look at now.";
+    let failed = "Couldn't take a screenshot";
+    let (handle, area) = windows::lookable().ok_or(NOT_NOW)?;
+    let middle = (area.left + area.width / 2, area.top + area.height / 2);
+    let place = |m: &xcap::Monitor| Area {
+        left: m.x().unwrap_or(0),
+        top: m.y().unwrap_or(0),
+        width: m.width().unwrap_or(0) as i32,
+        height: m.height().unwrap_or(0) as i32,
+    };
+    let monitors = xcap::Monitor::all().map_err(said(failed))?;
+    let on = |a: Area| (a.left..a.left + a.width).contains(&middle.0) && (a.top..a.top + a.height).contains(&middle.1);
+    let monitor = monitors.iter().find(|m| on(place(m))).ok_or(NOT_NOW)?;
+    let (left, top, width, height) = covered(area, place(monitor)).ok_or(NOT_NOW)?;
+    let shot = monitor.capture_image().map_err(said(failed))?;
+    if windows::lookable().map(|(now, _)| now) != Some(handle) {
+        return Err(NOT_NOW.into());
+    }
+    let (picture, _, _) = encoded(&image::imageops::crop_imm(&shot, left, top, width, height).to_image())?;
+    Ok(("The window in front.".into(), picture))
+}
+
 fn ring(picture: &mut image::RgbaImage, at: (u32, u32)) {
     for (x, y, pixel) in picture.enumerate_pixels_mut() {
         let far = (f64::from(x) - f64::from(at.0)).hypot(f64::from(y) - f64::from(at.1));
@@ -314,17 +367,10 @@ pub fn screenshot(screen: usize) -> Result<(String, String), String> {
     let count = monitors.len();
     let main = monitors.get(screen - 1).ok_or(format!("There's no screen {screen}, only {count}."))?;
     let shot = main.capture_image().map_err(said(failed))?;
-    let (full_width, full_height) = shot.dimensions();
-    let scale = (f64::from(full_width.max(full_height)) / f64::from(LONGEST_EDGE)).max(1.0);
-    let small = |v: u32| ((f64::from(v) / scale).round() as u32).max(1);
-    let (width, height) = (small(full_width), small(full_height));
-    let picture = image::imageops::resize(&shot, width, height, image::imageops::FilterType::Triangle);
-    let mut jpeg = Vec::new();
-    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY);
-    image::DynamicImage::ImageRgba8(picture).to_rgb8().write_with_encoder(encoder).map_err(said(failed))?;
+    let (picture, (width, height), scale) = encoded(&shot)?;
     let (left, top) = (main.x().unwrap_or(0), main.y().unwrap_or(0));
     *VIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some(View { left, top, width, height, scale, screen });
-    Ok((format!("Screen {screen} of {count}, {width} by {height}."), BASE64_STANDARD.encode(jpeg)))
+    Ok((format!("Screen {screen} of {count}, {width} by {height}."), picture))
 }
 
 /// Keys held together, like ctrl+shift+t.
@@ -816,6 +862,15 @@ pub(crate) fn shorten(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_is_cut_out_of_its_screen_and_never_past_the_edge() {
+        let screen = Area { left: 2560, top: 174, width: 1920, height: 1080 };
+        let window = |left, top, width, height| covered(Area { left, top, width, height }, screen);
+        assert_eq!(window(2660, 274, 800, 600), Some((100, 100, 800, 600)));
+        assert_eq!(window(2552, 166, 1936, 1096), Some((0, 0, 1920, 1080)), "maximized ones stick out a little");
+        assert_eq!(window(0, 0, 800, 600), None);
+    }
 
     #[test]
     fn the_effects_show_where_she_is_but_not_what_she_types() {

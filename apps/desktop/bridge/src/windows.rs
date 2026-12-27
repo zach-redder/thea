@@ -146,6 +146,44 @@ pub fn in_front() -> Option<Front> {
     tellable(Some(Front { program, title, game: is_game(&path) }), &own)
 }
 
+/// The window he's in, if she may look at what's in it: its handle and where it is.
+pub fn lookable() -> Option<(isize, crate::act::Area)> {
+    let handle = system::front_id();
+    let front = in_front()?;
+    let area = system::area(handle)?;
+    // The three were read one after the other; he may have moved on in between.
+    (pictured(&front) && !front.game && system::front_id() == handle).then_some((handle, area))
+}
+
+/// Its name may be told, but what's in some windows is more than she needs. Best effort, by the title.
+fn pictured(front: &Front) -> bool {
+    const KEPT_OUT: [&str; 21] = [
+        "bank",
+        "credit union",
+        "paypal",
+        "venmo",
+        "cash app",
+        "zelle",
+        "coinbase",
+        "robinhood",
+        "fidelity",
+        "sign in",
+        "signin",
+        "log in",
+        "login",
+        "checkout",
+        "payment",
+        "turbotax",
+        "mychart",
+        "patient",
+        "social security",
+        "authenticator",
+        ".env",
+    ];
+    let all = format!("{} {}", front.program, front.title).to_lowercase();
+    !KEPT_OUT.iter().any(|word| all.contains(word))
+}
+
 fn tellable(front: Option<Front>, own: &str) -> Option<Front> {
     // Best effort: a browser only gives private windows away by their title.
     const PRIVATE: [&str; 14] = [
@@ -981,6 +1019,17 @@ mod tests {
         }
         assert!(tellable(front("THEA.exe", "THEA"), "thea.exe").is_none());
         assert!(tellable(front("excel.exe", "Budget"), "thea.exe").is_some());
+    }
+
+    #[test]
+    fn she_doesnt_look_into_what_is_nobodys_business() {
+        for title in ["First National Bank - Accounts", "Sign in - GitHub", "PayPal: Summary", "MyChart", ".env - Code"]
+        {
+            assert!(!pictured(&front("chrome.exe", title).unwrap()), "{title}");
+        }
+        for title in ["main.py - thea", "Inbox - Gmail", "Flight to Denver - Google Search"] {
+            assert!(pictured(&front("chrome.exe", title).unwrap()), "{title}");
+        }
     }
 
     #[test]

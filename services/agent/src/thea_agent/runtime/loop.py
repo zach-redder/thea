@@ -28,7 +28,7 @@ from thea_agent.channels.base import ChannelKind
 from thea_agent.llm.claude_client import Done, Effort, LLMUnavailable, StreamEvent, TextDelta, ToolUse, Usage
 from thea_agent.memory.retrieval import Recalled
 from thea_agent.runtime import context_builder, humor
-from thea_agent.runtime.context_builder import ClaudeRequest, LiveContext, MemoryNote, PromptLayers, Turn
+from thea_agent.runtime.context_builder import Away, ClaudeRequest, LiveContext, MemoryNote, PromptLayers, Turn
 from thea_agent.runtime.delivery import Tone, Tones, untoned
 from thea_agent.runtime.humor import Humor
 from thea_agent.runtime.intent_router import asks_for_action, route
@@ -157,6 +157,10 @@ AWARENESS_GROUPS = {
 }
 
 
+async def _nothing() -> None:
+    return None
+
+
 def news_lines(items: Sequence[Awareness], groups: Mapping[str, ToolGroup]) -> tuple[str, ...]:
     """Lines from syncs whose switch is on right now, so turning one off takes effect immediately."""
     return tuple(
@@ -167,11 +171,19 @@ def news_lines(items: Sequence[Awareness], groups: Mapping[str, ToolGroup]) -> t
     )
 
 
+AWAY_S = 2.5  # an answer waits no longer for what was missed
 FALLBACK_REPLY = "I'm having trouble thinking right now. Give me a minute and try again."
 STOPPED_REPLY = "Okay, stopped."
 GAVE_UP_REPLY = "I couldn't get that finished; it was taking too many steps."
 REFLEX_FAILED = "The house didn't take that. Try it again in a moment."
 REFUSAL_REPLY = "I'm not going to help with that one."
+
+
+class AwayLike(Protocol):
+    def is_here(self) -> bool: ...
+    async def heard(self, now: datetime) -> None: ...
+    async def news(self, now: datetime) -> Away | None: ...
+    async def told(self) -> None: ...
 
 
 class Recaller(Protocol):
@@ -282,9 +294,11 @@ class TurnRunner:
         protocols: ProtocolsLike | None = None,
         on_mode: Callable[[str, str], Awaitable[None]] | None = None,
         on_heard: Callable[[str, datetime], Awaitable[None]] | None = None,
+        away: AwayLike | None = None,
     ) -> None:
         """`on_heard` gets what Zach surely said to her, once that's clear."""
         self._on_mode = on_mode
+        self.away = away
         self._on_heard = on_heard
         self._reflexes = reflexes
         self._protocols = protocols
@@ -385,6 +399,10 @@ class TurnRunner:
         asked = prepared.asked
         if prepared.switched_to is not None:
             await self.switched(prepared.switched_to, channel.value)
+        # Texting from elsewhere isn't coming back; talking to her here is.
+        back = self.away is not None and not unsure and (channel is ChannelKind.VOICE or self.away.is_here())
+        if back and self.away is not None and not uncalled:
+            await self.away.heard(now)
         reflex = prepared.settled
         awake = prepared.config is None or prepared.config.mode == mode_repo.ACTIVE
         if not unsure and (reflex is None or (awake and prepared.switched_to is None)):
@@ -398,7 +416,11 @@ class TurnRunner:
                 yield reflex_event
             return
 
-        history, recalled = await asyncio.gather(self._history(sid), self._recall(asked, now))
+        history, recalled, away = await asyncio.gather(
+            self._history(sid),
+            self._recall(asked, now),
+            self._while_away(prepared.config, now) if back else _nothing(),
+        )
         before = prepared.before = [StoredTurn(t.role, t.content) for t in history]
         await self._store.append_turn(sid, StoredTurn("user", text))
         await self._store.set_current(sid, channel=channel.value)
@@ -427,6 +449,8 @@ class TurnRunner:
             humor=prepared.humor,
             unknown=prepared.known.missing if self._keeps_records(prepared) else (),
             protocol=on,
+            away=now - away.since if away else None,
+            missed=away.lines if away else (),
         )
         notes = [
             MemoryNote(r.memory.occurred_at, r.memory.content, outside=r.memory.source == memory_repo.SHARE_SOURCE)
@@ -447,6 +471,8 @@ class TurnRunner:
             ctx.read_outside.add("shared page")
         if unsure:
             ctx.read_outside.add("heard over her")
+        if away is not None and away.lines:
+            ctx.read_outside.add("missed")  # subjects of mail among them
         if on is not None and on.careful:
             ctx.read_outside.add(MARK)  # its mood is in front of her
         remarks = await self._store.remarks(sid)
@@ -476,6 +502,8 @@ class TurnRunner:
             async with aclosing(turn):
                 async for event in turn:
                     yield event
+                    if isinstance(event, TurnDone) and away is not None and self.away is not None:
+                        await self.away.told()
         finally:
             prepared.may_pass = work.may_pass
             if ctx.went_private and work.hide is not None:
@@ -767,6 +795,16 @@ class TurnRunner:
         except Exception as err:  # awareness is a nicety; a Redis hiccup must not cost the reply
             logger.warning("couldn't read awareness (%s)", type(err).__name__)
             return ()
+
+    async def _while_away(self, config: ConfigSnapshot | None, now: datetime) -> Away | None:
+        if self.away is None or config is None or config.privacy_mode or config.mode != mode_repo.ACTIVE:
+            return None
+        try:
+            async with asyncio.timeout(AWAY_S):
+                return await self.away.news(now)
+        except Exception as err:  # she says it by herself in a minute then
+            logger.warning("couldn't look up what was missed (%s)", type(err).__name__)
+            return None
 
     async def _phone_news(self, config: ConfigSnapshot, now: datetime) -> list[str]:
         if self._phone is None or config.privacy_mode:

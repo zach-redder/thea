@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { moodOf } from './orb-mood.ts'
+import { moodOf, sendsWave } from './orb-mood.ts'
 
 const still = {
   state: 'idle',
@@ -39,4 +39,14 @@ test('at night she is tired, less so while she talks', () => {
   assert.equal(moodOf({ ...still, hour: 7 }).tired, 0)
   const talking = moodOf({ ...still, state: 'speaking', level: 0.5, hour: 23 }).tired
   assert.ok(talking > 0 && talking < 1)
+})
+
+test('a wave of light runs over her when she starts to listen, to speak or to ask', () => {
+  const calm = { state: 'idle', asking: false } as const
+  assert.ok(sendsWave(calm, { state: 'listening', asking: false }))
+  assert.ok(sendsWave({ state: 'thinking', asking: false }, { state: 'speaking', asking: false }))
+  assert.ok(sendsWave(calm, { state: 'idle', asking: true }))
+  assert.ok(!sendsWave(calm, { state: 'thinking', asking: false }))
+  assert.ok(!sendsWave({ state: 'speaking', asking: false }, calm))
+  assert.ok(!sendsWave({ state: 'listening', asking: true }, { state: 'listening', asking: true }))
 })

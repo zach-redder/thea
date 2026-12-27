@@ -147,6 +147,7 @@ interruption**:
 - **What he's doing on the PC** is the first of these that's built: [desktop.md](desktop.md#she-speaks-up-by-herself).
 - **Nudges** and **the hello at sign-in**: [below](#nudges).
 - **Moments**, when there's no reason on the screen: [below](#moments).
+- **Catching up** and **routines**: [below](#catching-up).
 - **Getting things ready** and **what he makes of it all**: [below](#getting-things-ready).
 - **Scheduled jobs:** morning brief, evening wrap-up, stale-data nudges,
   nightly synthesis, weekly review.
@@ -179,15 +180,24 @@ doesn't come. Asleep for four hours or more, signing in wakes her; a nap, privat
 
 | Occasion | When |
 |---|---|
-| Back | One to ten minutes after an hour or more away |
 | Late | Half past midnight to five, after half an hour at it; once a night |
 | Long | Two and a half hours without a ten-minute break |
 | How it went | The day after something he had planned (up to three days), between 9:00 and 21:00; one a day |
-| A thought | At a random moment, 75 to 200 minutes after the last one |
 
-At most eight looks a day, ten minutes between remarks of any kind, and with the remarks about the screen at most four a day out loud; the
+At most eight looks a day, ten minutes between remarks of any kind, and with the remarks about the screen at most twelve a day out loud; the
 rest is a note on the desktop. The switch "Speaks up by herself", quiet hours, do-not-disturb and the modes apply as for those. Changed
 `prompts/moment.md`? Run `pytest -m live -s services/agent/tests/persona/test_unprompted.py`.
+
+### Catching up
+
+`runtime/catchup.py`, `runtime/missed.py` ([ADR 0034](decisions/0034-when-it-matters.md)). After an hour or more without a sign of Zach, using the
+PC, speaking to her or the phone saying "home" counts as being back. Lights come up if all are off, and she says once what was missed. If
+Zach speaks first, it's in that turn's context instead. Nothing missed, nothing said.
+
+### Routines
+
+`runtime/routines.py`: protocols, music, lamps and apps started on three of the last fourteen days at about this time. The question goes
+through `runtime/offers.py`, so the same limits and the same yes apply.
 
 ### Getting things ready
 

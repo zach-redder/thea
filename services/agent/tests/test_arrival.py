@@ -159,6 +159,13 @@ async def test_with_no_way_to_speak_it_goes_on_the_screen(made: Made) -> None:
     assert desk.said == [] and desk.noted == [desk.words]
 
 
+async def test_a_note_on_how_to_say_it_isnt_part_of_it(made: Made) -> None:
+    arrival, desk = made
+    desk.words = "[dry] You're back."
+    await arrival.greet(NOW)
+    assert desk.said == ["You're back."]
+
+
 async def test_she_has_words_without_the_model_and_never_a_speech(made: Made) -> None:
     arrival, desk = made
     desk.fail = True

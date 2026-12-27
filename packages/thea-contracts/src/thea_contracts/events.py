@@ -36,6 +36,7 @@ class VoiceUtterance(Message):
     over_her: bool = False
     # Zach's voice, out of the blue and without her name. It sounded meant for her; she has the last word on it.
     uncalled: bool = False
+    company: bool = False  # and another voice was heard just before
 
 
 class RoomActivity(Message):

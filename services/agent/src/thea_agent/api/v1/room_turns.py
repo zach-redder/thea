@@ -80,9 +80,8 @@ async def answer(
         chosen = await asyncio.to_thread(voice_id)
         services.room_voice = (speaker, chosen) if chosen else None
         # Said over someone else's conversation it would be an interruption, so only when it was surely for her.
-        reaction = None if heard.uncalled else services.reactions.to(request.message)
         usual = await asyncio.to_thread(usual_delivery, services)
-        spoken = speak_along(events, speaker, chosen, reaction=reaction, usual=usual)
+        spoken = speak_along(events, speaker, chosen, usual=usual)
         waiting: list[StreamEvent] | None = [] if heard.uncalled else None  # she may find it wasn't for her
         if waiting is None:
             services.live.publish(LiveHeard(room=room, text=request.message))
@@ -150,12 +149,17 @@ async def hear(services: AppServices, heard: VoiceUtterance, voice_id: Callable[
         elif heard.addressed < ANSWER_FROM:
             _in_background(services, _if_meant(services, heard, voice_id))
             return
+    if heard.speaker == "unclear" and heard.uncalled and heard.addressed < ANSWER_FROM:
+        _in_background(services, _if_meant(services, heard, voice_id))
+        return
     start(services, heard, voice_id)
 
 
 async def _if_meant(services: AppServices, heard: VoiceUtterance, voice_id: Callable[[], str | None]) -> None:
     """The voice service couldn't tell whether that was for her. Nothing is kept or shown unless it was."""
-    if await services.judge.meant(heard.transcript, utc_now()):
+    if await services.judge.meant(
+        heard.transcript, utc_now(), company=heard.company, sure_voice=heard.speaker == "owner"
+    ):
         start(services, heard.model_copy(update={"addressed": ANSWER_FROM}), voice_id)
 
 

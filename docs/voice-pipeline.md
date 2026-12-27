@@ -69,8 +69,8 @@ agent → POST /api/v1/speak {text, rooms[], voice?} → output/tts.py (ElevenLa
   offline, no key), `output/backup.py` does, with a voice on this computer.
   `just voice-model` downloads it once.
 - `delivery` is how to say it: `dry`, `warm`, `soft` or `quick`.
-- `reaction` marks a short "on it" while she's still thinking. It's made once and kept in
-  `services/voice/models/reactions/`. What and when: [ADR 0029](decisions/0029-how-she-talks.md).
+- `reaction` marks "Let me check your calendar" while a lookup runs. It's made once and kept in
+  `services/voice/models/reactions/`. When: [ADR 0034](decisions/0034-when-it-matters.md).
 - The answer's `starts_in` says when the sentence will be heard, so the screen can keep up.
 - `reply_id` ties sentences together: once someone interrupts, the rest of that
   reply gets a 409 and the agent stops sending. The written reply is kept.

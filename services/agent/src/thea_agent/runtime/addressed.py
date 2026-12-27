@@ -34,8 +34,8 @@ from thea_db.session_store import SessionStore
 
 logger = logging.getLogger(__name__)
 
-JUDGED_A_DAY = 150
-BAR, STEP, LOWEST, HIGHEST = 0.6, 0.05, 0.4, 0.9
+JUDGED_A_DAY = 400  # a hundredth of a cent each
+BAR, STEP, LOWEST, HIGHEST = 0.5, 0.05, 0.3, 0.9
 TURNS_SHOWN = 6
 MAX_TOKENS = 100
 DEADLINE_S = 4.0  # an answer that comes later than this is stranger than none
@@ -67,12 +67,16 @@ def _words(text: str) -> set[str]:
     return set(re.findall(r"[\w']+", text.casefold()))
 
 
-def _request(said: str, before: Sequence[MessageRow], now: datetime) -> ClaudeRequest:
+def _request(
+    said: str, before: Sequence[MessageRow], now: datetime, *, company: bool, sure_voice: bool
+) -> ClaudeRequest:
     talk = [f"{'THEA' if m.role == 'assistant' else 'Owner'}: {clean_awareness_text(m.content)}" for m in before]
     ago = f"{max(0, round((now - before[-1].created_at).total_seconds() / 60))} minutes ago" if before else ""
     parts = [
         *([f"The last they said to each other, {ago}:", "<talk>", *talk, "</talk>"] if talk else []),
         *([] if talk else ["They haven't talked in the last couple of hours."]),
+        *(["Someone else was talking in the room within the last half minute, or a video was."] if company else []),
+        *([] if sure_voice else ["It was too little to be sure it's the owner's voice."]),
         "",
         "Said just now:",
         f"<said>{clean_awareness_text(said, 500)}</said>",
@@ -106,7 +110,7 @@ class Judge:
         self._let_pass: tuple[set[str], datetime] | None = None  # for half a minute, and only here
         self._answered: _Answered | None = None
 
-    async def meant(self, said: str, now: datetime) -> bool:
+    async def meant(self, said: str, now: datetime, *, company: bool = False, sure_voice: bool = True) -> bool:
         config, before = await asyncio.to_thread(self._read, now)
         model = (config.fast_model or config.default_model) if config else None
         if config is None or model is None or config.privacy_mode or config.mode != mode_repo.ACTIVE:
@@ -116,13 +120,18 @@ class Judge:
         try:
             async with asyncio.timeout(DEADLINE_S):
                 answer = await self._llm.structured(
-                    _request(said, before, now), model=model, max_tokens=MAX_TOKENS, output_format=Meant
+                    _request(said, before, now, company=company, sure_voice=sure_voice),
+                    model=model,
+                    max_tokens=MAX_TOKENS,
+                    output_format=Meant,
                 )
         except (LLMUnavailable, TimeoutError) as err:
             logger.warning("couldn't tell if that was for her (%s)", type(err).__name__)
             return False
         yes = answer.for_her >= await self.bar(now)
         self._let_pass = None if yes else (_words(said), now)
+        if not yes:
+            logger.info("let pass: probably not for her (%.2f)", answer.for_her)
         return yes
 
     async def bar(self, now: datetime) -> float:

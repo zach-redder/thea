@@ -34,6 +34,8 @@ pub enum Plan {
         /// Only what's around the pointer.
         pointer: bool,
     },
+    /// The window he's in, for herself: nothing on the screen changes, and it's never asked about, only refused.
+    Glance,
     Command {
         command: String,
         folder: Option<PathBuf>,
@@ -115,7 +117,7 @@ impl Plan {
         let outside = caution == Caution::Outside;
         let wary = caution != Caution::None;
         match self {
-            Plan::ReadActiveWindow | Plan::Screenshot { .. } | Plan::Windows(_) => false,
+            Plan::ReadActiveWindow | Plan::Glance | Plan::Screenshot { .. } | Plan::Windows(_) => false,
             Plan::ReadClipboard | Plan::Code { .. } => outside,
             Plan::OpenApp(name) => name.to_lowercase().contains("uninstall"),
             Plan::OpenFile(path) => outside && foreign(path),
@@ -216,7 +218,7 @@ impl Plan {
             Plan::OpenUrl(_) => "Open this page?",
             Plan::ReadClipboard => "Let THEA read what you copied?",
             Plan::ReadActiveWindow => "Let THEA see which window is in front?",
-            Plan::Screenshot { .. } => "Let THEA see your screen?",
+            Plan::Screenshot { .. } | Plan::Glance => "Let THEA see your screen?",
             Plan::Command { .. } => "Run this command?",
             Plan::Input(_) => "Let THEA use your mouse and keyboard?",
             Plan::Code { .. } => "Start Claude Code on this?",
@@ -250,6 +252,7 @@ impl Plan {
             Plan::OpenUrl(url) => url.clone(),
             Plan::ReadClipboard => "The text on your clipboard is sent to THEA.".into(),
             Plan::ReadActiveWindow => "Its title is sent to THEA.".into(),
+            Plan::Glance => "One picture of the window in front.".into(),
             Plan::Screenshot { pointer: true, .. } => "One picture of what's around the pointer.".into(),
             Plan::Screenshot { screen, .. } => format!("One picture of screen {screen}, everything on it included."),
             Plan::Command { command, folder: None } => command.clone(),
@@ -871,6 +874,9 @@ pub fn check(action: Action, arguments: &Value) -> Result<Plan, String> {
             _ => Err("There's nothing by that name to read.".into()),
         },
         Action::Screenshot => {
+            if arguments.get("near").and_then(Value::as_str) == Some("front") {
+                return Ok(Plan::Glance);
+            }
             let screen = arguments.get("screen").and_then(Value::as_u64).unwrap_or(1);
             let pointer = arguments.get("near").and_then(Value::as_str) == Some("pointer");
             Ok(Plan::Screenshot { screen: usize::try_from(screen).unwrap_or(1).max(1), pointer })
@@ -1372,6 +1378,7 @@ mod tests {
     fn a_look_can_be_at_what_is_under_the_pointer() {
         let look = |arguments: Value| check(Action::Screenshot, &arguments).unwrap();
         assert!(matches!(look(json!({"near": "pointer"})), Plan::Screenshot { pointer: true, .. }));
+        assert!(matches!(look(json!({"near": "front"})), Plan::Glance));
         for whole in [json!({}), json!({"screen": 2}), json!({"near": "elsewhere"})] {
             assert!(matches!(look(whole), Plan::Screenshot { pointer: false, .. }));
         }

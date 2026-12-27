@@ -7,9 +7,11 @@ import { LiveLink } from '@/components/live-link'
 import { Nav } from '@/components/nav'
 import { ServiceWorker } from '@/components/service-worker'
 
-/** What's around every page. The hologram floats over the PC's screens, so there it's nothing at all. */
+/** What's around every page. The hologram floats over the PC's screens, and /orb is only her, so there it's nothing at all. */
+const BARE = ['/hologram', '/orb']
+
 export function Shell({ children }: { children: React.ReactNode }) {
-  if (usePathname() === '/hologram')
+  if (BARE.includes(usePathname()))
     return (
       <>
         {children}

@@ -29,10 +29,8 @@ TALK = [
     Turn("assistant", "Rounding, always."),
 ]
 CASES = {
-    "back": ("They just came back to the computer. It hadn't been used for about 2.5 hours.", FINE, 23),
     "late": ("It's late, 01:40, and they're still at it.", FINE, 9),
     "long": ("They've been at the computer for about 3 hours without a real break.", BROKEN, 23),
-    "thought": ("No particular reason: a quiet moment, and something may have occurred to you.", FINE, 23),
 }
 
 

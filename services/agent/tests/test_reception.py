@@ -51,15 +51,15 @@ async def test_only_that_kind_and_that_part_of_the_day_get_quieter(reception: Re
         await remark(reception, NOON + i * DAY, answered=False)
     later = NOON + 12 * DAY
     assert await reception.willing("thought", later + 9 * HOUR) < 1  # the kind, whenever
-    assert await reception.willing("back", later) < 1  # the time of day, whatever it is
-    assert await reception.willing("back", later + 9 * HOUR) == 1
+    assert await reception.willing("long", later) < 1  # the time of day, whatever it is
+    assert await reception.willing("long", later + 9 * HOUR) == 1
 
 
 async def test_words_long_after_a_remark_are_not_an_answer_to_it(reception: Reception) -> None:
-    await reception.said("back", NOON)
+    await reception.said("long", NOON)
     await reception.heard("What's the weather?", NOON + 4 * MINUTE)
     [seen] = (await reception.learned(NOON)).remarks
-    assert (seen.kind, seen.answered, seen.ignored) == ("back", 0, 1)
+    assert (seen.kind, seen.answered, seen.ignored) == ("long", 0, 1)
 
 
 async def test_not_now_counts_more_and_buys_an_hour_of_silence(reception: Reception) -> None:

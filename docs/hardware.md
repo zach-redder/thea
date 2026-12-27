@@ -42,6 +42,14 @@ Never put a space heater on a smart plug, and an AC only if the plug's rating co
 
 She controls lights, switches and plugs, fans, media players, thermostats and scenes.
 
+### Before there's a hub
+
+- **Speakerphone:** works with THEA the day it arrives.
+- **Shelly Plug US Gen4** ([about $20](https://9to5mac.com/2025/12/10/shellys-new-plug-gen4-is-a-powerful-matter-smart-plug-for-less-than-20/)):
+  Wi-Fi, with control inside your own network, and Zigbee and Matter for later. THEA has no connector for it yet; a small one would do
+  without a hub, and Home Assistant takes the same plugs over afterwards.
+- **Wait with** the ThirdReality bulbs, plugs and sensors above: they speak only Zigbee and do nothing without a hub.
+
 ## 1. Smart home hub
 
 A small computer running Home Assistant (the mini PC above, or a Home Assistant
@@ -133,8 +141,23 @@ lab prototype. What can be bought is a screen with depth, without glasses: Looki
 [Hololuminescent Display](https://lookingglassfactory.com/hld-overview),
 [about $2,000 for 16 inches](https://checkout.lookingglassfactory.com/products/hld-displays-pre-order).
 
-Until then it's the PC's screens ([desktop.md](desktop.md#the-hologram)). Possible next steps, none tried yet: the orb on a
-spare tablet under a sheet of clear acrylic (a reflection that seems to float), and the hand control that's already there ([desktop.md](desktop.md#hands)) in front of it.
+### The orb as a hologram
+
+What you can build now is a reflection that seems to float (Pepper's ghost). THEA has a page for it: open **More → Orb display** (`/orb`)
+on a spare tablet or screen that's paired with her. It shows only the orb on real black, live, with three layouts:
+
+| Layout | Setup |
+|---|---|
+| Just the screen | A tablet or monitor standing up |
+| One sheet of glass | The tablet lies flat, one clear sheet leans over it at 45° with its lower edge at the back |
+| Pyramid | The tablet lies flat, a four-sided pyramid stands on it, point down |
+
+- Plain acrylic or glass reflects [only about 4%](https://wp.optics.arizona.edu/oscoutreach/peppers-ghost), so it needs a dim room and full
+  brightness. Beamsplitter glass, [sold at 30 to 40%](https://www.instructables.com/DIY-Hologram-Pyramid-and-Peppers-Ghost), is much brighter.
+- **LED fans** that spin a picture in the air run from [about $77](https://www.newegg.com/p/0FC-065A-003D4) up. They play uploaded clips, so the
+  orb would loop instead of reacting to her. They make noise, and need a cover.
+
+Not tried with real glass yet.
 
 ## Glasses
 

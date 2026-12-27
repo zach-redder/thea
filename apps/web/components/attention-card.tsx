@@ -17,6 +17,24 @@ const SWITCHES: { key: keyof Attention; label: string; on: string; off: string }
     off: 'She works out whether you mean her. When it’s unclear, that one sentence goes to Claude to decide.',
   },
   {
+    key: 'looks',
+    label: 'Sees what I’m doing',
+    on: 'Looks at the window you’re in now and then, and speaks up when something in it matters. Each look goes to Claude as a picture and isn’t kept. Banking, sign-in, private and game windows are left out.',
+    off: 'She only knows what your windows are called.',
+  },
+  {
+    key: 'catchUp',
+    label: 'Catches me up',
+    on: 'When you’re back after an hour or more: the lights come up, and she tells you what you missed.',
+    off: 'She waits until you ask.',
+  },
+  {
+    key: 'routines',
+    label: 'Learns my routines',
+    on: 'Asks for what you usually do about now, once you’ve done it on three days in two weeks. Never without a yes.',
+    off: 'She doesn’t bring up what you usually do.',
+  },
+  {
     key: 'bookends',
     label: 'Starts and ends the day',
     on: 'A word about the day when you sit down in the morning, and a short wrap-up in the evening.',

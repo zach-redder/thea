@@ -8,6 +8,7 @@ from typing import Any, cast
 
 import pytest
 
+from thea_agent.api.v1 import spoken
 from thea_agent.api.v1.schemas import StreamDelta, StreamDone, StreamEvent, StreamTool
 from thea_agent.api.v1.spoken import speak_along
 from thea_agent.channels.voice import VoiceClient
@@ -18,7 +19,7 @@ class Mouth:
         self.said: list[str] = []
 
     async def synthesize(
-        self, text: str, voice: str, previous_text: str | None, *delivery: str | None
+        self, text: str, voice: str, previous_text: str | None, *delivery: str | None, reaction: bool = False
     ) -> AsyncIterator[bytes]:
         self.said.append(text)
         yield b"\x01\x02"
@@ -57,10 +58,17 @@ async def test_a_number_cut_in_half_is_not_a_finished_sentence() -> None:
     assert "The rent went up by 3." not in said
 
 
-async def test_a_silent_lookup_is_announced() -> None:
+async def test_a_silent_lookup_that_takes_a_moment_is_announced(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(spoken, "MEANWHILE_S", 0.05)
     tool = StreamTool(session_id=1, call_id="c", name="t", status="running", label="Checking your calendar")
-    said, _ = await heard_before_the_end(tool, 0.1)
-    assert said == ["Checking your calendar."]
+    said, _ = await heard_before_the_end(tool, 0.2)
+    assert said == ["Let me check your calendar."]
+
+
+async def test_a_quick_lookup_is_not_worth_a_word() -> None:
+    tool = StreamTool(session_id=1, call_id="c", name="t", status="running", label="Checking your calendar")
+    said, _ = await heard_before_the_end(tool, 0.1, StreamDelta(text="You're free all day. "))
+    assert said == ["You're free all day."]
 
 
 async def test_a_lookup_she_already_mentioned_is_not_announced_twice() -> None:

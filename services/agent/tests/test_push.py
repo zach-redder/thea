@@ -14,10 +14,11 @@ from redis.asyncio import Redis as AsyncRedis
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from thea_agent.channels.push import Device, Gone, Note, Notifier, PushFailed, VapidKeys
+from thea_agent.channels.push import Device, Gone, Note, Notifier, PushFailed, VapidKeys, notify_tools
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import _NoKeyLLM, assemble_services
 from thea_agent.main import create_app
+from thea_agent.tools.registry import ToolContext, ToolFailure
 from thea_db.control_store import ControlStore, PendingApproval
 
 pytestmark = pytest.mark.integration
@@ -153,3 +154,44 @@ async def test_an_approval_buzzes_only_if_still_waiting(
     assert note["title"] == "THEA needs your OK" and note["body"].startswith("Email Sam")
     assert len(note["body"]) <= 160 and "private" not in json.dumps(note)
     assert note["url"] == "/" and note["tag"] == "approval-slow"
+
+
+async def test_a_device_that_missed_it_is_tried_again_while_the_others_have_it(
+    db_session_factory: sessionmaker[Session], push: FakePush
+) -> None:
+    notifier = Notifier(db_session_factory, KEYS, send=push)
+    notifier.again_after_s = (0.01, 0.01)
+    for endpoint in (PHONE, LAPTOP):
+        await notifier.subscribe(Device(endpoint, P256DH, SECRET, endpoint[-3:]), at=datetime.now(UTC))
+    push.fails[PHONE] = PushFailed("no network yet")
+    reached = await notifier.send(Note("THEA", "hi"), ttl_s=60)
+    assert (reached.devices, reached.missed, reached.count) == (["xyz"], ["abc"], 1)
+    push.fails.clear()
+    await asyncio.sleep(0.1)
+    assert [s[0] for s in push.sent] == [LAPTOP, PHONE]
+
+
+async def test_she_can_send_one_and_says_where_it_went(
+    db_session_factory: sessionmaker[Session], push: FakePush
+) -> None:
+    async def on_the_pc(title: str, body: str, tag: str) -> bool:
+        return True
+
+    notifier = Notifier(db_session_factory, KEYS, send=push, desktop=on_the_pc)
+    await notifier.subscribe(Device(PHONE, P256DH, SECRET, "iPhone"), at=datetime.now(UTC))
+    [tool] = notify_tools(notifier)
+    ctx = ToolContext(session_id=1, now=datetime.now(UTC), timezone="UTC", location=None)
+    assert await tool.handler({"text": "The oven is on"}, ctx) == "Sent to the PC and iPhone."
+    assert push.sent[0][1]["body"] == "The oven is on"
+    push.fails[PHONE] = PushFailed("x")
+    said = await tool.handler({"text": "again"}, ctx)
+    assert "Sent to the PC" in said and "iPhone didn't take it" in said
+
+
+async def test_a_notification_that_reached_nothing_is_not_called_sent(
+    db_session_factory: sessionmaker[Session], push: FakePush
+) -> None:
+    [tool] = notify_tools(Notifier(db_session_factory, KEYS, send=push))
+    ctx = ToolContext(session_id=1, now=datetime.now(UTC), timezone="UTC", location=None)
+    with pytest.raises(ToolFailure):
+        await tool.handler({"text": "x"}, ctx)

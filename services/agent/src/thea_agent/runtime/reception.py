@@ -30,7 +30,8 @@ REMEMBERED = timedelta(days=90)
 EXPECTED = 0.35  # a remark needn't be answered to be welcome
 CREDIT = 6  # as if this many had gone as expected before the first
 LEAST = 0.15
-ROUTINE = frozenset({"morning", "evening"})  # a brief needs no answer, so silence says nothing about it
+# These need no answer, so silence says nothing about them. "Not now" does.
+ROUTINE = frozenset({"morning", "evening", "back", "helpful", "urgent"})
 UNWELCOME = 3  # "not now" says more than silence
 SILENCE_S = 60 * 60
 _LAST, _QUIET = "reception:last", "reception:quiet"
@@ -126,6 +127,8 @@ class Reception:
             answer, this_kind, this_part = rest.split(":")
             for key in {f"kind {this_kind}", f"part {this_part}"}:
                 tally[key][answer == "no"] += count
+        if kind in ROUTINE:
+            return _willing(*tally[f"kind {kind}"])
         return min(_willing(*tally[f"kind {kind}"]), _willing(*tally[f"part {part}"]))
 
     async def allows(self, kind: str, now: datetime) -> bool:

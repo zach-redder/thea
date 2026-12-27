@@ -70,7 +70,7 @@ async def desktop(websocket: WebSocket, settings: Annotated[Settings, Depends(ge
                 link.receive(app, message)
             elif isinstance(message, DesktopFocus):
                 if link.sees(app):
-                    services.companion.noticed(message.app, message.title)
+                    services.companion.noticed(message.app, message.title, message.game)
                     services.offers.noticed(message.app, message.title, message.game)
             else:
                 await link.report(app, message)

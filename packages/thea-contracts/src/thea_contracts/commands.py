@@ -23,7 +23,7 @@ class SpeakCommand(Message):
     reply_id: str | None = Field(default=None, max_length=64)
     previous_text: str | None = None  # the sentence before, so the intonation carries on
     delivery: Delivery | None = None
-    # "Mm-hm" while the answer is being thought up. Kept once made, and it doesn't count as her talking.
+    # "Let me check your calendar" while that runs. Kept once made, and it doesn't count as her talking.
     reaction: bool = False
 
 

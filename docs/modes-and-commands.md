@@ -74,13 +74,7 @@ One name that changes several things at once ([ADR 0028](decisions/0028-attentiv
 | "Movie night" | Lights low, music paused, windows away, she keeps quiet |
 | "Focus" | Lights up, deep focus music, windows away, one-sentence answers |
 | "Game time" | Lights low, music paused, Steam open, a few dry words at most |
-| "Work time" | Lights up, windows away, your day on the screen |
 | "Wind down" | Low light, calm music, windows away |
-| "House party" | Lights up, party music, nothing personal said out loud |
-| "Rise and shine" | Lights, morning music, your day and habits |
-| "Status report" | Your day, your habits and the PC on the screen. Happens once |
-| "Clean slate" | Windows away, music paused. Happens once |
-| "Close up shop" | Music paused, windows away, lights off. Happens once |
 | "I'm home" | Lights on, your day on the screen. Happens once |
 
 - **Start:** the name as the whole sentence, with or without "start", "mode" or "protocol". In a room, a name of one word
@@ -93,6 +87,7 @@ One name that changes several things at once ([ADR 0028](decisions/0028-attentiv
 - **She offers one** when Zach has been in something it goes with (`offer_for`: programs, sites or "any game") for a few seconds. Each once a day;
   three in a row untaken end it. One that was on for a program and keeps her quiet ends ten minutes after Zach moved on
   ([ADR 0033](decisions/0033-offering-a-protocol.md)).
+- **Routines:** what Zach starts at about the same time on three days, she asks about ([ADR 0034](decisions/0034-when-it-matters.md)).
 - **Meanwhile** the protocol's mood goes with the live context, and it can keep her from making remarks.
 - **Make one** by describing it to her. Start, end and remove them in Settings; start and end them from the wheel.
 

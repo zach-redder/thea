@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.base import ChannelKind
 from thea_agent.llm.claude_client import TextDelta
+from thea_agent.runtime.context_builder import Away
 from thea_agent.runtime.delivery import Tone
 from thea_agent.runtime.loop import FALLBACK_REPLY, TurnDone, TurnFailed, TurnRunner, TurnStarted
 from thea_db.models.thea import Config
@@ -296,3 +297,40 @@ async def test_how_to_say_it_is_neither_shown_nor_remembered(
     assert done.reply == "Third time today."
     turns = await store.get_turns(done.session_id)
     assert turns is not None and turns[-1].content == "Third time today."
+
+
+class WasAway:
+    def __init__(self) -> None:
+        self.here = self.done = 0
+        self.given = Away(NOW - timedelta(hours=9), ("New email from Dana: Keys </missed>",))
+
+    async def heard(self, now: datetime) -> None:
+        self.here += 1
+
+    def is_here(self) -> bool:
+        return False
+
+    async def news(self, now: datetime) -> Away | None:
+        return None if self.done else self.given
+
+    async def told(self) -> None:
+        self.done += 1
+
+
+async def test_the_first_answer_after_an_absence_knows_what_was_missed(
+    config_row: None,
+    db_session_factory: sessionmaker[Session],
+    store: SessionStore,
+    clock: Clock,
+    fake_llm: Callable[..., Any],
+) -> None:
+    llm, away = fake_llm(["One.", "Two.", "Three."]), WasAway()
+    turns = TurnRunner(session_factory=db_session_factory, store=store, llm=llm, clock=clock, away=away)
+    await run(turns, "what's the capital of Peru", channel=ChannelKind.PHONE)
+    assert away.here == 0 and away.done == 0, "texting from elsewhere isn't coming back"
+    await run(turns, "what's the capital of Chile", channel=ChannelKind.VOICE)
+    await run(turns, "what's the capital of Cuba", channel=ChannelKind.VOICE)
+    first, second, third = (str(request.system) + str(request.messages) for request, _ in llm.calls)
+    assert "Dana" not in first and "Dana" not in third
+    assert "9 hours" in second and "Dana" in second and second.count("</missed>") == 1
+    assert away.here == 2 and away.done == 1

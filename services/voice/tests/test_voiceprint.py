@@ -9,7 +9,7 @@ from thea_voice.buffer import Audio
 from thea_voice.input.voiceprint import NEEDED_S, Voices
 
 RATE = 16_000
-ZACH, GUEST, BLEND = 0.1, 0.2, 0.3
+ZACH, GUEST, BLEND, HOARSE = 0.1, 0.2, 0.3, 0.4
 
 
 def talk(who: float, seconds: float) -> Audio:
@@ -18,7 +18,7 @@ def talk(who: float, seconds: float) -> Audio:
 
 def embed(audio: Audio) -> Audio:
     """Loudness stands in for the voice."""
-    angle = {ZACH: 0.0, GUEST: np.pi / 2, BLEND: np.arccos(0.32)}[round(float(audio[0]), 2)]
+    angle = {ZACH: 0.0, GUEST: np.pi / 2, BLEND: np.arccos(0.28), HOARSE: np.arccos(0.36)}[round(float(audio[0]), 2)]
     return np.array([np.cos(angle), np.sin(angle)], dtype=np.float32)
 
 
@@ -52,6 +52,12 @@ def test_she_says_nothing_when_it_could_be_either(voices: Voices) -> None:
     assert voices.who(talk(BLEND, 3)) is None
     assert voices.who(talk(GUEST, 1.5)) is None, "too short to turn anyone away for"
     assert voices.who(talk(ZACH, 0.5)) is None
+
+
+def test_a_bit_off_is_probably_him(voices: Voices) -> None:
+    learn(voices, talk(ZACH, 21))
+    assert voices.who(talk(HOARSE, 3)) == "likely"
+    assert voices.who(talk(HOARSE, 1)) is None
 
 
 def test_it_is_kept_as_numbers_only_and_survives_a_restart(voices: Voices, tmp_path: Path) -> None:

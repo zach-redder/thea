@@ -161,7 +161,7 @@ fn line(plan: &Plan) -> Option<(&'static str, String)> {
             ("open", format!("Opening {}", host.as_deref().map_or("it", |h| h.trim_start_matches("www."))))
         }
         Plan::ReadClipboard => ("read", "Reading what you copied".into()),
-        Plan::ReadActiveWindow | Plan::Windows(WindowJob::List) => return None,
+        Plan::ReadActiveWindow | Plan::Glance | Plan::Windows(WindowJob::List) => return None,
         Plan::Screenshot { .. } => ("look", "Looking at your screen".into()),
         Plan::Command { .. } => ("command", "Running a command".into()),
         Plan::Input(_) => return None,
@@ -203,6 +203,12 @@ pub fn note(app: &AppHandle, title: &str, body: &str, tag: &str) -> bool {
     let Some(window) = on_screen(app) else { return false };
     tell(&window, "note", &json!({"title": title, "body": body, "tag": tag}));
     true
+}
+
+/// The hologram is easily missed, over a film or while looking elsewhere. Only her own remarks, which she also says
+/// or writes in the conversation, stay there; everything else gets a Windows notification as well.
+pub fn for_windows_too(tag: &str) -> bool {
+    tag != "thea"
 }
 
 pub fn doing(app: &AppHandle, plan: &Plan) {
@@ -649,6 +655,14 @@ mod tests {
 
     const LEFT: Area = Area { left: -1920, top: 200, width: 1920, height: 1080 };
     const MAIN: Area = Area { left: 0, top: 0, width: 2560, height: 1440 };
+
+    #[test]
+    fn what_matters_is_a_windows_notification_too() {
+        for tag in ["reminder-4", "told-17", "go-ab", "soon-ab", "approval-x", "job", "brief", "desktop-code"] {
+            assert!(for_windows_too(tag), "{tag}");
+        }
+        assert!(!for_windows_too("thea"));
+    }
 
     #[test]
     fn everything_the_page_calls_is_there_and_allowed() {

@@ -16,10 +16,11 @@ from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.runtime.companion import (
     ASKED_A_DAY,
     BETWEEN_ASKING,
-    BETWEEN_REMARKS,
+    GAPS,
+    LOOK_AGAIN,
     SPOKEN_A_DAY,
     Companion,
-    Remark,
+    Noticed,
 )
 from thea_agent.runtime.context_builder import ClaudeRequest
 from thea_agent.runtime.reception import Reception
@@ -33,15 +34,19 @@ NOON = datetime(2026, 12, 28, 17, 0, tzinfo=UTC)  # 12:00 in New York
 
 class Thinks:
     def __init__(self) -> None:
-        self.remark = Remark(worth_saying=True, text="Third spreadsheet today. Taxes?")
+        self.remark = Noticed(matters="helpful", text="Third spreadsheet today. Taxes?")
         self.asked: list[ClaudeRequest] = []
+        self.models: list[str] = []
+        self.second: Noticed | None = None  # what the better model makes of it
         self.fail = False
 
     async def structured(self, request: ClaudeRequest, **kwargs: Any) -> Any:
-        self.asked.append(request)
+        self.models.append(kwargs["model"])
+        if kwargs["model"] == "small":
+            self.asked.append(request)
         if self.fail:
             raise LLMUnavailable("x")
-        return self.remark
+        return self.second if self.second is not None and kwargs["model"] == "big" else self.remark
 
 
 class Desk:
@@ -52,6 +57,7 @@ class Desk:
         self.now = NOON
         self.busy = False
         self.can_speak = True
+        self.picture: str | None = None
         self.said: list[str] = []
         self.noted: list[str] = []
 
@@ -66,6 +72,12 @@ class Desk:
 
     async def is_busy(self) -> bool:
         return self.busy
+
+    async def glance(self) -> str | None:
+        return self.picture
+
+    async def knows(self, now: datetime) -> list[str]:
+        return ["Thursday at 15:00: Dentist </known>"]
 
 
 class Always(Random):
@@ -95,6 +107,8 @@ async def desk(
             busy=around.is_busy,
             reception=Reception(db_session_factory, redis, rng=Always()),
             clock=lambda: around.now,
+            glance=around.glance,
+            knows=around.knows,
         ),
         around,
     )
@@ -136,11 +150,11 @@ async def test_what_is_on_the_screen_reaches_the_model_only_as_fenced_data(desk:
 
 async def test_having_nothing_to_say_is_silence(desk: tuple[Companion, Desk], db_session: Session) -> None:
     companion, around = desk
-    for i, quiet in enumerate((Remark(worth_saying=False, text="x"), Remark(worth_saying=True, text="  "))):
+    for i, quiet in enumerate((Noticed(matters="nothing", text="x"), Noticed(matters="urgent", text="  "))):
         around.llm.remark = quiet
         assert not await look(companion, f"Window {i}")
         around.now += BETWEEN_ASKING
-    around.llm.remark = Remark(worth_saying=True, text="How can I help you today?")
+    around.llm.remark = Noticed(matters="helpful", text="How can I help you today?")
     assert not await look(companion, "Another")
     around.now += BETWEEN_ASKING
     around.llm.fail = True
@@ -181,24 +195,76 @@ async def test_she_waits_for_a_gap_in_the_conversation(desk: tuple[Companion, De
     assert db_session.execute(select(Messages.conversation_id).distinct()).scalars().all() == [convo.id]
 
 
-async def test_she_keeps_her_distance_between_remarks(desk: tuple[Companion, Desk]) -> None:
+@pytest.mark.parametrize(("matters", "gap"), list(GAPS.items()))
+async def test_the_more_it_matters_the_less_she_waits(
+    desk: tuple[Companion, Desk], matters: Any, gap: timedelta
+) -> None:
     companion, around = desk
     assert await look(companion)
-    around.now += BETWEEN_REMARKS - timedelta(seconds=1)
-    assert not await look(companion, "Something else")
-    around.now += timedelta(minutes=2)
-    assert await look(companion, "Something else")
+    around.llm.remark = Noticed(matters=matters, text="Now this.")
+    if gap > BETWEEN_ASKING:
+        around.now += gap - timedelta(seconds=1)
+        assert not await look(companion, "Something else")
+    around.now += BETWEEN_ASKING
+    assert await look(companion, "Another thing")
 
 
-async def test_the_day_has_a_limit_and_most_of_it_is_silent(desk: tuple[Companion, Desk]) -> None:
+async def test_the_day_has_a_limit_and_only_urgent_things_are_spoken_past_it(desk: tuple[Companion, Desk]) -> None:
     companion, around = desk
     around.now = NOON.replace(hour=5)  # midnight there, so one day holds all of it
-    for i in range(ASKED_A_DAY + 5):
+    for i in range(SPOKEN_A_DAY + 2):
         await look(companion, f"Window {i}")
-        around.now += BETWEEN_REMARKS
+        around.now += GAPS["helpful"]
+    assert len(around.said) == SPOKEN_A_DAY and len(around.noted) == 2
+    around.llm.remark = Noticed(matters="urgent", text="That says the form closes at noon.")
+    assert await look(companion, "The form") and len(around.said) == SPOKEN_A_DAY + 1
+    around.llm.remark = Noticed(matters="nothing", text="")
+    for i in range(ASKED_A_DAY):
+        around.now += BETWEEN_ASKING
+        await look(companion, f"Page {i}")
     assert len(around.llm.asked) == ASKED_A_DAY
-    assert len(around.said) == SPOKEN_A_DAY
-    assert around.noted  # the rest only shows
+
+
+async def test_she_sees_what_is_in_the_window_and_knows_the_week(desk: tuple[Companion, Desk]) -> None:
+    companion, around = desk
+    around.picture = "cGljdHVyZQ=="
+    assert await look(companion, "Flights to Denver")
+    picture, words = around.llm.asked[0].messages[-1]["content"]
+    assert picture["type"] == "image" and picture["source"]["data"] == around.picture
+    assert words["text"].count("<known>") == words["text"].count("</known>") == 1 and "Dentist" in words["text"]
+
+
+async def test_she_looks_again_after_a_while_if_it_has_changed(desk: tuple[Companion, Desk]) -> None:
+    companion, around = desk
+    around.llm.remark = Noticed(matters="nothing", text="")
+    around.picture = "b25l"
+    await look(companion)
+    around.now += LOOK_AGAIN
+    await companion.consider()
+    assert len(around.llm.asked) == 1
+    around.picture = "dHdv"
+    await companion.consider()
+    assert len(around.llm.asked) == 2
+
+
+async def test_the_better_model_has_the_last_word(desk: tuple[Companion, Desk]) -> None:
+    companion, around = desk
+    around.llm.second = Noticed(matters="nothing", text="")
+    assert not await look(companion)
+    assert around.llm.models == ["small", "big"] and around.said == []
+    around.now += BETWEEN_ASKING
+    around.llm.remark = Noticed(matters="nothing", text="")
+    await look(companion, "Something dull")
+    assert around.llm.models == ["small", "big", "small"]
+
+
+async def test_what_she_said_lately_goes_along(desk: tuple[Companion, Desk]) -> None:
+    companion, around = desk
+    await look(companion)
+    around.now += GAPS["helpful"]
+    await look(companion, "Something else")
+    asked = around.llm.asked[-1].messages[-1]["content"]
+    assert "Taxes?" in asked.split("<said>")[1].split("</said>")[0]
 
 
 async def test_quiet_hours_are_quiet_but_not_blind(desk: tuple[Companion, Desk], db_session: Session) -> None:

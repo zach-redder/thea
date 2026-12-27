@@ -112,7 +112,7 @@ See [modes-and-commands.md](modes-and-commands.md).
 | POST | `/api/v1/mode` | `{mode}` | Switch → the same |
 | GET, POST | `/api/v1/brief` | `{at}` | When the morning brief arrives, `"07:30"` on his clock, or null for none |
 | GET, POST | `/api/v1/remarks` | `{on}` | Whether she speaks up by herself: remarks, nudges and the hello at sign-in |
-| GET, POST | `/api/v1/attention` | `{name_only, bookends, prepares, offers}` | Whether she waits for her name in a room, starts and ends the day with a word, gets things ready unasked, and offers protocols |
+| GET, POST | `/api/v1/attention` | `{name_only, bookends, prepares, offers, catch_up, routines, looks}` | Whether she waits for her name in a room, starts and ends the day with a word, gets things ready unasked, offers protocols, says what was missed, asks about routines, and looks at the window in front |
 | GET | `/api/v1/learned` | n/a | `{remarks: [{kind, answered, ignored, willing}], wrong, missed, jokes}`, from the last 90 days; `jokes` are the running ones |
 | POST | `/api/v1/learned/forget` | n/a | Start over, jokes included |
 | GET | `/api/v1/protocols` | n/a | `{active, items: [{name, steps, mood, quiet}]}` |

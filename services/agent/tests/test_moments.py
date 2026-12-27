@@ -1,4 +1,4 @@
-"""When she speaks up without a reason on the screen: he's back, it's late, it's been hours, or just because."""
+"""When she speaks up without a reason on the screen: it's late, it's been hours, or something planned is over."""
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, time, timedelta
@@ -7,16 +7,16 @@ from typing import Any
 
 import pytest
 from redis.asyncio import Redis as AsyncRedis
-from sqlalchemy import insert, select, update
+from sqlalchemy import insert, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.live import LiveFeed
 from thea_agent.llm.claude_client import LLMUnavailable
-from thea_agent.runtime.companion import BETWEEN_REMARKS, Companion, Remark
+from thea_agent.runtime.companion import BETWEEN_REMARKS, Companion, Noticed, Remark
 from thea_agent.runtime.context_builder import ClaudeRequest
-from thea_agent.runtime.moments import ASKED_A_DAY, LONG_STRETCH, THOUGHT_MOST, Moments
+from thea_agent.runtime.moments import ASKED_A_DAY, LONG_STRETCH, Moments
 from thea_agent.runtime.reception import Reception
-from thea_db.models.thea import Config, Messages
+from thea_db.models.thea import Config
 from thea_db.repositories import memory_repo
 from thea_db.session_store import SessionStore
 
@@ -39,6 +39,8 @@ class Around:
         self.asked.append(request)
         if self.fail:
             raise LLMUnavailable("x")
+        if kwargs["output_format"] is Noticed:
+            return Noticed(matters="helpful", text="Port 3000's taken.")
         return self.remark
 
     async def say(self, text: str) -> bool:
@@ -81,8 +83,7 @@ async def desk(
         clock=lambda: around.now,
         reception=around.reception,
     )
-    rng = Random(4)  # noqa: S311 -- the same every run
-    yield Moments(companion, redis, around, facts=around.facts, rng=rng), companion, around
+    yield Moments(companion, redis, around, facts=around.facts), companion, around
     await redis.aclose()
 
 
@@ -95,33 +96,10 @@ async def minutes(moments: Moments, around: Around, count: int) -> int:
     return len(around.said) + len(around.noted) - before
 
 
-async def test_she_notices_he_is_back_and_says_so_once(
-    desk: tuple[Moments, Companion, Around], db_session: Session
-) -> None:
-    moments, companion, around = desk
-    companion.saw("code.exe", "a")
-    companion.saw("", "")
-    around.now += timedelta(hours=2)
-    companion.saw("code.exe", "a")
-    assert await minutes(moments, around, 9) == 1
-    assert "2 hours" in around.why
-    assert db_session.execute(select(Messages.content)).scalars().all() == around.said
-
-
-async def test_a_short_break_is_not_being_away(desk: tuple[Moments, Companion, Around]) -> None:
-    moments, companion, around = desk
-    companion.saw("code.exe", "a")
-    companion.saw("", "")
-    around.now += timedelta(minutes=25)
-    companion.saw("code.exe", "a")
-    assert await minutes(moments, around, 10) == 0 and around.asked == []
-
-
 async def test_hours_without_a_break_are_mentioned_and_a_break_starts_them_over(
     desk: tuple[Moments, Companion, Around],
 ) -> None:
     moments, companion, around = desk
-    moments.thoughts = False
     companion.saw("code.exe", "a")
     long = round(LONG_STRETCH / MINUTE)
     assert await minutes(moments, around, long - 5) == 0
@@ -139,7 +117,6 @@ async def test_far_past_midnight_she_says_so_once_and_not_out_loud_in_quiet_hour
     desk: tuple[Moments, Companion, Around], db_session: Session
 ) -> None:
     moments, companion, around = desk
-    moments.thoughts = False
     db_session.execute(update(Config).values(do_not_disturb_start=time(23), do_not_disturb_end=time(7)))
     around.now = datetime(2026, 12, 29, 5, 0, tzinfo=UTC)  # midnight in New York
     companion.saw("code.exe", "a")
@@ -147,21 +124,14 @@ async def test_far_past_midnight_she_says_so_once_and_not_out_loud_in_quiet_hour
     assert "late" in around.why and around.said == [] and len(around.noted) == 1
 
 
-async def test_something_occurs_to_her_at_no_fixed_time(desk: tuple[Moments, Companion, Around]) -> None:
+async def test_without_a_reason_she_says_nothing(desk: tuple[Moments, Companion, Around]) -> None:
     moments, companion, around = desk
-    gaps, last = [], around.now
     companion.saw("code.exe", "a")
-    for _ in range(9 * 60):
+    for _ in range(4 * 60):
         around.now += MINUTE
-        companion.saw("", "")
-        companion.saw("code.exe", "a")
-        companion.at_it_since = around.now  # no long stretch in the way
-        spoken = len(around.asked)
+        companion.at_it_since = around.now - 30 * MINUTE  # no long stretch
         await moments.fire(around.now)
-        if len(around.asked) > spoken:
-            gaps.append(around.now - last)
-            last = around.now
-    assert len(gaps) >= 3 and len(set(gaps)) > 1 and max(gaps) <= THOUGHT_MOST + 2 * MINUTE
+    assert around.asked == []
 
 
 async def test_nobody_there_or_the_wrong_moment_is_silence(
@@ -182,12 +152,9 @@ async def test_a_moment_she_lets_go_by_is_gone_and_one_she_could_not_judge_too(
     desk: tuple[Moments, Companion, Around],
 ) -> None:
     moments, companion, around = desk
-    moments.thoughts = False
     around.remark = Remark(worth_saying=False, text="")
     companion.saw("code.exe", "a")
-    companion.saw("", "")
-    around.now += timedelta(hours=3)
-    companion.saw("code.exe", "a")
+    companion.at_it_since = around.now - LONG_STRETCH
     assert await minutes(moments, around, 10) == 0 and len(around.asked) == 1
 
 
@@ -239,7 +206,6 @@ async def test_the_day_after_she_asks_how_it_went_once(
     desk: tuple[Moments, Companion, Around], db_session: Session
 ) -> None:
     moments, companion, around = desk
-    moments.thoughts = False
     plan(db_session, "Interview at the <bakery>.", 1)
     plan(db_session, "Dinner with Sam.", 0)  # still today
     plan(db_session, "Old exam.", 9)
@@ -260,7 +226,6 @@ async def test_not_at_night_and_what_she_was_told_since_goes_along(
     desk: tuple[Moments, Companion, Around], db_session: Session
 ) -> None:
     moments, companion, around = desk
-    moments.thoughts = False
     plan(db_session, "Interview at the bakery.", 1)
     memory_repo.insert_memory(
         db_session,
@@ -302,7 +267,6 @@ async def test_yesterdays_calendar_will_do_when_nothing_was_marked(
     desk: tuple[Moments, Companion, Around], db_session: Session
 ) -> None:
     moments, companion, around = desk
-    moments.thoughts = False
     memory_repo.insert_memory(
         db_session,
         content="On the calendar: Pottery class.",

@@ -109,6 +109,9 @@ async def get_attention(services: Services) -> AttentionSwitches:
                 bookends=switches.is_on(session, switches.BOOKENDS),
                 prepares=switches.is_on(session, switches.PREPARES),
                 offers=switches.is_on(session, switches.OFFERS),
+                catch_up=switches.is_on(session, switches.CATCH_UP),
+                routines=switches.is_on(session, switches.ROUTINES),
+                looks=switches.is_on(session, switches.LOOKS),
             )
 
     return await asyncio.to_thread(read)
@@ -122,6 +125,9 @@ async def set_attention(request: AttentionSwitches, services: Services) -> Atten
             switches.switch(session, switches.BOOKENDS, request.bookends, at=utc_now())
             switches.switch(session, switches.PREPARES, request.prepares, at=utc_now())
             switches.switch(session, switches.OFFERS, request.offers, at=utc_now())
+            switches.switch(session, switches.CATCH_UP, request.catch_up, at=utc_now())
+            switches.switch(session, switches.ROUTINES, request.routines, at=utc_now())
+            switches.switch(session, switches.LOOKS, request.looks, at=utc_now())
 
     await asyncio.to_thread(save)
     return request

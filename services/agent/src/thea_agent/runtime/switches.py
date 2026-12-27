@@ -13,7 +13,18 @@ NAME_ONLY = "name_only"  # off: she may answer what sounds meant for her
 PREPARES = "prepares"  # opening what he needs, and leaving replies in his drafts
 BOOKENDS = "bookends"  # a word in the morning and a wrap-up in the evening
 OFFERS = "offers"  # asking whether to start the protocol that goes with what he's doing
-DEFAULTS = {NAME_ONLY: False, PREPARES: True, BOOKENDS: True, OFFERS: True}
+CATCH_UP = "catch_up"  # the lights and what he missed when he's back
+ROUTINES = "routines"  # asking for what he usually does about now
+LOOKS = "looks"  # seeing what's in the window he's in, not just what it's called
+DEFAULTS = {
+    NAME_ONLY: False,
+    PREPARES: True,
+    BOOKENDS: True,
+    OFFERS: True,
+    CATCH_UP: True,
+    ROUTINES: True,
+    LOOKS: True,
+}
 
 
 def is_on(session: Session, name: str) -> bool:

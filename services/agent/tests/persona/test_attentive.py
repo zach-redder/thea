@@ -55,7 +55,7 @@ async def test_she_can_tell_who_is_meant() -> None:
     claude, said = client(), [*FOR_HER, *NOT_FOR_HER]
 
     async def one(text: str) -> float:
-        request = _request(text, [], NOW)
+        request = _request(text, [], NOW, company=False, sure_voice=True)
         return (await claude.structured(request, model=FAST_MODEL, max_tokens=100, output_format=Meant)).for_her
 
     scores = await asyncio.gather(*(one(text) for text in said))

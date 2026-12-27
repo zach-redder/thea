@@ -1,9 +1,8 @@
 """When she speaks up without a reason on the screen (docs/agent-runtime.md#moments).
 
 What sets it off is decided here, from the clock and whether anyone's at the PC, so it costs nothing until there's a
-reason: he's back after a while, something he had planned is behind him, it's far past midnight, it's been hours
-without a break, or it's simply time for something to occur to her, at a moment nobody could predict. The model then
-gets one look and may let it pass.
+reason: something he had planned is behind him, it's far past midnight, or it's been hours without a break. The model
+then gets one look and may let it pass. Nothing comes at random: that was tried, and it felt forced (ADR 0034).
 What it says goes the way of every remark (companion.py), with the same switch, the same gap and the same quiet.
 """
 
@@ -16,7 +15,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from functools import cache
 from pathlib import Path
-from random import Random
 from zoneinfo import ZoneInfo
 
 from redis.asyncio import Redis
@@ -32,20 +30,17 @@ from thea_db.repositories import memory_repo
 
 logger = logging.getLogger(__name__)
 
-AWAY = timedelta(hours=1)
-SETTLED, NEWS = timedelta(minutes=1), timedelta(minutes=10)  # he sits down first, and after a while it's no news
+SETTLED = timedelta(minutes=1)  # he sits down first
 LONG_STRETCH = timedelta(hours=2, minutes=30)
 LATE_FROM, LATE_TO = time(0, 30), time(5)
 LATE_AFTER = timedelta(minutes=30)  # checking something quickly isn't being up late
-THOUGHT_LEAST, THOUGHT_MOST = timedelta(minutes=75), timedelta(minutes=200)
-STALE = timedelta(hours=1)  # a thought that came due while nobody was there is let go
 ASKED_A_DAY = 8  # each look costs a model call
 ASKING_FROM, ASKING_TO = time(9), time(21)  # how something went is a daytime question
 ASKED_WITHIN = 3  # days
 HEARD_SINCE = 8
 SAID_KEPT = 8
 _DAY_S = 24 * 3600
-_NEXT, _SAID = "moment:next", "moment:said"
+_SAID = "moment:said"
 
 
 @dataclass(frozen=True)
@@ -75,19 +70,15 @@ class Moments:
         llm: StructuredLLM,
         *,
         facts: Callable[[], Awaitable[list[str]]],
-        rng: Random | None = None,
     ) -> None:
         self._companion = companion
         self._redis = redis
         self._llm = llm
         self._facts = facts
-        self._rng = rng or Random()  # noqa: S311 -- only decides when she speaks
-        self.thoughts = True
-        self._back_from: datetime | None = None
         self._long_said: datetime | None = None
 
     def forget(self) -> None:
-        self._back_from = self._long_said = None
+        self._long_said = None
 
     async def fire(self, now: datetime) -> None:
         companion = self._companion
@@ -115,14 +106,9 @@ class Moments:
 
     async def _occasion(self, now: datetime, zone: ZoneInfo) -> _Occasion | None:
         """Why now, if there's a reason. Each is used up by looking at it, also when she then has nothing to say."""
-        since, back = self._companion.at_it_since, self._companion.back
+        since = self._companion.at_it_since
         if since is None:
             return None
-        if back is not None and back.at != self._back_from and back.gone >= AWAY:
-            if SETTLED <= now - back.at <= NEWS:
-                self._back_from = back.at
-                why = f"They just came back to the computer. It hadn't been used for about {_roughly(back.gone)}."
-                return _Occasion("back", why)
         local = now.astimezone(zone)
         if LATE_FROM <= local.time() < LATE_TO and now - since >= LATE_AFTER:
             if await self._redis.set(f"moment:late:{local.date()}", "1", nx=True, ex=2 * _DAY_S):
@@ -133,8 +119,6 @@ class Moments:
             self._long_said = now
             why = f"They've been at the computer for about {_roughly(now - since)} without a real break."
             return _Occasion("long", why)
-        if self.thoughts and await self._something_occurs(now):
-            return _Occasion("thought", "No particular reason: a quiet moment, and something may have occurred to you.")
         return None
 
     async def _over(self, now: datetime, local: datetime) -> _Occasion | None:
@@ -170,15 +154,6 @@ class Moments:
     def _asked(self, plan_id: int) -> None:
         with transaction(self._companion.factory) as session:
             memory_repo.set_ask_after(session, plan_id, on=False)
-
-    async def _something_occurs(self, now: datetime) -> bool:
-        kept = await self._redis.get(_NEXT)
-        due = datetime.fromisoformat(str(kept)) if kept else None
-        if due is not None and now < due:
-            return False
-        after = THOUGHT_LEAST + (THOUGHT_MOST - THOUGHT_LEAST) * self._rng.random()
-        await self._redis.set(_NEXT, (now + after).isoformat(), ex=7 * _DAY_S)
-        return due is not None and now - due < STALE
 
     async def _think(self, occasion: _Occasion, situation: Situation, now: datetime) -> str:
         model = situation.config.default_model or situation.config.fast_model
