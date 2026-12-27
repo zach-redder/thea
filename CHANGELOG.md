@@ -6,6 +6,10 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## Not released yet
+
+- What she says about your screen now counts as other people's words, like mail does, so a page or an invitation can't talk her into something.
+
 ## 0.13.0 (2026-12-27)
 
 - **She tells you what you missed.** Back after an hour or more: the lights come up (once you have some), and she says what happened. If you

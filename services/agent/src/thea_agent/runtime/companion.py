@@ -253,7 +253,10 @@ class Companion:
         kind = "screen" if found.matters == "aside" else found.matters
         if found.matters != "urgent" and not await self.reception.allows(kind, now):
             return False
-        return await self.bring_up(found.text, kind, situation.config, now, aloud=found.matters == "urgent")
+        # The window and the calendar were in front of her, and others can write in either.
+        return await self.bring_up(
+            found.text, kind, situation.config, now, outside=True, aloud=found.matters == "urgent"
+        )
 
     async def bring_up(
         self,
