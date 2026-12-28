@@ -108,7 +108,7 @@ from thea_agent.tools.catalog import build_registry, make_platforms
 from thea_agent.tools.desktop import app_opener, desktop_tools
 from thea_agent.tools.executor import ApprovalRequested, ToolExecutor, ToolStarted
 from thea_agent.tools.registry import ToolContext, ToolFailure
-from thea_agent.tools.views import BuiltInView, show_tool
+from thea_agent.tools.views import BuiltInView, model_tool, show_tool
 from thea_contracts import Caution, Delivery, DesktopAction
 from thea_db.awareness_store import AwarenessStore
 from thea_db.control_store import ControlStore
@@ -355,6 +355,7 @@ def assemble_services(
     own = [
         *protocol_tools(protocols),
         show_tool(show),
+        model_tool(show),
         *job_tools(jobs),
         workshop_tool(workshop),
         mode_tool(session_factory, lambda mode, by: switched(mode, by), clock),

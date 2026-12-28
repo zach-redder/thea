@@ -154,10 +154,18 @@ html:has([data-layer]) body::before {
   transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
   transform-origin: center;
 }
-.float[data-held] .lean {
-  transform: scale(1.03);
+.float[data-flying] {
+  transition: none;
 }
-.float[data-held] .haze {
+.float:is([data-held], [data-flying]) .lean {
+  transform: scale(1.03) rotateX(var(--sx, 0deg)) rotateY(var(--sy, 0deg));
+  transform-origin: center;
+}
+/* A miniature is only there to be picked up again. */
+.float[data-mini] .haze > * {
+  pointer-events: none;
+}
+.float:is([data-held], [data-flying]) .haze {
   border-color: var(--color-glint);
 }
 .float[data-leaving] {
@@ -555,8 +563,9 @@ html:has([data-layer]) body::before {
 }
 .hand-help {
   position: absolute;
-  display: flex;
-  gap: 34px;
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 14px 34px;
   padding: 14px 26px;
   border-radius: 16px;
   background: color-mix(in oklab, var(--deep) 62%, transparent);

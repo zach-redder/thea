@@ -9,7 +9,7 @@ import pytest
 
 from thea_agent.channels.live import LiveFeed
 from thea_agent.tools.registry import ToolContext, ToolFailure
-from thea_agent.tools.views import BuiltInView, SheetView, show_tool
+from thea_agent.tools.views import BuiltInView, ModelView, SheetView, model_tool, show_tool
 
 CTX = ToolContext(session_id=1, now=datetime(2026, 12, 25, tzinfo=UTC), timezone="UTC", location=None)
 
@@ -61,3 +61,42 @@ def test_only_the_hologram_counts_as_a_screen_for_them() -> None:
         with live.watch(hologram=True):
             assert live.projected
     assert not live.projected
+
+
+async def built(args: dict[str, Any], *, open_: bool = True) -> list[Any]:
+    seen: list[Any] = []
+
+    def show(view: Any) -> bool:
+        seen.append(view)
+        return open_
+
+    await model_tool(show).handler(args, CTX)
+    return seen
+
+
+async def test_she_can_build_a_model_out_of_simple_parts() -> None:
+    hub = {"name": "Hub", "shape": "cylinder", "size": [1, 3, 1]}
+    rotor = {"name": "Blades", "shape": "box", "size": [2, 0.1, 0.4], "at": [2, 0, 0], "repeat": 12, "note": "Titanium"}
+    [view] = await built({"title": "Turbine", "parts": [hub, rotor]})
+    assert isinstance(view, ModelView) and view.title == "Turbine"
+    assert view.parts[0].at == (0, 0, 0) and view.parts[0].repeat == 1
+    assert (view.parts[1].repeat, view.parts[1].note) == (12, "Titanium")
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        {"name": "Flat", "shape": "box", "size": [1, 1]},
+        {"name": "Nothing", "shape": "box", "size": [0, 0, 0]},
+        {"name": "Endless", "shape": "ball", "size": [1, 1, 1], "repeat": 5000},
+        {"name": "Nowhere", "shape": "ball", "size": [1, 1, 1], "at": [float("nan"), 0, 0]},
+    ],
+)
+async def test_a_part_that_cannot_be_drawn_is_sent_back(part: dict[str, Any]) -> None:
+    with pytest.raises(ToolFailure):
+        await built({"title": "Broken", "parts": [part]})
+
+
+async def test_a_model_needs_a_screen() -> None:
+    with pytest.raises(ToolFailure, match="No screen"):
+        await built({"title": "Cube", "parts": [{"name": "Cube", "shape": "box", "size": [1, 1, 1]}]}, open_=False)

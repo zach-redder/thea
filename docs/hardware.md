@@ -133,6 +133,15 @@ there are several.
   out, and leave the first one to hand control. Reading two at once isn't built yet.
 - [ ] Network cameras (RTSP) aren't read yet.
 
+## Hands
+
+The webcam is enough for all gestures. Better light is the cheapest improvement: a lamp towards you, not behind you.
+
+A tracker with infrared cameras (Ultraleap Leap Motion Controller 2) follows fast hands better and in the dark. Checked in December 2026:
+[Ultraleap](https://www.ultraleap.com/product/leap-2/) lists it from $219, but
+[RobotShop](https://www.robotshop.com/products/ultraleap-leap-motion-controller-2) marks it as discontinued and other shops as sold out. THEA doesn't
+read it yet, so don't buy one for her before that's built.
+
 ## A hologram in the room
 
 Checked in December 2026: nobody sells a hologram that floats free in the air and can be touched.

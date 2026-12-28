@@ -19,14 +19,20 @@ import {
   type Area,
   type Hand,
   Stretch,
+  Sweep,
   apart,
   type Side,
 } from '@/lib/hands'
-import { speedOf, type Point, type Screen, type Step } from '@/lib/hologram'
+import { thrown } from '@/lib/flight'
+import { type Point, type Screen, type Step } from '@/lib/hologram'
+import type { Turned } from '@/components/hologram/model'
 import { theaApi } from '@/lib/api-client'
 import * as layer from '@/lib/layer'
 import { play } from '@/lib/sound'
 
+const TAP_FAR = 24
+const FLUNG = 0.0008 // of the width of all screens, per ms: a hand at about 35 cm a second
+const FLUNG_MS = 120
 const LOST_MS = 300 // a hand the tracker loses for a moment still holds on
 const POINT_MS = 200 // how often the app hears where the hand points
 const NOBODY_MS = 5_000 // then it looks less often
@@ -36,9 +42,11 @@ const FILES = '/hands'
 const HELP = [
   ['Quick pinch', 'Click'],
   ['Long pinch', 'Right click'],
-  ['Pinch and move', 'Carry, or snap at an edge'],
+  ['Pinch and move', 'Carry, throw, or snap at an edge'],
+  ['Both hands', 'Bigger, smaller, take a model apart'],
+  ['Pinch on a model', 'Turn it; a fist carries it'],
+  ['Quick sweep, flat hand', 'Clear the notes'],
   ['Two fingers up', 'Scroll'],
-  ['Both hands', 'Resize'],
   ['Pinch both hands, pull apart', 'Workshop'],
 ]
 const AIM_MS = 80 // a hand moves a little while it closes: it meant where it was before
@@ -54,7 +62,9 @@ export type Holding = {
   area: (id: string) => Area | null
   put: (id: string, to: Area) => void
   drop: (id: string, at: Area, speed: Point) => void
-  tap: () => void
+  tap: (id: string) => void
+  /** A flat hand swept over this place, at this speed. */
+  sweep: (at: Point, speed: Point) => void
   /** Two pinches pulled apart, or pushed together while the workshop is up. */
   stretch: () => void
   /** The workshop is up. */
@@ -72,11 +82,22 @@ type Seen = {
   steady: Steady
   ease: Ease | null
   two: Firm
+  fist: Firm
+  sweep: Sweep
   trail: Step[]
 }
 type Scroll = { slot: number; at: Point; y: number; box: Element | null; speed: number }
 type Held =
-  | { kind: 'press'; pinch: Pinch }
+  | { kind: 'press'; pinch: Pinch; /** A fist never clicks. */ fist: boolean }
+  | {
+      kind: 'turn'
+      model: HTMLElement
+      id: string
+      from: Point
+      last: Point
+      ms: number
+      far: number
+    }
   | { kind: 'reaching' }
   | { kind: 'stretch'; pull: Stretch }
   | { kind: 'button'; button: HTMLElement }
@@ -164,6 +185,8 @@ export function Hands({
       steady: new Steady(),
       ease: null,
       two: new Firm(3),
+      fist: new Firm(2),
+      sweep: new Sweep(),
       trail: [],
     })
     const seen = [fresh(), fresh()]
@@ -194,6 +217,11 @@ export function Hands({
       })
     }
 
+    const turn = (model: HTMLElement, what: Turned['do'], at: Point, by = { x: 0, y: 0 }, ms = 0) =>
+      model.dispatchEvent(
+        new CustomEvent<Turned>('thea:turn', { detail: { do: what, at, by, ms } }),
+      )
+
     const take = (slot: number, now: number) => {
       const { point, trail } = seen[slot]
       const aim = [...trail].reverse().find(([ms]) => now - ms >= AIM_MS)?.[1] ?? point
@@ -208,13 +236,21 @@ export function Hands({
         held = { kind: 'button', button }
         return
       }
+      const model = under?.closest<HTMLElement>('[data-turn]')
       const id = orb ? 'orb' : under?.closest<HTMLElement>('[data-float]')?.dataset.float
       const area = id ? latest.current.holding.area(id) : null
+      const fist = seen[slot].fist.on
+      const mini = under?.closest('[data-mini]')
+      if (model && id && area && !fist && !mini) {
+        held = { kind: 'turn', model, id, from: aim, last: point, ms: now, far: 0 }
+        turn(model, 'hold', aim)
+        return play('tick')
+      }
       if (id && area) {
         held = { kind: 'thing', id, grip: new Grip(area, [point]), path: [], far: 0 }
         return play('tick')
       }
-      held = { kind: 'press', pinch: new Pinch(aim, now) }
+      held = { kind: 'press', pinch: new Pinch(aim, now), fist }
     }
 
     /** The pinch turned out to be a drag: takes hold of the window it started on. */
@@ -250,11 +286,14 @@ export function Hands({
       )
     }
 
-    const release = (meant: boolean, now: number, at: Point) => {
+    const release = (meant: boolean, now: number, s: Seen) => {
+      const at = s.point
       const had = held
       held = null
       if (had?.kind === 'press') {
-        if (meant) click(had.pinch, now)
+        if (meant && !had.fist) click(had.pinch, now)
+      } else if (had?.kind === 'turn') {
+        turn(had.model, meant && had.far < TAP_FAR ? 'tap' : 'release', had.from)
       } else if (had?.kind === 'button') {
         if (meant && had.button.isConnected) had.button.click()
       } else if (had?.kind === 'window') {
@@ -264,12 +303,23 @@ export function Hands({
         play('tick')
       } else if (had?.kind === 'thing') {
         const { area } = had.grip
-        const middle = { x: area.left + area.width / 2, y: area.top + area.height / 2 }
         const { holding } = latest.current
-        if (had.id === 'orb' && meant && had.far < 24) return holding.tap()
-        const still = { x: 0, y: 0 }
-        holding.drop(had.id, area, meant ? speedOf(had.path, [now, middle]) : still)
+        if (meant && had.far < TAP_FAR) return holding.tap(had.id)
+        // A hand that moves fast is a blur to the camera. Lost in the middle of that, it was throwing.
+        const until = meant ? now : s.ms + AHEAD_MS
+        const speed = thrown(
+          had.path.filter(([ms]) => ms <= until),
+          until,
+        )
+        const fast = Math.hypot(speed.x, speed.y) > flung()
+        holding.drop(had.id, area, meant || fast ? speed : { x: 0, y: 0 })
       }
+    }
+
+    const flung = () => {
+      const { screens } = latest.current
+      const left = Math.min(...screens.map((s) => s.left))
+      return (Math.max(...screens.map((s) => s.left + s.width)) - left) * FLUNG
     }
 
     const look = (now: number) => {
@@ -286,6 +336,7 @@ export function Hands({
         width: Math.max(...screens.map((s) => s.left + s.width)) - left,
         height: Math.max(...screens.map((s) => s.top + s.height)) - top,
       }
+      const aspect = video.videoWidth / video.videoHeight
       const slots = sameHands(
         seen.map((s) => s.at),
         found.map((f) => f.at),
@@ -297,13 +348,14 @@ export function Hands({
         s.hand = hand
         s.at = at
         s.ms = now
-        s.to = s.steady.next(reach(at, all), now)
+        s.to = s.steady.next(reach(at, all, aspect), now)
         if (!s.ease) {
           s.ease = new Ease(s.to)
           s.point = s.to
         }
         s.trail = [...s.trail.slice(-6), [now, s.point]]
-        const closed = closes(s.closed, open)
+        const fist = s.fist.next(hand.fist)
+        const closed = closes(s.closed, open) || fist
         const changed = closed !== s.closed
         s.closed = closed
         const scrolling = s.two.next(two && !closed)
@@ -311,6 +363,11 @@ export function Hands({
           const under = document.elementFromPoint(s.point.x, s.point.y)
           const box = under?.closest('[data-float]') ? scrolls(under) : null
           scroll = { slot, at: s.point, y: s.point.y, box, speed: 0 }
+        }
+        const swept = s.sweep.next(hand.flat && !held, { x: at.x * aspect, y: at.y }, now)
+        if (swept) {
+          const { x, y } = s.steady.speed
+          latest.current.holding.sweep(s.to, { x: x / 1000, y: y / 1000 })
         }
         const ring = rings.current[slot]
         ring?.style.setProperty('--open', String(Math.min(1, Math.max(0, (open - 0.2) / 0.9))))
@@ -322,7 +379,9 @@ export function Hands({
         else if (held.kind !== 'button' && by.length === 1) join(slot, now)
       })
       seen.forEach((s, slot) => {
-        if (s.at && now - s.ms > LOST_MS) {
+        const { x, y } = s.steady.speed
+        const lost = Math.hypot(x, y) > flung() * 1000 ? FLUNG_MS : LOST_MS
+        if (s.at && now - s.ms > lost) {
           if (s.closed) letGo(slot, false, now)
           seen[slot] = fresh()
         }
@@ -343,6 +402,15 @@ export function Hands({
     /** The other hand pinches too. */
     const join = (slot: number, now: number) => {
       by.push(slot)
+      if (held?.kind === 'turn') {
+        // With both hands it isn't turned but pulled at.
+        const { model, id, from } = held
+        turn(model, 'release', from)
+        const area = latest.current.holding.area(id)
+        const hands = by.map((s) => seen[s].point)
+        held = area && { kind: 'thing', id, grip: new Grip(area, hands), path: [], far: TAP_FAR }
+        return
+      }
       // The first may have moved a little and got hold of the window behind it by now. It wasn't meant.
       const nothing = held?.kind === 'press' || held?.kind === 'reaching' || held?.kind === 'window'
       const pull =
@@ -357,7 +425,7 @@ export function Hands({
     const letGo = (slot: number, meant: boolean, now: number) => {
       if (!by.includes(slot)) return
       by = by.filter((s) => s !== slot)
-      if (by.length === 0) release(meant, now, seen[slot].point)
+      if (by.length === 0) release(meant, now, seen[slot])
     }
 
     const roll = (ms: number) => {
@@ -401,6 +469,13 @@ export function Hands({
         const { pinch } = held
         const hands = by.map((slot) => seen[slot].point)
         if (hands.length === 2 || pinch.move(hands[0])) lift(pinch.at)
+      }
+      if (held?.kind === 'turn') {
+        const { x, y } = seen[by[0]].point
+        const moved = { x: x - held.last.x, y: y - held.last.y }
+        held.far += Math.hypot(moved.x, moved.y)
+        turn(held.model, 'turn', { x, y }, moved, now - held.ms)
+        Object.assign(held, { last: { x, y }, ms: now })
       }
       if (held?.kind === 'stretch' && by.length === 2) {
         if (held.pull.next(gap())) latest.current.holding.stretch()
@@ -480,7 +555,8 @@ export function Hands({
         const [found, picture] = await Promise.all([
           tracker(),
           navigator.mediaDevices.getUserMedia({
-            video: { width: 640, height: 480, frameRate: 30 },
+            // As much as it can: a fast hand is a few pictures long, and one farther away a few pixels wide.
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
           }),
         ])
         finder = found

@@ -8,15 +8,21 @@ import {
   expire,
   fromLive,
   fromNote,
-  glide,
   home,
+  LARGEST,
+  MINI,
+  notch,
+  regrown,
   screenAt,
+  settled,
   speedOf,
   spread,
   staysFor,
+  sweepable,
   type Item,
   type Screen,
 } from './hologram.ts'
+import type { LiveEvent } from './live.ts'
 
 const MAIN: Screen = { left: 0, top: 0, width: 2560, height: 1400, main: true }
 const SIDE: Screen = { left: 2560, top: 174, width: 1920, height: 1040, main: false }
@@ -117,15 +123,6 @@ test('the orb lives on a screen, also after one is unplugged', () => {
   assert.ok(back.x <= 2560 && back.y <= 1400)
 })
 
-test('something thrown glides on and stops, or leaves the screen', () => {
-  const soft = glide({ x: 1000, y: 700 }, { x: 0.2, y: 0 }, [MAIN])
-  assert.ok(soft.to.x > 1000 && !soft.gone)
-  const hard = glide({ x: 2300, y: 700 }, { x: 4, y: 0 }, [MAIN])
-  assert.ok(hard.gone)
-  // From one screen to the next is not away.
-  assert.ok(!glide({ x: 2400, y: 700 }, { x: 1.5, y: 0 }, [MAIN, SIDE]).gone)
-})
-
 test('the speed of a throw is that of its last moments, also when the browser reports few of them', () => {
   const slowThenFast = speedOf(
     [
@@ -207,4 +204,38 @@ test('an offer has buttons, stands once, and goes when it is answered', () => {
   assert.equal(offer.until, 120_000) // as long as a yes counts
   const items = add([], offer, 0)
   assert.equal(add(items, words('Game time?', 1000), 1000).length, 1) // it also comes as a note
+})
+
+test('small enough it becomes a miniature, and comes back from there', () => {
+  assert.equal(settled(0.4), MINI)
+  assert.equal(settled(0.55), 0.6)
+  assert.equal(settled(5), LARGEST)
+  let scale = 1
+  for (let i = 0; i < 20; i++) scale = notch(scale, false)
+  assert.equal(scale, MINI)
+  assert.equal(notch(scale, true), 0.6)
+})
+
+test('a sweep takes notes along, not what he still has to see', () => {
+  assert.ok(sweepable(words('Nice day')))
+  assert.ok(!sweepable({ ...words('Nice day'), at: { x: 0, y: 0 } }))
+  const note = (tag: string) => fromNote({ title: 'Dentist', body: 'At 3', tag }, 0)!
+  assert.ok(!sweepable(note('reminder-7')) && !sweepable(note('go-3')))
+})
+
+test('a model stays until he puts it away', () => {
+  const event = {
+    type: 'show',
+    view: { kind: 'model', title: 'Turbine', parts: [] },
+  } satisfies LiveEvent
+  assert.equal(fromLive(event, 0)?.until, null)
+})
+
+test('what grows does so around its middle, and stays on its screen', () => {
+  const size = { width: 400, height: 500 }
+  const twice = { width: 800, height: 1000 }
+  assert.deepEqual(regrown({ x: 1000, y: 400 }, size, twice, [MAIN]), { x: 800, y: 150 })
+  assert.deepEqual(regrown({ x: 2100, y: 880 }, size, twice, [MAIN]), { x: 1760, y: 400 })
+  // Too big for it: at least the top is there.
+  assert.equal(regrown({ x: 0, y: 0 }, size, { width: 400, height: 2000 }, [MAIN]).y, 0)
 })

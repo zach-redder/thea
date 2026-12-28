@@ -8,6 +8,7 @@ import {
   Pinch,
   Snap,
   Stretch,
+  Sweep,
   apart,
   closes,
   reach,
@@ -68,9 +69,9 @@ test('fingers that tremble at the edge do not let go', () => {
 
 test('the corners can be reached without leaving the picture', () => {
   const all = { left: 0, top: 0, width: 4480, height: 1440 }
-  assert.deepEqual(reach({ x: 0.05, y: 0.05 }, all), { x: 0, y: 0 })
-  assert.deepEqual(reach({ x: 0.95, y: 0.95 }, all), { x: 4480, y: 1440 })
-  assert.ok(Math.abs(reach({ x: 0.5, y: 0.5 }, all).x - 2240) < 1)
+  assert.deepEqual(reach({ x: 0.05, y: 0.05 }, all, 4 / 3), { x: 0, y: 0 })
+  assert.deepEqual(reach({ x: 0.95, y: 0.95 }, all, 4 / 3), { x: 4480, y: 1440 })
+  assert.ok(Math.abs(reach({ x: 0.5, y: 0.5 }, all, 4 / 3).x - 2240) < 1)
 })
 
 test('a still hand stands still and a fast one is followed', () => {
@@ -213,4 +214,50 @@ test('two pinches pulled apart open the workshop, and pushed together they close
   assert.equal(push.next(3), null)
   assert.equal(push.next(1.5), 'close')
   assert.equal(Stretch.from(1.2, true), null) // already together: nothing to push
+})
+
+/** The same with every finger's joint and tip: up, or curled into the palm. */
+function fingers(up: boolean[], thumb = 0.2): Mark[] {
+  const marks = hand(thumb)
+  ;[6, 10, 14, 18].forEach((joint, i) => {
+    marks[joint] = { x: 0.5, y: 0.52 }
+    marks[joint + 2] = { x: 0.5, y: up[i] ? 0.35 : 0.68 }
+  })
+  marks[4] = { x: marks[8].x - thumb, y: marks[8].y }
+  return marks
+}
+
+test('a fist and a flat hand are told from a pinch', () => {
+  const fist = readHand(fingers([false, false, false, false], 0.1), 1)
+  assert.ok(fist.fist && !fist.flat)
+  const flat = readHand(fingers([true, true, true, true]), 1)
+  assert.ok(flat.flat && !flat.fist)
+  // Thumb and forefinger together, the others curled: many people pinch like that.
+  assert.ok(!readHand(fingers([false, false, false, false], 0.02), 1).fist)
+})
+
+test('the same movement of the hand covers the screens, whatever the shape of the picture', () => {
+  const all = { left: 0, top: 0, width: 1000, height: 1000 }
+  const narrow = reach({ x: 0.6, y: 0.5 }, all, 4 / 3).x - reach({ x: 0.5, y: 0.5 }, all, 4 / 3).x
+  const wide = reach({ x: 0.575, y: 0.5 }, all, 16 / 9).x - reach({ x: 0.5, y: 0.5 }, all, 16 / 9).x
+  assert.ok(Math.abs(narrow - wide) < 1)
+})
+
+test('only a quick, long movement of a flat hand sweeps', () => {
+  // In heights of the picture: on two monitors the same movement is far more pixels than on one.
+  const run = (perSecond: number, flat = true) => {
+    const sweep = new Sweep()
+    let found = false
+    for (let i = 0; i < 20; i++)
+      found = sweep.next(flat, { x: i * 0.016 * perSecond, y: 0 }, i * 16) || found
+    return found
+  }
+  assert.ok(run(3.5))
+  assert.equal(run(1.2), false)
+  assert.equal(run(3.5, false), false)
+  // A tracker that jumps once isn't a sweep.
+  const jump = new Sweep()
+  assert.equal(jump.next(true, { x: 0, y: 0 }, 0), false)
+  assert.equal(jump.next(true, { x: 0.9, y: 0 }, 16), false)
+  assert.equal(jump.next(true, { x: 0.9, y: 0 }, 32), false)
 })

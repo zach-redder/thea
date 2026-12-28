@@ -127,17 +127,28 @@ Switched on, the webcam follows your hands and two rings show where they are.
 |---|---|
 | Pinch quickly | Clicks; twice is a double click |
 | Pinch and wait until the ring is dashed, then let go | Right-clicks |
-| Pinch or make a fist on the orb, a panel or a window, and move | Carries it until you let go |
+| Pinch or make a fist on the orb, a panel or a window, and move | Carries it until you let go. It leans into the movement |
+| Pinch on a [model](#models) and move | Turns it; let go in motion and it spins on. A fist carries it |
 | Let go of a window at the top of a screen, a side or a corner | Fills the screen, half of it or a quarter |
 | Hold two fingers up and move | Scrolls what's under your hand |
-| Do it with both hands | Gets bigger or smaller as you pull them apart |
+| Do it with both hands | Gets bigger or smaller as you pull them apart. A model comes apart while it grows. Pushed below half its size, a panel becomes a miniature; tap it to get it back |
 | Pinch with both hands next to each other, then pull them apart (about two hands wide) | Opens the workshop; pushing them together puts it away |
-| Let go of a panel while moving | Throws it |
+| Let go of a panel while moving | Throws it: it flies on, bounces off the edge and pushes others aside. Hard enough and it's gone |
+| Sweep quickly with a flat hand | Clears the notes in its way. Questions, reminders and urgent ones stay |
 | Pinch the orb and let go | The same as tapping it |
 
 A blue hand on the orb means the camera is on. It goes off after three minutes without a hand, and when the hologram hides. The picture
 stays in that window: it isn't stored or sent anywhere. A window that
 fills the screen is made smaller when you carry it. While she has a question open, a hand can't press anything in her own windows.
+
+Bright, even light helps most: in a dim room the webcam blurs a fast hand.
+
+### Models
+
+Ask her to show you a thing: "show me a V8 engine", "how is a Saturn V built?", "show me my computer". She builds it from simple shapes
+and it hangs in the air ([ADR 0036](decisions/0036-things-with-weight.md)). Drag on it to turn it, drag its title to carry it, scroll on it
+to take it apart, click a part to read what it is, right-click to put it away. Her models are sketches from what she knows, not blueprints.
+The one of your computer shows the real load; what's above 90% glows red.
 
 ## How a request travels
 

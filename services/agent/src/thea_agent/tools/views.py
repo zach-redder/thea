@@ -10,12 +10,20 @@ from collections.abc import Callable
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 from thea_agent.tools.registry import ToolContext, ToolFailure, ToolSpec
 
 GROUP = "herself"
 MOST_ROWS = 8
+MOST_PARTS = 24
+MOST_COPIES = 40
+
+
+def _solid(size: tuple[float, float, float]) -> tuple[float, float, float]:
+    if min(size) < 0 or sum(side > 0 for side in size) < 2:  # flat is fine, a line or a point isn't
+        raise ValueError("a part needs a size")
+    return size
 
 
 class WeatherDay(BaseModel):
@@ -74,18 +82,44 @@ class BuiltInView(BaseModel):
     """An instrument the screen fills in itself, from the same pages the dashboard uses."""
 
     kind: Literal["instrument"] = "instrument"
-    name: Literal["day", "habits", "pc"]
+    name: Literal["day", "habits", "pc", "pc_model"]
 
 
-View = Annotated[WeatherView | AgendaView | MusicView | SheetView | BuiltInView, Field(discriminator="kind")]
+Triple = tuple[float, float, float]
 
 
-def show_tool(show: Callable[[WeatherView | AgendaView | MusicView | SheetView | BuiltInView], bool]) -> ToolSpec:
+class ModelPart(BaseModel):
+    """One simple shape, or several of it in a circle. The page draws it; nothing in here runs."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    name: str = Field(min_length=1, max_length=40)
+    shape: Literal["box", "cylinder", "cone", "ball", "ring"]
+    size: Annotated[Triple, AfterValidator(_solid)]
+    at: Triple = (0, 0, 0)
+    tilt: Triple = (0, 0, 0)
+    repeat: int = Field(default=1, ge=1, le=MOST_COPIES)
+    note: str = Field(default="", max_length=140)
+
+
+class ModelView(BaseModel):
+    """A model that hangs in the air, to turn, enlarge and take apart by hand (ADR 0036)."""
+
+    kind: Literal["model"] = "model"
+    title: str = Field(min_length=1, max_length=60)
+    parts: list[ModelPart] = Field(min_length=1, max_length=MOST_PARTS)
+
+
+Shown = WeatherView | AgendaView | MusicView | SheetView | BuiltInView | ModelView
+View = Annotated[Shown, Field(discriminator="kind")]
+
+
+def show_tool(show: Callable[[Shown], bool]) -> ToolSpec:
     """`show` says whether a screen was there to show it on."""
 
     async def handler(args: dict[str, Any], ctx: ToolContext) -> str:
         what = args["what"]
-        if what in ("day", "habits", "pc"):
+        if what in ("day", "habits", "pc", "pc_model"):
             shown = show(BuiltInView(name=what))
         elif not args.get("rows") or not args.get("title"):
             raise ToolFailure("That needs a title and rows.")
@@ -104,13 +138,14 @@ def show_tool(show: Callable[[WeatherView | AgendaView | MusicView | SheetView |
         description=(
             "Put something in front of Zach as a hologram, while you talk. Use it on your own whenever a glance beats "
             "listening: several facts, steps to follow, a comparison, numbers. day, habits and pc fill themselves in "
-            "(his day, his habits, how the computer is doing); facts, steps and bars show your title and rows. Not for "
+            "(his day, his habits, how the computer is doing); pc_model is his computer as a 3D model "
+            "to take apart; facts, steps and bars show your title and rows. Not for "
             "a one-line answer, and not for weather, calendar or music: those appear by themselves."
         ),
         input_schema={
             "type": "object",
             "properties": {
-                "what": {"type": "string", "enum": ["facts", "steps", "bars", "day", "habits", "pc"]},
+                "what": {"type": "string", "enum": ["facts", "steps", "bars", "day", "habits", "pc", "pc_model"]},
                 "title": {"type": "string", "minLength": 1, "maxLength": 60},
                 "rows": {
                     "type": "array",
@@ -133,4 +168,66 @@ def show_tool(show: Callable[[WeatherView | AgendaView | MusicView | SheetView |
         handler=handler,
         outside=False,
         activity="Putting it on the screen",
+    )
+
+
+def model_tool(show: Callable[[Shown], bool]) -> ToolSpec:
+    async def handler(args: dict[str, Any], ctx: ToolContext) -> str:
+        try:
+            view = ModelView.model_validate({"title": args["title"], "parts": args["parts"]})
+        except (KeyError, ValidationError) as err:
+            raise ToolFailure(f"That can't be drawn: {err}") from err
+        if not show(view):
+            raise ToolFailure("No screen is open to show it on, so describe it instead.")
+        return "It's in the air in front of him. Say one or two sentences about it, not how it's built."
+
+    xyz = {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+    return ToolSpec(
+        name="show_model",
+        group=GROUP,
+        description=(
+            "Put a 3D holographic model in the air that Zach can turn, enlarge and take apart with his hands. For when "
+            "he asks to see a thing, or how something is built or works: an engine, a molecule, the planets, a house. "
+            "Make it recognizable, with the parts that matter, usually 6 to 14; keep names short and put a fact in the "
+            "note. Any unit, but one for everything. y is up and the main axis; the middle of the model is at 0,0,0. "
+            "Use repeat for what stands around the axis (blades, bolts, pistons): give the place of the first. For his "
+            "own computer use show_on_screen with pc_model."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "minLength": 1, "maxLength": 60},
+                "parts": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": MOST_PARTS,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string", "minLength": 1, "maxLength": 40},
+                            "shape": {
+                                "type": "string",
+                                "enum": ["box", "cylinder", "cone", "ball", "ring"],
+                                "description": "Cylinder, cone and ring stand around y; a cone points up",
+                            },
+                            "size": {
+                                **xyz,
+                                "description": "Width, height, depth. Ring: across, thick, thick",
+                            },
+                            "at": {**xyz, "description": "Its middle. Left out: 0,0,0"},
+                            "tilt": {**xyz, "description": "Degrees around x, y, z"},
+                            "repeat": {"type": "integer", "minimum": 1, "maximum": MOST_COPIES},
+                            "note": {"type": "string", "maxLength": 140},
+                        },
+                        "required": ["name", "shape", "size"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": ["title", "parts"],
+            "additionalProperties": False,
+        },
+        handler=handler,
+        outside=False,
+        activity="Building the model",
     )

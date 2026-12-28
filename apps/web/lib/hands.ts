@@ -20,7 +20,7 @@ const FINGERS = [
   [18, 20],
 ]
 // The part of the picture that covers all the screens: a hand at the very edge is only half seen.
-const EDGE = { left: 0.15, right: 0.85, top: 0.2, bottom: 0.78 }
+const EDGE = { wide: 0.93, top: 0.2, bottom: 0.78 } // in heights of the picture
 
 const between = (a: Mark, b: Mark, aspect: number) => Math.hypot((a.x - b.x) * aspect, a.y - b.y)
 
@@ -31,10 +31,21 @@ export type Hand = {
   open: number
   /** Two fingers up and the others down: the sign for scrolling. */
   two: boolean
+  /** All fingers curled in, without being a pinch. */
+  fist: boolean
+  /** All fingers up. */
+  flat: boolean
   /** Where thumb and forefinger meet, and how big the hand is, both as the camera sees them. */
   pinch: Point
   palm: number
 }
+
+/** Whether each finger's tip is farther from the wrist than its joint, by this much. */
+const stretched = (marks: Mark[], aspect: number, by: number) =>
+  FINGERS.map(
+    ([joint, tip]) =>
+      between(marks[tip], marks[WRIST], aspect) > between(marks[joint], marks[WRIST], aspect) * by,
+  )
 
 export function readHand(marks: Mark[], aspect: number): Hand {
   const [first, middle, wrist] = [marks[FIRST_KNUCKLE], marks[MIDDLE_KNUCKLE], marks[WRIST]]
@@ -44,14 +55,14 @@ export function readHand(marks: Mark[], aspect: number): Hand {
     between(first, marks[LAST_KNUCKLE], aspect) * 1.3,
     1e-6,
   )
-  const up = FINGERS.map(
-    ([joint, tip]) =>
-      between(marks[tip], wrist, aspect) > between(marks[joint], wrist, aspect) * 1.12,
-  )
+  const up = stretched(marks, aspect, 1.12)
+  const open = between(marks[THUMB], marks[FOREFINGER], aspect) / palm
   return {
     at: { x: 1 - (first.x + middle.x) / 2, y: (first.y + middle.y) / 2 },
-    open: between(marks[THUMB], marks[FOREFINGER], aspect) / palm,
+    open,
     two: up[0] && up[1] && !up[2] && !up[3],
+    fist: open > CLOSED && !stretched(marks, aspect, 1).some(Boolean),
+    flat: up.every(Boolean),
     pinch: {
       x: (marks[THUMB].x + marks[FOREFINGER].x) / 2,
       y: (marks[THUMB].y + marks[FOREFINGER].y) / 2,
@@ -67,12 +78,13 @@ export const apart = (a: Hand, b: Hand, aspect: number): number =>
 /** Whether it holds something now. Letting go takes more than it took to take hold. */
 export const closes = (holding: boolean, open: number): boolean => open < (holding ? OPEN : CLOSED)
 
-/** From a place in the picture to one on the screens. */
-export function reach(at: Point, all: Area): Point {
+/** From a place in the picture to one on the screens. A wide picture doesn't ask for longer arms. */
+export function reach(at: Point, all: Area, aspect: number): Point {
+  const half = EDGE.wide / aspect / 2
   const part = (value: number, low: number, high: number) =>
     Math.max(0, Math.min(1, (value - low) / (high - low)))
   return {
-    x: all.left + part(at.x, EDGE.left, EDGE.right) * all.width,
+    x: all.left + part(at.x, 0.5 - half, 0.5 + half) * all.width,
     y: all.top + part(at.y, EDGE.top, EDGE.bottom) * all.height,
   }
 }
@@ -193,6 +205,37 @@ export class Stretch {
     if (this.over || (this.to === 'open' ? gap < APART : gap > NEAR)) return null
     this.over = true
     return this.to
+  }
+}
+
+const SWEEP_MS = 130
+const SWEEP_FAR = 0.28 // heights of the picture, about 13 cm at arm's length
+const SWEEP_SPEED = 0.0021 // of those per ms: more than a meter a second
+const SWEEP_AGAIN_MS = 500
+
+/** A quick, long movement of a flat hand, as if to clear a table. */
+export class Sweep {
+  private trail: [ms: number, at: Point][] = []
+  private rests = 0
+
+  /** Whether it is one. `at` is in heights of the picture, so it doesn't depend on how many screens there are. */
+  next(flat: boolean, at: Point, ms: number): boolean {
+    this.trail = flat && ms >= this.rests ? [...this.trail, [ms, at]] : []
+    while (this.trail.length > 4 && ms - this.trail[1][0] >= SWEEP_MS) this.trail.shift()
+    if (this.trail.length < 4) return false
+    const [from, start] = this.trail[0]
+    const far = Math.hypot(at.x - start.x, at.y - start.y)
+    const longest = Math.max(
+      ...this.trail
+        .slice(1)
+        .map(([, p], i) => Math.hypot(p.x - this.trail[i][1].x, p.y - this.trail[i][1].y)),
+    )
+    const took = ms - from
+    // One great leap is the tracker's mistake, not a movement.
+    if (far < SWEEP_FAR || far / took < SWEEP_SPEED || longest > far * 0.6) return false
+    this.rests = ms + SWEEP_AGAIN_MS
+    this.trail = []
+    return true
   }
 }
 

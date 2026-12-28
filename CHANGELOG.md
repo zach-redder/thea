@@ -6,6 +6,17 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.15.0 (2026-12-27)
+
+- **Models in the air.** "Show me a V8 engine", "how is a Saturn V built?", "show me my computer": she builds it in 3D. Turn it, make it
+  bigger to take it apart, tap a part to read what it is.
+- **Things have weight.** Panels lean into the movement, fly on when you throw them, bounce off the edge, push others aside, and can
+  be caught in the air. Thrown hard they're gone, as before.
+- **New with your hands:** a pinch turns a model and a fist carries it, a quick sweep with a flat hand clears the notes, and pushing a
+  panel together shrinks it to a miniature (a tap brings it back).
+- The webcam now gives hand control a sharper picture, and a hand it loses in the middle of a throw still counts as a throw.
+- The mouse wheel makes panels grow from the middle, and keeps them on the screen.
+
 ## 0.14.0 (2026-12-27)
 
 - **She can see you.** Say "open your eyes" (or Settings, See me in the room) and she notices when you come in, what you're wearing or

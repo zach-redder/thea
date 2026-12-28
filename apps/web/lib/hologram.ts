@@ -1,6 +1,7 @@
 /** What floats around THEA's orb on the PC: what becomes an instrument, for how long, and where it goes. */
 
 import type { LiveEvent } from '@/lib/live'
+import type { Part } from '@/lib/model'
 
 export type Screen = { left: number; top: number; width: number; height: number; main: boolean }
 export type Point = { x: number; y: number }
@@ -29,7 +30,8 @@ export type View =
       look: 'facts' | 'steps' | 'bars'
       rows: { label: string; value: string; amount: number | null }[]
     }
-  | { kind: 'instrument'; name: 'day' | 'habits' | 'pc' }
+  | { kind: 'instrument'; name: 'day' | 'habits' | 'pc' | 'pc_model' }
+  | { kind: 'model'; title: string; parts: Part[] }
   | WorkshopView
 
 export type WorkshopRow = {
@@ -122,9 +124,18 @@ export function show(
   now: number,
 ): Item {
   const key =
-    view.kind === 'instrument' ? view.name : view.kind === 'job' ? `job-${view.id}` : view.kind
-  // Steps are for working through.
-  const waits = view.kind === 'sheet' && view.look === 'steps'
+    view.kind === 'instrument'
+      ? view.name
+      : view.kind === 'job'
+        ? `job-${view.id}`
+        : view.kind === 'model'
+          ? `model-${view.title}`
+          : view.kind
+  // Steps are for working through, models for playing with.
+  const waits =
+    (view.kind === 'sheet' && view.look === 'steps') ||
+    view.kind === 'model' ||
+    (view.kind === 'instrument' && view.name === 'pc_model')
   return item(view, key, now, waits ? null : LOOK_MS)
 }
 
@@ -303,18 +314,6 @@ export function spread(sizes: Size[], screens: Screen[], orb: Point): Point[] {
   return places
 }
 
-const GLIDE_MS = 260 // how far it goes on: its speed times this
-
-/** Where something ends up when it's let go at this speed (pixels per ms). Off every screen is gone. */
-export function glide(
-  center: Point,
-  speed: Point,
-  screens: Screen[],
-): { to: Point; gone: boolean } {
-  const to = { x: center.x + speed.x * GLIDE_MS, y: center.y + speed.y * GLIDE_MS }
-  return { to, gone: !screens.some((s) => within(to, s)) }
-}
-
 export type Step = [ms: number, at: Point]
 
 const THROW_MS = 90 // how much of the movement counts as the throw
@@ -327,4 +326,38 @@ export function speedOf(path: Step[], [now, to]: Step): Point {
   const [ms, from] = path[recent === path.length - 1 ? Math.max(0, recent - 1) : recent]
   const took = Math.max(16, now - ms)
   return { x: (to.x - from.x) / took, y: (to.y - from.y) / took }
+}
+
+export const LARGEST = 2
+const SMALLEST = 0.6
+/** So small it's only a reminder that it's there. A tap brings it back. */
+export const MINI = 0.28
+
+/** The size something ends up with when he lets go of it at this one. */
+export const settled = (scale: number): number =>
+  scale < 0.5 ? MINI : Math.max(SMALLEST, Math.min(LARGEST, scale))
+
+/** One notch of the wheel. */
+export function notch(scale: number, up: boolean): number {
+  if (scale < 0.5) return up ? SMALLEST : MINI
+  const next = up ? scale * 1.08 : scale / 1.08
+  return next < SMALLEST * 0.99
+    ? scale > SMALLEST * 1.01
+      ? SMALLEST
+      : MINI
+    : Math.min(LARGEST, next)
+}
+
+/** Whether a sweeping hand takes it along: only what would go away by itself. */
+export const sweepable = ({ at, until, shape }: Item): boolean =>
+  !at && until !== null && shape.kind !== 'job' && !(shape.kind === 'alert' && shape.urgent)
+
+/** Where something goes that gets another size: its middle stays, unless that would push it off its screen. */
+export function regrown(at: Point, was: Size, will: Size, screens: Screen[]): Point {
+  const middle = { x: at.x + was.width / 2, y: at.y + was.height / 2 }
+  const s = screenAt(middle, screens)
+  return {
+    x: clamp(middle.x - will.width / 2, s.left, s.left + s.width - will.width),
+    y: clamp(middle.y - will.height / 2, s.top, s.top + s.height - will.height),
+  }
 }

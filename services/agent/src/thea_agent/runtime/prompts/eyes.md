@@ -2,7 +2,7 @@
 
 Nobody asked you anything. You're with them in their room, and something changed: they came in, got up, put something on, picked something up. You see one picture of them.
 
-First, for yourself, a few words each:
+First, for yourself, a few words each, without "he", "she", "man" or "woman":
 
 - alone: false if there's any sign of a second person, even part of one. Then leave everything else empty.
 - doing: what they seem to be up to. "just in from outside", "on the way out", "settling in at the desk".

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 
 import { DayDial } from '@/components/day-dial'
 import { HabitRing } from '@/components/habit-ring'
+import { ComputerModel, Model } from '@/components/hologram/model'
 import { Icon } from '@/components/icons'
 import { JobCard } from '@/components/job-card'
 import { Protocols } from '@/components/protocols'
@@ -20,7 +21,16 @@ const PC_EVERY_MS = 2_500
 const FAHRENHEIT = new Set(['US', 'BS', 'BZ', 'KY', 'LR', 'PW'])
 
 /** Draws whatever she has up. `onDone`: it has been dealt with. */
-export function Instrument({ shape, onDone }: { shape: Shape; onDone: () => void }) {
+export function Instrument({
+  shape,
+  scale,
+  onDone,
+}: {
+  shape: Shape
+  /** How big it's held right now. */
+  scale: number
+  onDone: () => void
+}) {
   switch (shape.kind) {
     case 'weather':
       return <Weather {...shape} />
@@ -31,7 +41,10 @@ export function Instrument({ shape, onDone }: { shape: Shape; onDone: () => void
     case 'sheet':
       return <Sheet {...shape} />
     case 'instrument':
+      if (shape.name === 'pc_model') return <ComputerModel scale={scale} />
       return shape.name === 'pc' ? <Pc /> : shape.name === 'day' ? <Day /> : <Habits />
+    case 'model':
+      return <Model title={shape.title} parts={shape.parts} scale={scale} />
     case 'protocols':
       return (
         <section className="flex w-72 flex-col gap-3">

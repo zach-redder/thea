@@ -6,7 +6,7 @@ import { ApprovalCard } from '@/components/approval-card'
 import { Composer } from '@/components/composer'
 import { Dock, type Control } from '@/components/hologram/dock'
 import { Effects } from '@/components/hologram/effects'
-import { Float, LARGEST, SMALLEST } from '@/components/hologram/float'
+import { Float } from '@/components/hologram/float'
 import { Hands, type Holding } from '@/components/hologram/hands'
 import { Instrument } from '@/components/hologram/instruments'
 import { Wheel, type Option } from '@/components/hologram/wheel'
@@ -16,19 +16,24 @@ import { theaApi, type Mode, type PendingApproval } from '@/lib/api-client'
 import { conversation, useConversation, type Conversation } from '@/lib/conversation'
 import { needsName, resting } from '@/lib/ears'
 import { herState, lookAgain } from '@/lib/her-state'
+import { useFlights, type Body } from '@/components/hologram/use-flights'
 import {
   add,
   arrange,
   bench as benchAfter,
   expire,
+  LARGEST,
+  MINI,
   fromLive,
   fromNote,
-  glide,
   home,
+  regrown,
   screenAt,
+  settled,
   show,
   spread,
   staysFor,
+  sweepable,
   roomySide,
   type Item,
   type Point,
@@ -61,6 +66,9 @@ const PLACE_KEY = 'thea.hologram_place'
 const WOKEN_KEY = 'thea.hologram_woken'
 const TOUCH_EVERY_MS = 120
 const TICK_MS = 400
+const SWEPT_MS = 130 // how far back a sweep reaches
+const SWEPT_PX = 70
+const SWEPT_ON = 3
 const FOLD_MS = 340
 const SHOCK_MS = 1_900
 const LINE_MS = 4_500
@@ -344,6 +352,30 @@ export function Hologram() {
     turn.current = turns
   }, [])
 
+  // Filled in further down, once everything has its place.
+  const world = useRef<{
+    bodies: Body[]
+    move: (id: string, to: Point) => void
+    close: (id: string) => void
+  }>({
+    bodies: [],
+    move: () => {},
+    close: () => {},
+  })
+  const knows = useCallback((found: typeof world.current) => {
+    world.current = found
+  }, [])
+  const {
+    flying: thrown,
+    start,
+    stop,
+  } = useFlights({
+    bodies: () => world.current.bodies,
+    screens: screens ?? [],
+    onMove: (id, to) => world.current.move(id, to),
+    onGone: (id) => world.current.close(id),
+  })
+
   if (!screens) return <div data-layer className="fixed inset-0" />
 
   const screen = screenAt(orb, screens)
@@ -564,7 +596,7 @@ export function Hologram() {
     ...items.map((i) => ({
       id: i.id,
       at: i.at,
-      node: <Instrument shape={i.shape} onDone={() => fold([i.id])} />,
+      node: <Instrument shape={i.shape} scale={scales[i.id] ?? 1} onDone={() => fold([i.id])} />,
       close: () => {
         play('close')
         fold([i.id])
@@ -586,6 +618,7 @@ export function Hologram() {
     orb,
     screen,
   )
+  const sizeOf = (id: string) => sizes[id] ?? { width: 0, height: 0 }
   const move = (id: string, at: Point | undefined) => {
     if (items.some((i) => i.id === id))
       setItems((all) => all.map((i) => (i.id === id ? { ...i, at } : i)))
@@ -601,14 +634,19 @@ export function Hologram() {
   const spotOf = (s: Slot) => (s.bench ? benchSpots[benched.indexOf(s)] : spots[loose.indexOf(s)])
   const placeOf = (s: Slot): Point | null => s.at ?? (sizes[s.id] ? spotOf(s) : null)
   const scaleTo = (id: string, scale: number) => setScales((all) => ({ ...all, [id]: scale }))
-  const drop = (s: Slot, to: Point, speed: Point) => {
-    const size = sizes[s.id] ?? { width: 0, height: 0 }
-    const middle = { x: to.x + size.width / 2, y: to.y + size.height / 2 }
-    const { to: end, gone } = glide(middle, speed, screens)
-    move(s.id, { x: end.x - size.width / 2, y: end.y - size.height / 2 })
-    if (!gone) return
-    s.close()
-    setTimeout(() => move(s.id, undefined), FOLD_MS)
+  const resize = (s: Slot, scale: number) => {
+    const [at, was, by] = [placeOf(s), sizeOf(s.id), scale / (scales[s.id] ?? 1)]
+    scaleTo(s.id, scale)
+    // What has no place of its own gets one beside the orb, whatever its size.
+    if (!at || !(s.at || s.bench)) return
+    const will = { width: was.width * by, height: was.height * by }
+    // In one go: measured only after it's drawn, a second notch would count from the old size.
+    setSizes((all) => ({ ...all, [s.id]: will }))
+    move(s.id, regrown(at, was, will, screens))
+  }
+  const drop = (id: string, to: Point, speed: Point) => {
+    if (scales[id]) scaleTo(id, settled(scales[id]))
+    start(id, to, speed, sizeOf(id))
   }
   const dropOrb = (to: Point) => {
     const at = home(to, screens)
@@ -623,6 +661,7 @@ export function Hologram() {
       return at ? { left: at.x, top: at.y, ...sizes[id] } : null
     },
     put: (id, to) => {
+      stop(id)
       setCarried(id)
       setFront(id)
       const middle = { x: to.left + to.width / 2, y: to.top + to.height / 2 }
@@ -631,24 +670,61 @@ export function Hologram() {
       if (!size) return
       const before = scales[id] ?? 1
       const [width, height] = [size.width / before, size.height / before]
-      const scale = Math.min(LARGEST, Math.max(SMALLEST, to.width / width))
+      const scale = Math.min(LARGEST, Math.max(MINI, to.width / width))
       scaleTo(id, scale)
       move(id, { x: middle.x - (width * scale) / 2, y: middle.y - (height * scale) / 2 })
     },
     drop: (id, at, speed) => {
       setCarried(null)
       if (id === 'orb') return dropOrb({ x: at.left + at.width / 2, y: at.top + at.height / 2 })
-      const s = slots.find((found) => found.id === id)
-      if (s) drop(s, { x: at.left, y: at.top }, speed)
+      drop(id, { x: at.left, y: at.top }, speed)
     },
-    tap: () => {
+    tap: (id) => {
       setCarried(null)
-      conversation.tap()
+      if (id === 'orb') conversation.tap()
+      else if ((scales[id] ?? 1) < 0.5) {
+        const s = slots.find((found) => found.id === id)
+        if (s) resize(s, 1)
+      }
+    },
+    sweep: (at, speed) => {
+      const from = { x: at.x - speed.x * SWEPT_MS, y: at.y - speed.y * SWEPT_MS }
+      const [left, right] = [Math.min(from.x, at.x) - SWEPT_PX, Math.max(from.x, at.x) + SWEPT_PX]
+      const [top, bottom] = [Math.min(from.y, at.y) - SWEPT_PX, Math.max(from.y, at.y) + SWEPT_PX]
+      const swept = items.filter((i) => {
+        const place = spots[loose.findIndex((s) => s.id === i.id)]
+        const { width, height } = sizeOf(i.id)
+        return (
+          place &&
+          sweepable(i) &&
+          place.x < right &&
+          place.x + width > left &&
+          place.y < bottom &&
+          place.y + height > top
+        )
+      })
+      if (swept.length) play('close')
+      const push = { x: speed.x * SWEPT_ON, y: speed.y * SWEPT_ON }
+      swept.forEach((i) =>
+        start(i.id, spots[loose.findIndex((s) => s.id === i.id)], push, sizeOf(i.id)),
+      )
     },
     stretch: () => acts.workshop(),
     bench: bench !== null,
   }
   const main = screens.find((s) => s.main) ?? screens[0]
+  const around = {
+    bodies: slots.flatMap((s): Body[] => {
+      const at = placeOf(s)
+      const loose = Boolean(s.at || s.bench) && carried !== s.id && !leaving.has(s.id)
+      return at ? [{ id: s.id, at, size: sizeOf(s.id), loose }] : []
+    }),
+    move,
+    close: (id: string) => {
+      slots.find((s) => s.id === id)?.close()
+      setTimeout(() => move(id, undefined), FOLD_MS)
+    },
+  }
 
   return (
     <div
@@ -657,6 +733,7 @@ export function Hologram() {
       className="fixed inset-0 overflow-hidden text-text"
     >
       <Wired run={(action) => acts[action]?.()} turn={turned} wire={wire} />
+      <Known what={around} tell={knows} />
       <Effects />
       {shock && <Shock key={shock.id} from={orb} name={shock.name} onDone={() => setShock(null)} />}
       {bench && (
@@ -717,18 +794,21 @@ export function Hologram() {
             at={at}
             scale={scales[s.id] ?? 1}
             carried={carried === s.id}
-            onScale={(scale) => scaleTo(s.id, scale)}
+            flying={thrown.has(s.id)}
+            onScale={(scale) => resize(s, scale)}
             side={at && s.at ? (at.x + size.width / 2 > orb.x ? 1 : -1) : side}
             leaving={leaving.has(s.id)}
             onSize={(found) => setSizes((all) => ({ ...all, [s.id]: found }))}
             layer={s.id.startsWith('ask-') ? 2 : front === s.id ? 1 : 0}
             onHold={(on) => {
               hold(on)
-              if (on) setFront(s.id)
+              if (!on) return
+              stop(s.id)
+              setFront(s.id)
             }}
             onWatch={(is) => (watched.current = is ? s.id : null)}
             onMove={(to) => move(s.id, to)}
-            onDrop={(to, speed) => drop(s, to, speed)}
+            onDrop={(to, speed) => drop(s.id, to, speed)}
             onClose={s.close}
           >
             {s.node}
@@ -805,6 +885,12 @@ function Shock({ from, name, onDone }: { from: Point; name: string | null; onDon
       <span />
     </div>
   )
+}
+
+/** Tells what's in the air where everything is right now. */
+function Known<T>({ what, tell }: { what: T; tell: (what: T) => void }) {
+  useEffect(() => tell(what))
+  return null
 }
 
 /** Hands the app's events what they do right now. */

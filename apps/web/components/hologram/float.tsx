@@ -1,14 +1,15 @@
 'use client'
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 
 import { Icon } from '@/components/icons'
 import { useDrag } from '@/components/hologram/use-drag'
-import type { Point, Size } from '@/lib/hologram'
+import { notch, type Point, type Size } from '@/lib/hologram'
 
-export const SMALLEST = 0.6
-export const LARGEST = 2
 const TILT = 5 // degrees, at the edge
+const LEAN = 9 // degrees for every pixel per ms
+const MOST_LEAN = 24
+const UPRIGHT_MS = 70
 
 /** Something held in the air: drag it, throw it off the screen to be rid of it, scroll on it to resize it. */
 export function Float({
@@ -16,6 +17,7 @@ export function Float({
   at,
   scale,
   carried,
+  flying,
   side,
   leaving,
   layer,
@@ -33,6 +35,8 @@ export function Float({
   scale: number
   /** A hand in front of the camera has it. */
   carried: boolean
+  /** Thrown, and not at rest yet. */
+  flying: boolean
   side: 1 | -1
   leaving: boolean
   /** Higher lies on top. */
@@ -76,7 +80,28 @@ export function Float({
     },
     onMove,
     onDrop,
+    onTap: () => scale < 0.5 && onScale(1),
   })
+
+  // It has weight: while it moves it leans into the movement, and swings back when that ends.
+  const moving = held || carried || flying
+  const was = useRef<{ at: Point; ms: number }>(null)
+  useLayoutEffect(() => {
+    const el = box.current
+    const before = was.current
+    was.current = at && { at, ms: performance.now() }
+    if (!el || !at || !before || !moving) return
+    const took = Math.max(8, performance.now() - before.ms)
+    const lean = (from: number, to: number) =>
+      Math.max(-MOST_LEAN, Math.min(MOST_LEAN, ((to - from) / took) * LEAN)).toFixed(1)
+    const set = (x: string, y: string) => {
+      el.style.setProperty('--sy', `${x}deg`)
+      el.style.setProperty('--sx', `${y}deg`)
+    }
+    set(lean(before.at.x, at.x), lean(at.y, before.at.y))
+    const timer = setTimeout(() => set('0', '0'), UPRIGHT_MS)
+    return () => clearTimeout(timer)
+  }, [at, moving])
 
   return (
     <div
@@ -84,6 +109,8 @@ export function Float({
       data-solid
       data-float={id}
       data-held={held || carried || undefined}
+      data-flying={flying || undefined}
+      data-mini={scale < 0.5 || undefined}
       data-watched={watched || undefined}
       data-leaving={leaving || undefined}
       className="float"
@@ -100,7 +127,7 @@ export function Float({
       onPointerLeave={() => watch(false)}
       onWheel={(e) => {
         if ((e.target as Element).closest('[data-still]')) return
-        onScale(Math.min(LARGEST, Math.max(SMALLEST, scale * (e.deltaY < 0 ? 1.08 : 1 / 1.08))))
+        onScale(notch(scale, e.deltaY < 0))
       }}
       onContextMenu={(e) => {
         e.preventDefault()

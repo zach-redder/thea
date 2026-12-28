@@ -41,7 +41,9 @@ export function useDrag({
   return {
     onPointerDown: (e: React.PointerEvent) => {
       // Buttons, text fields and what scrolls keep the mouse for themselves.
-      const own = (e.target as Element).closest('button, input, textarea, a, [data-still]')
+      const own = (e.target as Element).closest(
+        'button, input, textarea, a, [data-still], [data-turn]',
+      )
       if (e.button !== 0 || (own && own !== e.currentTarget)) return
       e.currentTarget.setPointerCapture(e.pointerId)
       grip.current = {
