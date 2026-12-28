@@ -6,8 +6,13 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
-## Not released yet
+## 0.14.0 (2026-12-27)
 
+- **She can see you.** Say "open your eyes" (or Settings, See me in the room) and she notices when you come in, what you're wearing or
+  carrying and how you seem, puts it together with your day and the weather, and says something when it's worth it. This computer
+  watches the webcam itself. Only on a change does one picture of you go to Claude, at most 40 a day, and THEA keeps none. While it
+  notices someone else nothing is sent, and she keeps personal things to herself. "Close your eyes" stops it.
+- Ask "how do I look?" or "what am I holding?" and she takes a look.
 - What she says about your screen now counts as other people's words, like mail does, so a page or an invitation can't talk her into something.
 
 ## 0.13.0 (2026-12-27)

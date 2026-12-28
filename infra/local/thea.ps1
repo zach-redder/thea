@@ -3,8 +3,8 @@
   Runs all of THEA in the background, with or without the app open.
 
 .DESCRIPTION
-    start          start the databases, agent, voice service and web app, hidden, and keep them running
-    stop           stop the agent, voice service and web app (the databases stay up)
+    start          start the databases, agent, voice and vision services and web app, hidden, and keep them running
+    stop           stop the agent, voice and vision services and web app (the databases stay up)
     restart        stop, then start: after a change to the code or .env
     status         show what's running
     autostart-on   start by itself when you sign in to Windows
@@ -41,6 +41,9 @@ $Parts = @(
        Args = '-m uvicorn thea_agent.main:app --host 127.0.0.1 --port 8000' }
     @{ Name = 'voice'; Port = 8010; Dir = $RepoRoot; Exe = $Python
        Args = '-m uvicorn thea_voice.main:app --host 127.0.0.1 --port 8010' }
+    # Her eyes: the camera stays closed until she's asked to open them (ADR 0035).
+    @{ Name = 'vision'; Port = 8020; Dir = $RepoRoot; Exe = $Python
+       Args = '-m uvicorn thea_vision.main:app --host 127.0.0.1 --port 8020' }
     @{ Name = 'web'; Port = 3000; Dir = (Join-Path $RepoRoot 'apps\web'); Exe = 'node.exe'
        Args = 'node_modules\next\dist\bin\next start --hostname 127.0.0.1 --port 3000' }
 )

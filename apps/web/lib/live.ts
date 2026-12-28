@@ -14,6 +14,8 @@ export type LiveEvent =
   | { type: 'offer_over' }
   /** She was switched, by the dashboard or by asking her. */
   | { type: 'mode'; mode: Mode; by: string }
+  /** The camera in the room was switched on or off, or closed for a while. */
+  | { type: 'eyes'; on: boolean; watching: boolean; problem: string | null }
   /** Whatever any screen is still saying ends. */
   | { type: 'stop' }
   /** Something she keeps was changed, so what's on screen may be out of date. */

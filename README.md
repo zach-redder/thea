@@ -33,7 +33,7 @@ apps/
 services/
   agent/            the brain: agent loop, Claude, tools, memory, scheduler, and the API every client uses
   voice/            wake word, speech-to-text, speaker ID, text-to-speech, multi-room output
-  vision/           camera motion gate -> scene analysis
+  vision/           the webcam: notices changes, gives out a still on request
   home/             Home Assistant / MQTT device control
 packages/
   thea-db/          Postgres + pgvector schema (generated from THEA DB.xlsx), models, repositories

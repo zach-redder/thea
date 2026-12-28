@@ -515,7 +515,7 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
   ([ADR 0019](decisions/0019-knowing-his-voice.md)). Waits on Zach reading the text once.
 - [x] A morning word, an evening wrap-up, connections between areas, "what's this?" at the pointer, learned jokes, one opinion
   ([ADR 0031](decisions/0031-both-ends-of-the-day.md)).
-- [ ] Go private by herself when guests are around (`privacy_mode`).
+- [x] Keeps personal things to herself while the camera sees a guest (ADR 0035). `privacy_mode` itself stays Zach's to switch.
 - [x] Modes, phrases, transcripts, memory and records by voice, a status light and
   timings on the Health page ([modes-and-commands.md](modes-and-commands.md)).
 - [x] Whatever switches `privacy_mode` also records when it was on, in Postgres in
@@ -539,8 +539,9 @@ needs is in [hardware.md](hardware.md#1-smart-home-hub).
 - [x] Morning brief as a notification (`scheduler/brief.py`).
 - [ ] Speak the brief in the room he's in; `stale_data_check`, evening wrap-up,
   weekly review.
-- [ ] `services/vision`: RTSP ingest, `motion_detector.py` gate,
-  `scene_analysis.py` pass, `publisher.py`; per-camera privacy switches.
+- [x] `services/vision`: the webcam, a local person finder, stills on request, one switch
+  ([ADR 0035](decisions/0035-eyes-in-the-room.md)).
+- [ ] More cameras, RTSP, a switch per camera.
 - [ ] Cross-signal connections ("at the desk since 8, no lunch").
 - [ ] Autonomy levels: add `thea.tools.autonomy`, enforce in the loop, expose
   in Settings.
@@ -595,7 +596,7 @@ These run through every phase. Don't leave them to the end.
 | 1 | ElevenLabs voice choice | Phase 5 | Pick a stock conversational voice; make it a `thea.config.voice` change |
 | 2 | ~~Wake phrase~~ Decided: "Hey THEA", found in the transcript, no Porcupine (ADR 0015) | Phase 5 | n/a |
 | 3 | Server hardware and GPU | Phase 4 deploy / Phase 5 STT | CPU `small.en` |
-| 4 | Camera type | Phase 8 | RTSP IP cameras |
+| 4 | ~~Camera type~~ Decided: the USB webcam first | Phase 8 | n/a |
 | 5 | Which accounts allow write access | Phase 3/9 | None; read-only |
 | 6 | Home Assistant hardware: suggestion for the studio in [hardware.md](hardware.md) | Phase 6 | Used mini PC |
 | 7 | ~~Direct HA tool vs `services/home` mediator~~ Decided: direct tool | Phase 6 | n/a |

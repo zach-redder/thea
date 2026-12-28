@@ -8,7 +8,7 @@ WORKDIR /repo
 COPY pyproject.toml uv.lock ./
 COPY packages ./packages
 COPY services ./services
-RUN uv sync --frozen --no-dev --package thea-vision
+RUN uv sync --frozen --no-dev --extra camera --package thea-vision
 
 RUN useradd --create-home --uid 1000 thea && chown -R thea /repo
 USER thea

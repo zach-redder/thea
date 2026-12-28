@@ -4,6 +4,7 @@ const KINDS: Record<string, string> = {
   urgent: 'Something urgent on your screen',
   helpful: 'Something useful about your screen',
   screen: 'A remark about your screen',
+  sight: 'Something about you in the room',
   back: 'What you missed',
   late: 'How late it is',
   long: 'Taking a break',

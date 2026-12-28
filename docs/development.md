@@ -120,7 +120,7 @@ disagrees. The running version is at the bottom of Settings and in `/health`.
 
 1. Add a section to the changelog: `## 0.3.0 (2027-01-15)`. Write what changed for Zach, not for the code.
 2. `just release 0.3.0` writes the number everywhere, lock files included.
-3. `uv sync --all-packages --extra schema --extra stt --extra room` with THEA stopped, then lint, tests and the web build.
+3. `uv sync --all-packages --extra schema --extra stt --extra room --extra camera` with THEA stopped, then lint, tests and the web build.
 4. Commit, `git tag -a v0.3.0 -m "THEA 0.3.0"`, and push both.
 
 New abilities raise the middle number, fixes the last one. The workbook's `thea.config.version` is Zach's own note

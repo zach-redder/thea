@@ -61,6 +61,7 @@ services:
       DATABASE_URL: postgresql://thea:thea@postgres:5432/thea
       REDIS_URL: redis://redis:6379/0
       VOICE_SERVICE_URL: http://voice:8010
+      VISION_SERVICE_URL: http://vision:8020
       HOME_SERVICE_URL: http://home:8030
     depends_on:
       migrate:

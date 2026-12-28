@@ -48,14 +48,13 @@ class RoomActivity(Message):
 
 
 class VisionEvent(Message):
-    """A camera observation that cleared the motion/person gate."""
+    """Something changed in front of the camera (ADR 0035). A label, never a picture."""
 
     kind: Literal["vision_event"] = "vision_event"
     source: Literal[TriggerSource.VISION] = TriggerSource.VISION
-    room: str | None = None
-    label: str  # e.g. "person_entered", "package_at_door"
-    summary: str | None = None  # filled in only if the expensive scene-analysis pass ran
-    confidence: float = Field(ge=0.0, le=1.0)
+    # Someone came or left, more than one person or one again, other clothes, something new in hand, got up or sat down.
+    label: Literal["came", "left", "company", "alone", "changed", "holding", "moved"]
+    holding: list[str] = Field(default_factory=list, max_length=8)
 
 
 class PhoneContext(Message):

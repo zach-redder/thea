@@ -10,7 +10,7 @@ needs code. Tick it here and in the [implementation plan](implementation-plan.md
 | [Room microphone and speaker](#2-first-room) | "Hey THEA" in a room | Setup only for one room |
 | [More rooms](#3-more-rooms) | Talking to her anywhere | Setup and code |
 | [Home server](#4-home-server) | She's on when the PC is off | Setup; the first real deploy |
-| [Cameras](#5-cameras) | Who's home, visitors, packages | Mostly code (Phase 8) |
+| [Cameras](#5-cameras) | Who's home, visitors, packages | The webcam works; more cameras are code |
 
 Suggested order: hub, then a microphone for the main room, then the server. Buy
 one of each before buying for every room.
@@ -35,7 +35,7 @@ One room, so one of everything. Prices are US, before tax, looked up on 2026-12-
 **The easy way out:** a Home Assistant Green ($199) instead of the mini PC. Less to set up, but it will only
 ever run Home Assistant.
 
-**Skip for now:** a Raspberry Pi per room and Snapcast (there is one room), cameras (nothing reads them yet), a
+**Skip for now:** a Raspberry Pi per room and Snapcast (there is one room), network cameras (nothing reads them yet), a
 GPU, a smart lock or thermostat (ask the landlord first), and Wi-Fi bulbs that need their maker's cloud. An
 infrared blaster for a TV or window AC (about $25) works with Home Assistant, but THEA can't use its remotes yet.
 Never put a space heater on a smart plug, and an AC only if the plug's rating covers it.
@@ -126,12 +126,12 @@ Until then she runs on the PC and is off when it is.
 
 ## 5. Cameras
 
-One or two cameras with RTSP on the home network. None in bedrooms or bathrooms.
+She sees through the webcam on the PC (`just setup`, `just eyes-model`, then "open your eyes"). `CAMERA_INDEX` in `.env` picks one if
+there are several.
 
-- [ ] Give each a fixed address and its own password. Put the streams in
-  `CAMERA_URLS`.
-- [ ] *Code (Phase 8):* `services/vision` is a skeleton: person detection, scene
-  description, a privacy switch per camera. Nothing reads a camera yet.
+- [ ] It sees the desk best. A second USB webcam on a shelf that looks at the door and the room would show her what he carries in and
+  out, and leave the first one to hand control. Reading two at once isn't built yet.
+- [ ] Network cameras (RTSP) aren't read yet.
 
 ## A hologram in the room
 

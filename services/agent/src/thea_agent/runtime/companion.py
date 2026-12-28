@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
@@ -121,6 +121,13 @@ def quiet_hours(config: ConfigSnapshot, now: datetime) -> bool:
     return begin <= local < end if begin < end else local >= begin or local < end
 
 
+class InRoom(Protocol):
+    @property
+    def present(self) -> bool: ...
+    @property
+    def company(self) -> bool: ...
+
+
 class Companion:
     def __init__(
         self,
@@ -143,6 +150,7 @@ class Companion:
         `knows`: what's coming up, for what's on the screen to clash with."""
         self._glance = glance
         self._knows = knows
+        self.eyes: InRoom | None = None  # the camera in his room (eyes.py)
         self.on_here: Callable[[], None] | None = None  # he's at the PC again (catchup.py)
         self.returning = False  # what he missed comes before anything else she'd bring up
         self._remarks: deque[str] = deque(maxlen=8)
@@ -150,7 +158,7 @@ class Companion:
         self.store = store
         self._redis = redis
         self._llm = llm
-        self._live = live
+        self.live = live
         self._say = say
         self._note = note
         self._busy = busy
@@ -170,6 +178,23 @@ class Companion:
     @property
     def here(self) -> bool:
         return self._now is not None
+
+    @property
+    def in_view(self) -> bool:
+        return self.eyes is not None and self.eyes.present
+
+    @property
+    def company(self) -> bool:
+        """Someone else is in the room."""
+        return self.eyes is not None and self.eyes.company
+
+    @property
+    def remarks(self) -> list[str]:
+        return list(self._remarks)
+
+    def here_again(self) -> None:
+        if self.on_here is not None:
+            self.on_here()
 
     async def busy(self) -> bool:
         return await self._busy()
@@ -296,11 +321,13 @@ class Companion:
             await self.store.append_turn(session_id, StoredTurn("assistant", text))
         await self.store.set_current(session_id, channel=ChannelKind.DESKTOP.value)
         await self.store.add_remark(session_id, text, outside=outside)
-        self._live.publish(LiveRemark(session_id=session_id, text=text, offer=offer))
+        self.live.publish(LiveRemark(session_id=session_id, text=text, offer=offer))
         return True
 
     async def situation(self, now: datetime) -> Situation | None:
-        """None: not now."""
+        """None: not now. With someone else in the room she doesn't bring things up."""
+        if self.company:
+            return None
         if await self.reception.quiet() or (self._hushed is not None and await self._hushed()):
             return None
         return await asyncio.to_thread(self._read, now)
@@ -423,7 +450,7 @@ class Companion:
             return convo.id
 
     async def _speak(self, text: str, config: ConfigSnapshot, now: datetime, *, always: bool = False) -> bool:
-        if quiet_hours(config, now):
+        if quiet_hours(config, now) or self.company:
             return False
         if not always and not await self.one_more("spoken", SPOKEN_A_DAY, config, now):
             return False

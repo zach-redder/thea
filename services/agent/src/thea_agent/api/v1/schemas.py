@@ -704,6 +704,24 @@ class LearnedState(BaseModel):
     jokes: list[str]  # running ones that landed
 
 
+class EyesSwitch(BaseModel):
+    on: bool
+
+
+class SeenItem(BaseModel):
+    at: datetime
+    text: str
+
+
+class EyesState(BaseModel):
+    on: bool
+    watching: bool  # off for private mode, sleep and hand control, even when switched on
+    problem: str | None = None
+    present: bool = False
+    company: bool = False
+    seen: list[SeenItem] = []
+
+
 class AttentionSwitches(BaseModel):
     name_only: bool  # she only answers in a room when she hears her name
     bookends: bool  # a word in the morning, a wrap-up in the evening

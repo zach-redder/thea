@@ -8,7 +8,7 @@ default:
 
 # Install every Python and JS dependency
 setup:
-    uv sync --all-packages --extra schema --extra stt --extra room
+    uv sync --all-packages --extra schema --extra stt --extra room --extra camera
     corepack pnpm install
 
 # Run the agent API with hot reload (http://localhost:8000/docs)
@@ -18,6 +18,14 @@ agent:
 # Run the voice service: her speech and hearing (first start downloads the ~1.6 GB speech model)
 voice:
     uv run --package thea-voice uvicorn thea_voice.main:app --port 8010
+
+# Run the vision service: the webcam, for when she may see the room (ADR 0035)
+vision:
+    uv run --package thea-vision uvicorn thea_vision.main:app --port 8020
+
+# Download the 35 MB model that finds people in the webcam's picture
+eyes-model:
+    uv run python services/vision/scripts/get_model.py
 
 # Download the 25 MB model that tells voices apart, for the computer with the room microphone (ADR 0019)
 voice-model:

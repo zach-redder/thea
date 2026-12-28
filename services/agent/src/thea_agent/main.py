@@ -81,6 +81,8 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
             on=lambda: _switched_on(built),
         )
         scheduler.start()
+        seeing = asyncio.create_task(built.eyes.run())
+        built.background.add(seeing)
         if settings.thea_signed_in_at is not None:
             built.catchup.paused = True
             greeting = asyncio.create_task(_report_in(built, settings.thea_signed_in_at))

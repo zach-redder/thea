@@ -10,7 +10,7 @@ It filters, it doesn't think: no LLM calls, no database, and raw audio never
 leaves memory.
 
 ```bash
-uv sync --all-packages --extra schema --extra stt --extra room   # part of `just setup`
+uv sync --all-packages --extra schema --extra stt --extra room --extra camera   # part of `just setup`
 just voice
 ```
 

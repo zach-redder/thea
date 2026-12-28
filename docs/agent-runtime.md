@@ -188,6 +188,13 @@ At most eight looks a day, ten minutes between remarks of any kind, and with the
 rest is a note on the desktop. The switch "Speaks up by herself", quiet hours, do-not-disturb and the modes apply as for those. Changed
 `prompts/moment.md`? Run `pytest -m live -s services/agent/tests/persona/test_unprompted.py`.
 
+### Seeing Zach
+
+`runtime/eyes.py`, `channels/eyes.py`, `prompts/eyes.md` ([ADR 0035](decisions/0035-eyes-in-the-room.md)). `services/vision` sends a
+label; `Eyes.saw` waits until things have settled and, with him alone, fetches one still. The fast model says what's to be seen and
+whether it matters; a remark goes through the companion like any other, so the same limits and learned quiet apply. What she saw goes
+into the live context for a day. `look_at_them` is the same look on request.
+
 ### Catching up
 
 `runtime/catchup.py`, `runtime/missed.py` ([ADR 0034](decisions/0034-when-it-matters.md)). After an hour or more without a sign of Zach, using the

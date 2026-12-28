@@ -2,6 +2,7 @@ import { ActionButtonCard } from '@/components/action-button-card'
 import { AttentionCard, LearnedCard } from '@/components/attention-card'
 import { BriefCard } from '@/components/brief-card'
 import { ConnectedAccounts } from '@/components/connected-accounts'
+import { EyesCard } from '@/components/eyes-card'
 import { ListeningToggle } from '@/components/listening-toggle'
 import { PairingCard } from '@/components/pairing-card'
 import { PermissionToggle } from '@/components/permission-toggle'
@@ -30,6 +31,7 @@ export default function SettingsPage() {
           <PairingCard />
           <ListeningToggle />
           <VoiceCard />
+          <EyesCard />
           <PermissionToggle />
           <AttentionCard />
           <RemarksToggle />

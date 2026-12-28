@@ -40,6 +40,7 @@ export function Dock({
   waking,
   away,
   camera,
+  eyes,
   onOpen,
   onHold,
   onMove,
@@ -71,6 +72,8 @@ export function Dock({
   away: 'there' | 'moving' | null
   /** She's looking at his hands. */
   camera: boolean
+  /** The camera in the room is on. */
+  eyes: boolean
   onOpen: (open: boolean) => void
   onHold: (held: boolean) => void
   onMove: (to: Point) => void
@@ -194,9 +197,9 @@ export function Dock({
           </span>
         ))}
         {protocol && <Engaged key={protocol} />}
-        {camera && (
+        {(camera || eyes) && (
           <span className="absolute bottom-3 left-3 grid size-7 place-items-center rounded-full bg-arc text-ink shadow-[0_0_16px_var(--color-arc)]">
-            <Icon name="hand" className="size-4" />
+            <Icon name={camera ? 'hand' : 'eye'} className="size-4" />
           </span>
         )}
         {!open && talk.her === 'active' && !talk.ears && (

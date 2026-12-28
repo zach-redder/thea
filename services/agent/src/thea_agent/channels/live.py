@@ -45,6 +45,15 @@ class LiveStop(BaseModel):
     type: Literal["stop"] = "stop"
 
 
+class LiveEyes(BaseModel):
+    """Whether the camera in the room is on (ADR 0035). Every screen shows it."""
+
+    type: Literal["eyes"] = "eyes"
+    on: bool  # switched on; she may still have them closed, for private mode or hand control
+    watching: bool
+    problem: str | None = None
+
+
 class LiveChanged(BaseModel):
     """She changed something, so pages that show it load it again."""
 

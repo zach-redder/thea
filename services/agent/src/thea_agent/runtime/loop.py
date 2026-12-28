@@ -278,6 +278,13 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+class EyesLike(Protocol):
+    @property
+    def company(self) -> bool: ...
+    async def seen(self, now: datetime) -> tuple[str, ...]: ...
+    def reflex(self, text: str) -> Reflex | None: ...
+
+
 class TurnRunner:
     def __init__(
         self,
@@ -299,6 +306,7 @@ class TurnRunner:
         """`on_heard` gets what Zach surely said to her, once that's clear."""
         self._on_mode = on_mode
         self.away = away
+        self.eyes: EyesLike | None = None
         self._on_heard = on_heard
         self._reflexes = reflexes
         self._protocols = protocols
@@ -408,6 +416,8 @@ class TurnRunner:
         if not unsure and (reflex is None or (awake and prepared.switched_to is None)):
             # "Back to normal" is about her mode too; when that's normal already, it means the protocol.
             reflex = await self._protocol(asked) or reflex
+        if reflex is None and self.eyes is not None and not unsure:
+            reflex = self.eyes.reflex(asked)
         if reflex is None and not unsure:
             reflex = await self._reflex(asked, room, prepared.groups)
         if reflex is not None:
@@ -451,6 +461,8 @@ class TurnRunner:
             protocol=on,
             away=now - away.since if away else None,
             missed=away.lines if away else (),
+            seen=await self.eyes.seen(now) if self.eyes is not None else (),
+            company=self.eyes is not None and self.eyes.company,
         )
         notes = [
             MemoryNote(r.memory.occurred_at, r.memory.content, outside=r.memory.source == memory_repo.SHARE_SOURCE)

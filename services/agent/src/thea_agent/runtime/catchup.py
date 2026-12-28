@@ -122,10 +122,14 @@ class Catchup:
         self._heard = now
         await self._since(now, here=True)
 
+    async def due(self, now: datetime) -> bool:
+        """He was away and hasn't heard what he missed."""
+        return await self._since(now, here=False) is not None and await asyncio.to_thread(self._wanted)
+
     async def news(self, now: datetime) -> Away | None:
         """What to work into an answer: how long he was away and what he missed. None: he wasn't, or knows."""
         since = await self._since(now, here=await self._here(now))
-        if since is None or not await asyncio.to_thread(self._wanted):
+        if since is None or self._companion.company or not await asyncio.to_thread(self._wanted):
             return None
         situation = await self._companion.situation(now)
         if situation is not None:
@@ -133,7 +137,7 @@ class Catchup:
         return Away(since, tuple((await self._missed(since, now))[:MAX_LINES]))
 
     def is_here(self) -> bool:
-        return self._companion.here
+        return self._companion.here or self._companion.in_view
 
     async def told(self) -> None:
         self._back, self._lit = None, False

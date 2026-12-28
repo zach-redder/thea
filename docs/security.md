@@ -66,6 +66,10 @@ can act on all of them. Treat her like a password manager with arms.
   tells people apart but isn't proof of who's speaking ([ADR 0019](decisions/0019-knowing-his-voice.md)).
 - Raw audio and video stay in RAM inside the voice and vision services. Only
   transcripts and labels go to the agent. No sound or picture is written to disk.
+- **One exception for pictures** ([ADR 0035](decisions/0035-eyes-in-the-room.md)): with "See me in the room" on, one still goes to
+  Claude when something changed or he asks. At most 40 unasked ones a day,
+  none while the camera service notices someone else (a person barely in the picture can be missed), and THEA keeps none. What she wrote down
+  lasts a day in memory and can be deleted in Settings.
 - **One exception for words:** a transcript you start yourself is saved as text on
   the agent's machine. The status light shows it for as long as it runs. Private
   mode refuses it ([modes-and-commands.md](modes-and-commands.md#transcripts)).
@@ -74,12 +78,12 @@ can act on all of them. Treat her like a password manager with arms.
 - `do_not_disturb` and its window silence proactive speech. Direct requests
   still work.
 
-The webcam on the PC is a separate thing: it's on only while hand control is switched on, the picture stays in the
+For hand control the webcam is a separate thing: it's on only while that is switched on, the picture stays in the
 hologram's window, and that window can reach nothing but THEA ([ADR 0027](decisions/0027-keys-a-wheel-and-hands.md)).
 
 ## Third parties
 
-Claude, Voyage AI and ElevenLabs receive the text needed for a turn. Keep
+Claude, Voyage AI and ElevenLabs receive the text needed for a turn (Claude also a still or a screenshot, see above). Keep
 that minimal: retrieve only the memories relevant to the turn, and never send
 whole tables. Plaid balances are fetched live and not persisted.
 

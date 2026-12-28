@@ -110,8 +110,8 @@ Decide these when you reach them. Don't guess in code.
 1. **Account access scope.** Read-only by default for social, GitHub and
    Twitch. Which accounts get write access (post, comment, moderate), and
    behind what confirmation?
-2. **Camera hardware.** RTSP IP cameras vs. USB. This sets the vision
-   service's design.
+2. ~~**Camera hardware.**~~ Decided: the USB webcam first
+   ([ADR 0035](decisions/0035-eyes-in-the-room.md)).
 3. **Server hardware.** Beelink SER7 vs. NUC 13 Pro, and whether a GPU is
    worth it for local speech-to-text.
 4. ~~**Wake word.**~~ Decided: "Hey THEA", without Porcupine

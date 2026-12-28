@@ -47,6 +47,11 @@ short-term store or a microphone that should be open doesn't work.
 - `thea.config.privacy_mode` follows the mode in the same transaction. A finished day that overlaps a private
   stretch is never turned into a memory (`memory/events.py`).
 
+## Her eyes
+
+"Open your eyes" and "close your eyes" (also "turn the camera on/off") switch the camera in the room, matched in code like the modes. She
+sees only while she's awake ([ambient-and-home.md](ambient-and-home.md#cameras)).
+
 ## Morning brief
 
 One notification a day, at a time set under Settings: what's first on the calendar, reminders, habits, one line of

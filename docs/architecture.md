@@ -12,7 +12,7 @@ flowchart LR
 
     subgraph perception[Perception]
         voice[services/voice<br/>wake word · VAD · STT · TTS]
-        vision[services/vision<br/>motion gate · scene pass]
+        vision[services/vision<br/>person finder · stills]
     end
 
     agent[services/agent<br/>agent runtime + API gateway]
@@ -67,7 +67,7 @@ Why this shape: [ADR 0001](decisions/0001-monorepo-layout.md).
 |---|---|---|---|
 | `agent` | 8000 | `thea_agent` | Agent loop, context building, Claude, tool routing (native + MCP), memory extraction, proactive scheduler, and the public API every client uses |
 | `voice` | 8010 | `thea_voice` | Mic input: VAD → wake word / relevance → STT → speaker ID → trigger. Speaker output: TTS → Snapcast room routing |
-| `vision` | 8020 | `thea_vision` | Camera input: motion/person gate → (only if flagged) vision-language summary → trigger |
+| `vision` | 8020 | `thea_vision` | The webcam: finds people and things locally, sends labels, gives the agent one still on request |
 | `home` | 8030 | `thea_home` | Executes `DeviceCommand`s against Home Assistant / MQTT / Kasa |
 | `web` | 3000 | — | Talk screen, memory browser, logs, health. Installable on a phone as a PWA |
 | `desktop` | — | — | Native window for the web UI, a global push-to-talk shortcut, and the desktop bridge |
@@ -131,7 +131,7 @@ See [reference/hermes-agent.md](reference/hermes-agent.md).
 | Scheduling | APScheduler |
 | Tools / integrations | MCP (Model Context Protocol) servers + native handlers |
 | Voice | Silero VAD, "Hey THEA" from local transcripts, faster-whisper (STT), sherpa-onnx (whose voice), ElevenLabs (TTS), Snapcast (multi-room) |
-| Vision | OpenCV + a small YOLO model as the gate; a vision-language model for the scene pass |
+| Vision | OpenCV + YOLOX-s (ONNX, on the CPU) as the gate; Claude looks at a still, from the agent |
 | Home | Home Assistant REST/WebSocket, Mosquitto MQTT |
 | Web | Next.js 16 (App Router), React 19, Tailwind CSS 4, pnpm |
 | Desktop | Tauri 2 |

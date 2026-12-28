@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.base import ChannelKind
 from thea_agent.channels.desktop import DesktopLink
+from thea_agent.channels.eyes import EyesClient
 from thea_agent.channels.live import (
     JobView,
     LiveChanged,
@@ -76,6 +77,7 @@ from thea_agent.runtime.bookends import Bookends, Picture, picture
 from thea_agent.runtime.catchup import Catchup
 from thea_agent.runtime.companion import Companion, quiet_hours
 from thea_agent.runtime.context_builder import ClaudeRequest
+from thea_agent.runtime.eyes import Eyes, eyes_tools
 from thea_agent.runtime.guests import Guests
 from thea_agent.runtime.jobs import Job, JobRows, Jobs, Report, job_tools
 from thea_agent.runtime.loop import CONTINUITY_WINDOW, LLM, TurnRunner
@@ -178,6 +180,7 @@ class AppServices:
     bookends: Bookends
     moments: Moments
     catchup: Catchup
+    eyes: Eyes
     routines: Routines
     arrival: Arrival
     answers: Answers
@@ -198,6 +201,7 @@ MAX_PLACES = 4
 DEFAULT_TRANSCRIPTS_DIR = Path.home() / "Documents" / "THEA" / "Transcripts"
 DEFAULT_WEB_URL = "http://localhost:3000"
 DEFAULT_VOICE_URL = "http://127.0.0.1:8010"
+DEFAULT_VISION_URL = "http://127.0.0.1:8020"
 
 
 def job_view(job: Job) -> JobView:
@@ -231,6 +235,10 @@ class _NoKeyLLM:
         raise LLMUnavailable("ANTHROPIC_API_KEY is not set")
 
 
+async def _no_words() -> str:
+    return ""
+
+
 def assemble_services(
     *,
     engine: Engine,
@@ -247,6 +255,7 @@ def assemble_services(
     vapid: VapidKeys | None = None,
     push_send: SendPush = send_web_push,
     voice: VoiceClient | None = None,
+    camera: EyesClient | None = None,
     transcripts_dir: Path = DEFAULT_TRANSCRIPTS_DIR,
 ) -> AppServices:
     store = SessionStore(redis)
@@ -404,6 +413,7 @@ def assemble_services(
 
     async def switched(mode: str, by: str) -> None:
         live.publish(LiveMode.model_validate({"mode": mode, "by": by}))
+        await eyes.refresh()
         if mode != mode_repo.ACTIVE:
             companion.forget()
             offers.forget()
@@ -491,7 +501,12 @@ def assemble_services(
         await store.add_remark(session_id, text, outside=report.outside)
         await store.set_current(session_id, channel=ChannelKind.DESKTOP.value)
         live.publish(LiveRemark(session_id=session_id, text=text))
-        silent = config.mode == mode_repo.ASLEEP or config.do_not_disturb or quiet_hours(config, clock())
+        silent = (
+            companion.company
+            or config.mode == mode_repo.ASLEEP
+            or config.do_not_disturb
+            or quiet_hours(config, clock())
+        )
         try:
             if silent or not await say(text):
                 await notifier.notify(Note("THEA", text[:200], tag="job"), ttl_s=REPORT_TTL_S)
@@ -612,6 +627,26 @@ def assemble_services(
         clock=clock,
     )
     companion.on_here = catchup.arrived
+
+    async def fits_what_he_wears(now: datetime) -> list[str]:
+        config = await asyncio.to_thread(read_config)
+        ahead, weather = await asyncio.gather(
+            coming_up(now), forecast(config, now, 1) if config is not None else _no_words()
+        )
+        return [*ahead, *([weather] if weather else [])]
+
+    eyes = runner.eyes = Eyes(
+        companion,
+        redis,
+        extraction_llm,
+        camera or EyesClient(DEFAULT_VISION_URL, None, http),
+        live,
+        due=catchup.due,
+        clock=clock,
+        knows=fits_what_he_wears,
+    )
+    for spec in eyes_tools(eyes):
+        registry.register(spec)
 
     async def signing_in() -> list[str]:
         """The report when the PC starts has what he missed in it, so it isn't told twice."""
@@ -747,6 +782,7 @@ def assemble_services(
         ),
         moments=Moments(companion, redis, extraction_llm, facts=facts),
         catchup=catchup,
+        eyes=eyes,
         routines=routines,
         arrival=Arrival(
             session_factory,
@@ -780,6 +816,8 @@ def assemble_services(
 
 
 def build_services(settings: Settings) -> AppServices:
+    token = settings.thea_api_token.get_secret_value() if settings.thea_api_token else None
+    http = httpx.AsyncClient(timeout=HTTP_TIMEOUT_S)
     engine = make_engine(settings.database_url)
     key = settings.anthropic_api_key
     claude: ClaudeClient | _NoKeyLLM = ClaudeClient(make_anthropic(key.get_secret_value())) if key else _NoKeyLLM()
@@ -801,14 +839,14 @@ def build_services(settings: Settings) -> AppServices:
         web_base_url=settings.web_base_url,
         vapid=settings.vapid_keys(),
         transcripts_dir=settings.transcripts_dir or DEFAULT_TRANSCRIPTS_DIR,
-        voice=VoiceClient(
-            settings.voice_service_url,
-            settings.thea_api_token.get_secret_value() if settings.thea_api_token else None,
-        ),
+        http=http,
+        voice=VoiceClient(settings.voice_service_url, token),
+        camera=EyesClient(settings.vision_service_url, token, http),
     )
 
 
 async def close_services(services: AppServices) -> None:
+    await services.eyes.close()
     await services.companion.close()
     await services.catchup.close()
     await services.offers.close()

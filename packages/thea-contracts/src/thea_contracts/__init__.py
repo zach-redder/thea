@@ -38,6 +38,7 @@ from thea_contracts.desktop import (
     ToDesktop,
 )
 from thea_contracts.events import PhoneContext, RoomActivity, Trigger, TriggerSource, VisionEvent, VoiceUtterance
+from thea_contracts.eyes import LEASE_S, EyesCommand, EyesStatus, Still
 
 __all__ = [
     "Caution",
@@ -70,6 +71,10 @@ __all__ = [
     "Trigger",
     "TriggerSource",
     "VisionEvent",
+    "EyesCommand",
+    "EyesStatus",
+    "LEASE_S",
+    "Still",
     "VoicePrint",
     "VoicePrintCommand",
     "VoiceUtterance",

@@ -23,6 +23,7 @@ import {
   type Side,
 } from '@/lib/hands'
 import { speedOf, type Point, type Screen, type Step } from '@/lib/hologram'
+import { theaApi } from '@/lib/api-client'
 import * as layer from '@/lib/layer'
 import { play } from '@/lib/sound'
 
@@ -30,6 +31,7 @@ const LOST_MS = 300 // a hand the tracker loses for a moment still holds on
 const POINT_MS = 200 // how often the app hears where the hand points
 const NOBODY_MS = 5_000 // then it looks less often
 const AWAY_MS = 3 * 60_000
+const LEND_EVERY_MS = 30_000
 const FILES = '/hands'
 const HELP = [
   ['Quick pinch', 'Click'],
@@ -145,6 +147,9 @@ export function Hands({
     let stream: MediaStream | null = null
     let finder: HandLandmarker | null = null
     let timer = 0
+    // Windows gives a camera to one program: her eyes let go of it while the hands need it (ADR 0035).
+    const lend = (on: boolean) => theaApi.lendEyes(on).catch(() => {})
+    const lending = setInterval(() => void lend(true), LEND_EVERY_MS)
     const video = document.createElement('video')
     video.muted = true
     video.playsInline = true
@@ -464,10 +469,12 @@ export function Hands({
       stream?.getTracks().forEach((track) => track.stop())
       finder?.close()
       stream = finder = null
+      void lend(false)
     }
 
     void (async () => {
       try {
+        await lend(true)
         await layer.hands(true) // before the camera: the app only allows it from here on
         if (gone) return void layer.hands(false)
         const [found, picture] = await Promise.all([
@@ -492,6 +499,7 @@ export function Hands({
 
     return () => {
       gone = true
+      clearInterval(lending)
       void layer.hands(false)
       end()
     }

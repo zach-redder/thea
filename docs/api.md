@@ -112,6 +112,9 @@ See [modes-and-commands.md](modes-and-commands.md).
 | POST | `/api/v1/mode` | `{mode}` | Switch → the same |
 | GET, POST | `/api/v1/brief` | `{at}` | When the morning brief arrives, `"07:30"` on his clock, or null for none |
 | GET, POST | `/api/v1/remarks` | `{on}` | Whether she speaks up by herself: remarks, nudges and the hello at sign-in |
+| GET, POST | `/api/v1/eyes` | `{on}` | The camera in the room: switched on, watching now, a problem, who's in view (nobody, him, company), and what she wrote down |
+| POST | `/api/v1/eyes/hands` | `{on}` | Hand control needs the webcam (repeated every 30 s) or is done with it |
+| POST | `/api/v1/eyes/forget` | | Deletes what she wrote down |
 | GET, POST | `/api/v1/attention` | `{name_only, bookends, prepares, offers, catch_up, routines, looks}` | Whether she waits for her name in a room, starts and ends the day with a word, gets things ready unasked, offers protocols, says what was missed, asks about routines, and looks at the window in front |
 | GET | `/api/v1/learned` | n/a | `{remarks: [{kind, answered, ignored, willing}], wrong, missed, jokes}`, from the last 90 days; `jokes` are the running ones |
 | POST | `/api/v1/learned/forget` | n/a | Start over, jokes included |
@@ -192,6 +195,8 @@ Design: [stats-and-dashboard.md](stats-and-dashboard.md), [integrations.md](inte
 |---|---|---|---|
 | GET | `/api/v1/voice/room` (agent) | voice | `RoomSettings`: listening, asleep, phrases, whether a transcript runs |
 | POST | `/api/v1/transcripts/lines` (agent) | voice | `TranscriptLine`, one sentence; ignored unless a transcript runs |
+| POST | `/api/v1/eyes` (vision) | agent | `EyesCommand` → `EyesStatus`: watch or don't. Repeated, or the camera goes off after 150 s |
+| POST | `/api/v1/look` (vision) | agent | `Still`, or 409 unless exactly one person is there |
 | POST | `/api/v1/triggers` (agent) | voice, vision | `VoiceUtterance`, `VisionEvent` or `PhoneContext` |
 | POST | `/api/v1/synthesize` (voice, :8010) | agent | `SynthesizeCommand` → streamed PCM |
 | POST | `/api/v1/transcribe` (voice, :8010) | agent | a recording → `Transcript` |

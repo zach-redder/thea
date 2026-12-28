@@ -246,9 +246,22 @@ def test_words_that_were_probably_not_for_her_are_ignored(
     assert llm.calls == []
 
 
-def test_only_words_are_handled_so_far(make_client: Callable[..., TestClient], fake_llm: Any) -> None:
-    event = {"kind": "vision_event", "label": "person_entered", "confidence": 0.9}
-    assert make_client(fake_llm()).post("/api/v1/triggers", json=event, headers=AUTH).status_code == 501
+def test_what_the_camera_noticed_is_taken_as_a_label(make_client: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make_client(fake_llm())
+    event = {"kind": "vision_event", "label": "came", "holding": ["backpack"]}
+    assert client.post("/api/v1/triggers", json=event, headers=AUTH).status_code == 202
+    assert client.post("/api/v1/triggers", json={**event, "label": "a man"}, headers=AUTH).status_code == 422
+
+
+def test_her_eyes_are_switched_and_lent_from_the_app(make_client: Callable[..., TestClient], fake_llm: Any) -> None:
+    client = make_client(fake_llm())
+    assert client.get("/api/v1/eyes").status_code == 401
+    state = client.get("/api/v1/eyes", headers=AUTH).json()
+    assert (state["on"], state["watching"], state["seen"]) == (False, False, [])
+    state = client.post("/api/v1/eyes", json={"on": True}, headers=AUTH).json()
+    assert state["on"] and not state["watching"] and state["problem"]
+    assert client.post("/api/v1/eyes/hands", json={"on": True}, headers=AUTH).status_code == 200
+    assert client.post("/api/v1/eyes/forget", headers=AUTH).json() == {"deleted": True}
 
 
 def test_the_listening_switch(make_client: Callable[..., TestClient], fake_llm: Any) -> None:

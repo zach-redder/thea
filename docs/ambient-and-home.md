@@ -83,18 +83,19 @@ having to repeat something with her name lowers it. Only counts are kept ([ADR 0
 
 ## Cameras
 
-- **IP cameras (RTSP)** on the LAN, or USB, read by `services/vision`. Frames
-  are processed in memory, never stored.
-- **Cheap gate:** motion / person detection (OpenCV + a small YOLO model).
-  This runs continuously and costs almost nothing.
-- **Expensive pass only when flagged:** a vision-language model describes the
-  scene ("a person put a package at the door").
-- **What she uses it for:** presence per room (so speech goes to the right
-  speakers), arrival/departure, package and visitor events, "where did I leave
-  my keys" (only if enabled), and the context cues above.
-- **Privacy defaults:** no cameras in bedrooms/bathrooms; per-camera
-  enable/disable; vision events carry labels and short summaries only; a
-  global "camera privacy" switch in the dashboard and by voice.
+The webcam on the PC, since 0.14.0 ([ADR 0035](decisions/0035-eyes-in-the-room.md)). Off until Zach says "open your eyes" or flips the
+switch in Settings.
+
+- **The PC watches** (`services/vision`): a small model finds people and everyday things twice a second. `scene.py` turns that into
+  labels: came, left, company, alone, changed, holding, moved.
+- **Claude glances** (`runtime/eyes.py`): on a change, one still of him alone. It says in a few words what he's doing, wearing, carrying
+  and how he seems, and whether it's worth a remark. At most 40 a day. The still is gone afterwards; the words stay a day.
+- **Someone else there:** no stills, no remarks out of the blue, nothing personal in answers.
+- **What it feeds:** conversation, remarks, catching him up when he walks in, "how do I look?".
+- **Closed** while she's private, asleep or off, and while hand control has the webcam. A blue eye on the orb and next to her status
+  means the camera is on.
+
+Not built: more than one camera, network cameras (RTSP), packages at the door, "where did I leave my keys".
 
 ## Presence model
 

@@ -84,6 +84,7 @@ class Settings(BaseSettings):
         return value or None  # Path("") would be whatever folder the agent was started in
 
     voice_service_url: str = "http://127.0.0.1:8010"  # not localhost: Windows tries ::1 first and stalls
+    vision_service_url: str = "http://127.0.0.1:8020"
     home_service_url: str = "http://localhost:8030"
 
     def connector_keys(self) -> ConnectorKeys:

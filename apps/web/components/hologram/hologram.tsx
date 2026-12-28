@@ -51,6 +51,7 @@ import {
 import { news } from '@/lib/jobs'
 import { play } from '@/lib/sound'
 import { useApiToken } from '@/lib/use-api-token'
+import { useEyes } from '@/lib/use-eyes'
 import { useJobs } from '@/lib/use-jobs'
 import { errorText } from '@/lib/use-loaded'
 import { useHerState } from '@/lib/use-her-state'
@@ -117,6 +118,7 @@ export function Hologram() {
   const [doing, setDoing] = useState<string | null>(null)
   const [bench, setBench] = useState<WorkshopView | null>(null)
   const jobs = useJobs()
+  const eyes = useEyes()
   const [protocol, setProtocol] = useState<string | null>(null)
   const [needs, setNeeds] = useState<string | null>(null)
   const [told, setTold] = useState(false)
@@ -738,6 +740,7 @@ export function Hologram() {
         at={wheel && picked === undefined ? wheel.at : orb}
         away={wheel ? 'there' : flying ? 'moving' : null}
         camera={byHand}
+        eyes={eyes.watching}
         screen={screen}
         talk={talk}
         her={her}

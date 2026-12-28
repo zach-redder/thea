@@ -2,9 +2,11 @@
 
 import { useRef, useState } from 'react'
 
+import { Icon } from '@/components/icons'
 import type { Mode } from '@/lib/api-client'
 import { type HerState, MODES } from '@/lib/her-state'
 import { play } from '@/lib/sound'
+import { useEyes } from '@/lib/use-eyes'
 import { errorText } from '@/lib/use-loaded'
 
 const LIGHT: Record<HerState['state'], string> = {
@@ -34,11 +36,12 @@ export function StatusButton({
   onOpen: () => void
   className?: string
 }) {
+  const { watching } = useEyes()
   return (
     <button
       type="button"
       aria-haspopup="dialog"
-      aria-label={`THEA: ${her.label}${her.recording ? ', writing a transcript' : ''}. Change mode`}
+      aria-label={`THEA: ${her.label}${her.recording ? ', writing a transcript' : ''}${watching ? ', camera on' : ''}. Change mode`}
       onClick={onOpen}
       className={`flex min-h-11 items-center justify-center gap-2 rounded-full px-3 text-xs font-medium text-muted transition-colors hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-arc ${className}`}
     >
@@ -46,6 +49,7 @@ export function StatusButton({
       <span className={her.state === 'crashed' ? 'text-alert' : her.recording ? 'text-glint' : ''}>
         {her.label}
       </span>
+      {watching && <Icon name="eye" className="size-4 text-glint" />}
     </button>
   )
 }

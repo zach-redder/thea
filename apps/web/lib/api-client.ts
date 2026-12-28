@@ -430,6 +430,16 @@ export type Attention = {
   looks: boolean
 }
 
+/** Her camera in the room (ADR 0035). */
+export type EyesState = {
+  on: boolean
+  watching: boolean
+  problem: string | null
+  present: boolean
+  company: boolean
+  seen: { at: string; text: string }[]
+}
+
 export type Preference = { id: number; text: string }
 
 /** Words that stand for a request. One of them can be the phone's Action button. */
@@ -496,6 +506,12 @@ export const theaApi = {
   forgetLearned: () => request<{ deleted: boolean }>('POST', '/api/v1/learned/forget'),
   attention: () => request<Attention>('GET', '/api/v1/attention'),
   setAttention: (to: Attention) => request<Attention>('POST', '/api/v1/attention', to),
+
+  eyes: () => request<EyesState>('GET', '/api/v1/eyes'),
+  setEyes: (on: boolean) => request<EyesState>('POST', '/api/v1/eyes', { on }),
+  /** Hand control needs the webcam, or is done with it. */
+  lendEyes: (on: boolean) => request<EyesState>('POST', '/api/v1/eyes/hands', { on }),
+  forgetSeen: () => request<{ deleted: boolean }>('POST', '/api/v1/eyes/forget'),
 
   records: () => request<{ groups: RecordGroup[] }>('POST', '/api/v1/records/list', {}),
   /** Adds one, or changes the given fields of an existing one. */
