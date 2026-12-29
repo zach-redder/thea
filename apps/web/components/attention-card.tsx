@@ -23,6 +23,12 @@ const SWITCHES: { key: keyof Attention; label: string; on: string; off: string }
     off: 'She only knows what your windows are called.',
   },
   {
+    key: 'finds',
+    label: 'Finds my tasks',
+    on: 'Puts what you have to do on her list by herself: from Notion, GitHub, Gmail, Obsidian, and pages like your assignments. New mail and such pages go to Claude to be read.',
+    off: 'Only what you add, or ask her to add, is on the list.',
+  },
+  {
     key: 'catchUp',
     label: 'Catches me up',
     on: 'When you’re back after an hour or more: the lights come up, and she tells you what you missed.',

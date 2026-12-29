@@ -48,6 +48,26 @@ fragment pr on PullRequest {
 }
 """
 
+_WORK_QUERY = """
+query {
+  issues: search(query: "is:issue is:open assignee:@me archived:false", type: ISSUE, first: 30) { nodes { ...work } }
+  reviews: search(query: "is:pr is:open review-requested:@me archived:false", type: ISSUE, first: 20) {
+    nodes { ...work }
+  }
+  closed: search(query: "is:issue is:closed assignee:@me sort:updated-desc", type: ISSUE, first: 30) {
+    nodes { ...work }
+  }
+  reviewed: search(query: "is:pr reviewed-by:@me sort:updated-desc", type: ISSUE, first: 30) { nodes { ...work } }
+  gone: search(query: "is:pr is:closed review-requested:@me sort:updated-desc", type: ISSUE, first: 30) {
+    nodes { ...work }
+  }
+}
+fragment work on SearchResultItem {
+  ... on Issue { id title url updatedAt repository { name } }
+  ... on PullRequest { id title url updatedAt repository { name } }
+}
+"""
+
 _MERGED_QUERY = """
 query($query: String!) {
   viewer { login }
@@ -171,6 +191,19 @@ class GitHub:
         mine = [_pr(n) for n in viewer["pullRequests"]["nodes"] if n]
         to_review = [_pr(n) for n in data["data"]["reviews"]["nodes"] if n and n.get("number")]
         return Overview(viewer["login"], mine, to_review)
+
+    async def work(self) -> dict[str, list[dict[str, Any]]]:
+        """What's his to do: `issues` and `reviews`, and what of that is `over`."""
+        data = await self._send("POST", "/graphql", {"query": _WORK_QUERY})
+        if not data.get("data"):
+            raise ToolFailure("GitHub couldn't answer that query.")
+
+        def nodes(name: str) -> list[dict[str, Any]]:
+            return [n for n in data["data"][name]["nodes"] if n and n.get("id")]
+
+        waiting = {n["id"] for n in nodes("reviews")}  # asked again after he had reviewed it
+        over = [n for name in ("closed", "reviewed", "gone") for n in nodes(name) if n["id"] not in waiting]
+        return {"issues": nodes("issues"), "reviews": nodes("reviews"), "over": over}
 
     async def merged(self, begin: datetime, end: datetime) -> tuple[list[str], int]:
         """Zach's pull requests merged in the window: descriptions, and how many there were in all."""

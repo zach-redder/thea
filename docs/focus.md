@@ -8,7 +8,7 @@ Why it's built this way: [ADR 0037](decisions/0037-tasks-and-focus.md).
 | 1 | Tasks, daily tasks, habits | built |
 | 2 | Focus sessions; off-task tabs and apps | built |
 | 3 | Opening what a task needs | built |
-| 4 | Help while he works; tasks found in connected accounts | planned |
+| 4 | Help while he works; tasks found in connected accounts | built |
 | 5 | Which monitor he's looking at: a test | planned |
 | 6 | That as a signal in a session | planned |
 
@@ -92,10 +92,23 @@ page. "Not now" stops it for an hour; Settings, "sees what I'm doing", for good.
 `thea.focus_sessions`, `thea.focus_uses` (programs and pages with the seconds in them; what was sent away isn't in it) and
 `thea.focus_rulings`. Nothing in private mode.
 
-## Help and finding tasks (phase 4)
+## Finding tasks
 
-She adds what she finds in connected accounts by herself and says so. What's in them is other people's words: it becomes the title of a
-task, never something she does. From then on `tasks_list` counts as outside text (`ToolSpec.outside`).
+She puts what she finds on the list by herself and says so in a note (not during a session). Code: `focus/finding.py`, `focus/sources.py`.
+
+| Where | What counts | How often |
+|---|---|---|
+| Notion | Rows that aren't finished, in databases with a status or a "Done" box that are about tasks or have a date; unchecked boxes on pages | 15 min |
+| GitHub | Issues assigned to him, pull requests waiting for his review | 15 min |
+| Gmail | What a mail asks him to do, beyond a reply | 15 min |
+| Obsidian | Unchecked boxes in the notes of any vault on the PC, up to 50 notes | Hourly |
+| The open page | His assignments, board or to-do list, if the title says that's what it is and he stays on it (needs the extension) | Once in 12 h a page |
+
+- **Only what's alive.** In Notion and GitHub: touched in the last 30 days, or due. At most 25 from one place at a time.
+- **Once.** What was removed or done here doesn't come back. What's finished over there is checked off here; nothing is written back.
+- **Mail and pages are read by the fast model**, 80 texts a day at most, without tools: the worst a text can do is become the title of a task.
+- **Titles from outside are other people's words.** After reading a list with one in it she's as careful as after a web page (`mark_outside`).
+- Off with Settings, "finds my tasks", in private mode, or by switching the account's tools off.
 
 ## Eyes (phases 5 and 6)
 

@@ -480,6 +480,7 @@ export type Attention = {
   offers: boolean
   catchUp: boolean
   routines: boolean
+  finds: boolean
   looks: boolean
 }
 

@@ -115,6 +115,13 @@ def letter(message: dict[str, Any]) -> Letter | None:
     return Letter(str(message["id"]), word.group() if word else "", address, subject, text)
 
 
+def gist(message: dict[str, Any]) -> str:
+    """Who wrote what, for reading; also what a machine sent."""
+    headers = _headers(message.get("payload") or {})
+    text, _ = _body(message.get("payload") or {})
+    return f"From: {headers.get('from', '')}\nSubject: {headers.get('subject', '')}\n\n{text}"
+
+
 class Gmail:
     def __init__(self, tokens: Tokens, http: httpx.AsyncClient) -> None:
         self._api = GoogleApi(GMAIL, "Gmail", tokens, http)

@@ -191,6 +191,11 @@ class Companion:
         return self._now is not None
 
     @property
+    def seen(self) -> Seen | None:
+        """The window he's in, as far as she may know."""
+        return self._now
+
+    @property
     def in_view(self) -> bool:
         return self.eyes is not None and self.eyes.present
 

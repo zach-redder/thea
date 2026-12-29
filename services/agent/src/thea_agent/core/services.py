@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from functools import partial
@@ -44,7 +44,9 @@ from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, notify
 from thea_agent.channels.voice import RoomVoice, VoiceClient, VoiceUnavailable
 from thea_agent.core.config import Settings
 from thea_agent.core.machine import machine_lines, read_machine
+from thea_agent.focus.finding import Finding, Reader
 from thea_agent.focus.session import Focus, focus_tools
+from thea_agent.focus.sources import GitHubTasks, MailTasks, NotionTasks, ObsidianTasks, PageTasks
 from thea_agent.focus.tasks import Task, TaskBook, task_tools
 from thea_agent.focus.workspace import Workspace
 from thea_agent.integrations.credentials import CredentialVault
@@ -59,6 +61,8 @@ from thea_agent.integrations.google_calendar import CalendarSync, Event, GoogleC
 from thea_agent.integrations.home_assistant import GROUP as HOME_GROUP
 from thea_agent.integrations.home_assistant import HomeAssistant
 from thea_agent.integrations.keys import ConnectorKeys
+from thea_agent.integrations.notion import GROUP as NOTION_GROUP
+from thea_agent.integrations.notion import Notion
 from thea_agent.integrations.oauth import AppKeys, OAuthAccounts
 from thea_agent.integrations.plaid import PRODUCTION, PlaidAccounts
 from thea_agent.integrations.platforms import PlatformSync
@@ -177,6 +181,7 @@ class AppServices:
     reception: Reception
     judge: Judge
     protocols: Protocols
+    finding: Finding
     preparing: Preparing
     mail_drafts: MailDrafts
     jobs: Jobs
@@ -770,6 +775,29 @@ def assemble_services(
         with transaction(session_factory) as session:
             return config_repo.get_config(session)
 
+    def may_use(name: str, *, signed_in: bool = False) -> Callable[[], Awaitable[bool]]:
+        def read() -> bool:
+            with transaction(session_factory) as session:
+                group = tool_repo.tool_groups(session).get(name)
+            return group is not None and group.enabled and (group.connected or not signed_in)
+
+        return lambda: asyncio.to_thread(read)
+
+    reader = Reader(session_factory, redis, extraction_llm)
+    finding = Finding(
+        session_factory,
+        tasks,
+        [
+            NotionTasks(Notion(keys.notion, http), allowed=may_use(NOTION_GROUP)),
+            GitHubTasks(github, allowed=may_use(GITHUB_GROUP)),
+            MailTasks(Gmail(accounts, http), reader, allowed=may_use(GMAIL_GROUP, signed_in=True)),
+            ObsidianTasks(desktop, places=places_to_look),
+            PageTasks(focus.browser, reader, tasks, seen=lambda: companion.seen),
+        ],
+        note=desktop.note,
+        held=lambda: focus.on,
+    )
+
     async def may_draft() -> bool:
         def read() -> bool:
             with transaction(session_factory) as session:
@@ -837,6 +865,7 @@ def assemble_services(
         guests=Guests(session_factory, llm, clock),
         nudges=nudges,
         protocols=protocols,
+        finding=finding,
         preparing=Preparing(companion, redis, extraction_llm, desktop, calendar=coming_events, places=places_to_look),
         mail_drafts=MailDrafts(companion, redis, extraction_llm, Gmail(accounts, http), allowed=may_draft),
         bookends=Bookends(

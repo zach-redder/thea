@@ -562,7 +562,7 @@ Design: [focus.md](focus.md), [ADR 0037](decisions/0037-tasks-and-focus.md).
 - [x] Focus sessions: one task or several; off-task tabs turn into the task list, off-task programs are minimized (0.17.0).
 - [x] Opening what a task needs, from earlier sessions like it (0.18.0).
 - [x] Help while he works, as short notes; she can read the open page (0.19.0).
-- [ ] Tasks found in connected accounts.
+- [x] Tasks found in connected accounts, notes and open pages (0.20.0).
 - [ ] Test: which monitor he's looking at. Needs Zach at the webcam.
 - [ ] That as a signal in a session.
 - *Accept:* a session on a task starts and opens its workspace; distracting tabs become the task list while relevant ones stay; tasks work

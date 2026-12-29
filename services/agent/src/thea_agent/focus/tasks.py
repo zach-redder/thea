@@ -6,7 +6,7 @@ A daily task comes back on its next day, checked off or not; it keeps no history
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Literal
@@ -210,6 +210,26 @@ class TaskBook:
 
         return await self._run(write, now)
 
+    async def finish(self, source: str, source_ids: Collection[str], now: datetime) -> None:
+        """Those were finished where they came from."""
+
+        def write(session: Session, today: date) -> None:
+            for source_id, task_id in task_repo.open_from(session, source).items():
+                if source_id in source_ids:
+                    task_repo.change(session, task_id, at=now, done_on=today, closed_at=now)
+
+        if source_ids:
+            await self._run(write, now)
+
+    async def titles(self, source: str) -> list[str]:
+        """What was found there so far, done or not."""
+
+        def read() -> list[str]:
+            with transaction(self._factory) as session:
+                return task_repo.titles_from(session, source, limit=60)
+
+        return await asyncio.to_thread(read)
+
     async def change(self, task_id: int, now: datetime, **values: Any) -> Task:
         """Only what's given: title, notes, project, due_on, repeats, important, minutes."""
         if "title" in values:
@@ -294,12 +314,19 @@ def pick(said: str, tasks: list[Task]) -> Task:
     return found[0]
 
 
+def mark_outside(ctx: ToolContext, tasks: Iterable[Task], tool: str) -> None:
+    """A title from an account is other people's words, so what she does after reading it is watched more closely."""
+    if any(t.source not in (HIS, HERS) for t in tasks):
+        ctx.read_outside.add(tool)
+
+
 def task_tools(book: TaskBook) -> list[ToolSpec]:
     def today(ctx: ToolContext) -> date:
         return ctx.now.astimezone(ZoneInfo(ctx.timezone or "UTC")).date()
 
     async def show(args: dict[str, Any], ctx: ToolContext) -> str:
         open_, resting, done = await asyncio.gather(book.open(ctx.now), book.resting(ctx.now), book.done_today(ctx.now))
+        mark_outside(ctx, [*open_, *resting, *done], "tasks_list")
         lines = [line(t, today(ctx)) for t in open_] or ["Nothing left to do."]
         if resting:
             lines.append("Not today: " + "; ".join(f"#{t.id} {t.title} ({t.repeats})" for t in resting))

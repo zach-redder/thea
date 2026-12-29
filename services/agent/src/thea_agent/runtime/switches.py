@@ -16,6 +16,7 @@ OFFERS = "offers"  # asking whether to start the protocol that goes with what he
 CATCH_UP = "catch_up"  # the lights and what he missed when he's back
 ROUTINES = "routines"  # asking for what he usually does about now
 LOOKS = "looks"  # seeing what's in the window he's in, not just what it's called
+FINDS = "finds"  # putting what he has to do on her list, from his accounts and pages
 EYES = "eyes"  # the camera in his room (ADR 0035)
 DEFAULTS = {
     EYES: False,
@@ -26,6 +27,7 @@ DEFAULTS = {
     CATCH_UP: True,
     ROUTINES: True,
     LOOKS: True,
+    FINDS: True,
 }
 
 

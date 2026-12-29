@@ -6,6 +6,14 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.20.0 (2026-12-28)
+
+- **She finds your tasks by herself.** Issues assigned to you on GitHub, things a mail asks you to do, unfinished rows and checkboxes in Notion,
+  checkboxes in Obsidian notes, and your assignments or to-do list when you have it open in the browser. A note says what's new.
+- Only what's still alive: old issues and pages nobody touched for a month stay where they are. What you finish over there gets checked off
+  here, and what you remove here doesn't come back.
+- Settings has a switch for it: "Finds my tasks".
+
 ## 0.19.0 (2026-12-28)
 
 - **She works alongside you in a focus session.** A short note over whatever you have open when she sees something that moves the task

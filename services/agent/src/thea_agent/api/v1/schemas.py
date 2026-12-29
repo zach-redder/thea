@@ -818,6 +818,7 @@ class AttentionSwitches(BaseModel):
     catch_up: bool  # when he's back: the lights, and what he missed
     routines: bool  # she asks for what he usually does about now
     looks: bool  # she sees what's in the window he's in, not just what it's called
+    finds: bool = True  # she puts what he has to do on her list, from his accounts and pages
 
 
 class RecordField(BaseModel):

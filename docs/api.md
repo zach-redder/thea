@@ -118,7 +118,7 @@ See [modes-and-commands.md](modes-and-commands.md).
 | GET, POST | `/api/v1/eyes` | `{on}` | The camera in the room: switched on, watching now, a problem, who's in view (nobody, him, company), and what she wrote down |
 | POST | `/api/v1/eyes/hands` | `{on}` | Hand control needs the webcam (repeated every 30 s) or is done with it |
 | POST | `/api/v1/eyes/forget` | | Deletes what she wrote down |
-| GET, POST | `/api/v1/attention` | `{name_only, bookends, prepares, offers, catch_up, routines, looks}` | Whether she waits for her name in a room, starts and ends the day with a word, gets things ready unasked, offers protocols, says what was missed, asks about routines, and looks at the window in front |
+| GET, POST | `/api/v1/attention` | `{name_only, bookends, prepares, offers, catch_up, routines, looks, finds}` | Whether she waits for her name in a room, starts and ends the day with a word, gets things ready unasked, offers protocols, says what was missed, asks about routines, looks at the window in front, and puts tasks she finds on the list |
 | GET | `/api/v1/learned` | n/a | `{remarks: [{kind, answered, ignored, willing}], wrong, missed, jokes}`, from the last 90 days; `jokes` are the running ones |
 | POST | `/api/v1/learned/forget` | n/a | Start over, jokes included |
 | GET | `/api/v1/protocols` | n/a | `{active, items: [{name, steps, mood, quiet}]}` |

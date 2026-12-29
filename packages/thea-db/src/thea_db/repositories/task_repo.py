@@ -67,6 +67,18 @@ def known(session: Session, source: str, source_id: str) -> bool:
     return session.execute(query).first() is not None
 
 
+def open_from(session: Session, source: str) -> dict[str, int]:
+    """The ids of what's still open, by what it's called over there."""
+    query = select(_tasks.c.source_id, _tasks.c.id).where(_tasks.c.source == source, _tasks.c.closed_at.is_(None))
+    return {r.source_id: r.id for r in session.execute(query) if r.source_id}
+
+
+def titles_from(session: Session, source: str, *, limit: int) -> list[str]:
+    """What was ever found there, the newest first."""
+    query = select(_tasks.c.title).where(_tasks.c.source == source).order_by(_tasks.c.id.desc()).limit(limit)
+    return list(session.scalars(query))
+
+
 def change(session: Session, task_id: int, *, at: datetime, **values: Any) -> TaskRow:
     changed = update(_tasks).where(_tasks.c.id == task_id).values(updated_at=at, **values).returning(_tasks)
     return _row(session.execute(changed).mappings().one())

@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from thea_agent.channels.browser import BrowserLink
 from thea_agent.channels.live import LiveChanged, LiveFeed, LiveShow
 from thea_agent.focus.relevance import BROWSERS, app_at_once, page_at_once, page_key, program_of, site_of
-from thea_agent.focus.tasks import Task, TaskBook, TaskError, UnknownTask, pick
+from thea_agent.focus.tasks import Task, TaskBook, TaskError, UnknownTask, mark_outside, pick
 from thea_agent.focus.workspace import Opened
 from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.memory.extraction import StructuredLLM
@@ -527,6 +527,7 @@ def focus_tools(focus: Focus, book: TaskBook) -> list[ToolSpec]:
                 raise ToolFailure("The task list is empty. Ask what they want to work on.")
             chosen = [best]
         state = await focus.start([t.id for t in chosen], ctx.now, minutes=args.get("minutes"))
+        mark_outside(ctx, state.tasks, "focus_start")
         end = f" until {state.until.astimezone(ZoneInfo(ctx.timezone or 'UTC')):%H:%M}" if state.until else ""
         missing = "" if focus.browser.connected else " The browser extension isn't connected, so tabs stay open."
         return f"Started{end}, on: {'; '.join(t.title for t in state.tasks)}.{missing}"
@@ -535,6 +536,7 @@ def focus_tools(focus: Focus, book: TaskBook) -> list[ToolSpec]:
         state = await focus.state()
         if state is None:
             raise ToolFailure("There's no focus session on.")
+        mark_outside(ctx, state.tasks, "focus_change")
         match args["do"]:
             case "end":
                 return await focus.end()

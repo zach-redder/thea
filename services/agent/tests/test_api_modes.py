@@ -536,6 +536,7 @@ def test_she_can_be_told_to_wait_for_her_name(make: Callable[..., TestClient], f
         "catch_up": True,
         "routines": True,
         "looks": True,
+        "finds": True,
     }
     changed = {
         "name_only": True,
@@ -545,6 +546,7 @@ def test_she_can_be_told_to_wait_for_her_name(make: Callable[..., TestClient], f
         "catch_up": False,
         "routines": False,
         "looks": False,
+        "finds": False,
     }
     client.post("/api/v1/attention", json=changed)
     assert client.get("/api/v1/attention").json() == changed
