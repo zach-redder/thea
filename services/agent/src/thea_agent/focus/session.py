@@ -1,0 +1,566 @@
+"""A focus session: one task or a few, and what doesn't belong to them goes out of the way (docs/focus.md).
+
+The browser extension says which page is in front, the desktop app which program. Plain cases are decided by rule and
+by what Zach ruled before; the fast model looks at the rest, together with the tasks. In doubt it stays. A page turns
+into the task list and can be brought back; a program is minimized, never closed. What a session was spent in is kept
+for the next one like it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections import deque
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from functools import cache
+from pathlib import Path
+from typing import Any, Literal
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, Field
+from redis.asyncio import Redis
+from sqlalchemy.orm import Session, sessionmaker
+
+from thea_agent.channels.browser import BrowserLink
+from thea_agent.channels.live import LiveChanged, LiveFeed, LiveShow
+from thea_agent.focus.relevance import BROWSERS, app_at_once, page_at_once, page_key, program_of, site_of
+from thea_agent.focus.tasks import Task, TaskBook, TaskError, UnknownTask, pick
+from thea_agent.llm.claude_client import LLMUnavailable
+from thea_agent.memory.extraction import StructuredLLM
+from thea_agent.runtime.context_builder import ClaudeRequest, clean_awareness_text
+from thea_agent.runtime.protocols import Protocol, Protocols
+from thea_agent.tools.registry import ToolContext, ToolFailure, ToolSpec
+from thea_agent.tools.views import BuiltInView
+from thea_contracts import BrowserCover, BrowserFocus, BrowserPage, BrowserTask
+from thea_db.db import transaction
+from thea_db.repositories import config_repo, focus_repo, mode_repo
+from thea_db.repositories.config_repo import ConfigSnapshot
+from thea_db.repositories.focus_repo import Ruling, SessionRow
+
+logger = logging.getLogger(__name__)
+
+GROUP = "focus"
+PROTOCOL = "focus"
+LONGEST = timedelta(hours=4)  # one that was forgotten
+A_STINT = timedelta(minutes=30)  # longer in one place without a sign of life isn't work
+SETTLE_S = 2.0  # a page he's only passing through needs no verdict
+JUDGED_A_DAY = 400  # at a few thousandths of a cent each
+DEADLINE_S = 8.0
+MAX_TOKENS = 100
+EXAMPLES = 12
+KEPT_OUT_SHOWN = 20
+MAX_TASKS = 5
+
+Kind = Literal["page", "app"]
+
+
+class Verdict(BaseModel):
+    verdict: Literal["fits", "unsure", "off"]
+    why: str = Field(description="What it is, in two to five words, if it's off. Otherwise empty")
+
+
+@dataclass(frozen=True)
+class Front:
+    kind: Kind
+    target: str  # the address, or the program
+    title: str
+    key: str  # tells it from others
+    tab: int = 0
+    game: bool = False
+
+
+@dataclass(frozen=True)
+class KeptOut:
+    title: str
+    why: str
+    at: datetime
+    front: Front
+
+
+@dataclass(frozen=True)
+class FocusState:
+    id: int
+    tasks: list[Task]  # still to do
+    started_at: datetime
+    until: datetime | None
+    kept_out: list[KeptOut]
+
+
+@cache
+def _instructions() -> str:
+    return (Path(__file__).parent / "judge.md").read_text(encoding="utf-8").strip()
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+class Focus:
+    def __init__(
+        self,
+        factory: sessionmaker[Session],
+        redis: Redis,
+        llm: StructuredLLM,
+        tasks: TaskBook,
+        browser: BrowserLink,
+        protocols: Protocols,
+        live: LiveFeed,
+        *,
+        minimize: Callable[[str], Awaitable[bool]],
+        note: Callable[[str, str, str], Awaitable[bool]],
+        clock: Callable[[], datetime] = _utc_now,
+    ) -> None:
+        self._factory = factory
+        self._redis = redis
+        self._llm = llm
+        self._tasks = tasks
+        self.browser = browser
+        self._protocols = protocols
+        self._live = live
+        self._minimize = minimize
+        self._note = note
+        self._clock = clock
+        self.settle_s = SETTLE_S
+        self._on: SessionRow | None = None
+        self._loaded = False  # whether one from before a restart was looked for
+        self._front: Front | None = None
+        self._since: datetime | None = None
+        self._verdicts: dict[tuple[str, str], Verdict] = {}
+        self._allowed: set[tuple[str, str]] = set()
+        self._kept_out: deque[KeptOut] = deque(maxlen=KEPT_OUT_SHOWN)
+        self._looking: asyncio.Task[None] | None = None
+        protocols.alongside = self._with_protocol
+
+    # --- the session
+
+    @property
+    def on(self) -> bool:
+        return self._on is not None
+
+    async def _session(self) -> SessionRow | None:
+        if not self._loaded:
+            self._on = await asyncio.to_thread(self._read_current)
+            self._loaded = True
+        return self._on
+
+    def _read_current(self) -> SessionRow | None:
+        with transaction(self._factory) as session:
+            return focus_repo.current(session)
+
+    async def _of(self, on: SessionRow, now: datetime) -> list[Task]:
+        by_id = {t.id: t for t in await self._tasks.open(now)}
+        return [by_id[i] for i in on.task_ids if i in by_id]
+
+    async def state(self) -> FocusState | None:
+        on = await self._session()
+        if on is None:
+            return None
+        tasks = await self._of(on, self._clock())
+        return FocusState(on.id, tasks, on.started_at, on.until_at, list(self._kept_out)[::-1])
+
+    async def suggestion(self, now: datetime) -> Task | None:
+        """What presses most; the list is in that order."""
+        return next(iter(await self._tasks.open(now)), None)
+
+    async def start(self, task_ids: Sequence[int], now: datetime, *, minutes: int | None = None) -> FocusState:
+        ids = list(dict.fromkeys(task_ids))[:MAX_TASKS]
+        open_ = {t.id for t in await self._tasks.open(now)}
+        if not ids or not open_.issuperset(ids):
+            raise UnknownTask
+        await self._session()
+        await self._spent()
+        until = now + timedelta(minutes=minutes) if minutes else None
+
+        def write() -> SessionRow:
+            with transaction(self._factory) as session:
+                return focus_repo.start(session, ids, at=now, until=until)
+
+        self._on = await asyncio.to_thread(write)
+        self._forget()
+        active = await self._protocols.active()
+        if active is None or active.name != PROTOCOL:
+            try:
+                await self._protocols.begin(PROTOCOL, ToolContext(0, now, None, None))
+            except ToolFailure:  # he took that protocol away; the session is fine without
+                pass
+        await self._tell()
+        self._live.publish(LiveShow(view=BuiltInView(name="focus")))
+        state = await self.state()
+        if state is None:
+            raise ToolFailure("The session ended right away.")
+        if self._front is not None:
+            self._look(self._front)
+        return state
+
+    async def end(self, now: datetime | None = None) -> str:
+        """In words how it went, for her to say or show."""
+        on = await self._session()
+        if on is None:
+            return "There's no session on."
+        await self._spent()
+        now = now or self._clock()
+
+        def write() -> None:
+            with transaction(self._factory) as session:
+                focus_repo.end(session, at=now)
+
+        self._on = None
+        await asyncio.to_thread(write)
+        out = len({k.front.key for k in self._kept_out})
+        self._forget()
+        self._since = None
+        active = await self._protocols.active()
+        if active is not None and active.name == PROTOCOL:
+            await self._protocols.end(ToolContext(0, now, None, None))
+        await self._tell()
+        minutes = round((now - on.started_at).total_seconds() / 60)
+        kept = f", {out} distraction{'' if out == 1 else 's'} kept out" if out else ""
+        return f"Session over: {minutes} minute{'' if minutes == 1 else 's'}{kept}."
+
+    def _forget(self) -> None:
+        self._verdicts.clear()
+        self._allowed.clear()
+        self._kept_out.clear()
+        if self._looking is not None and self._looking is not asyncio.current_task():
+            self._looking.cancel()
+        self._looking = None
+
+    async def _with_protocol(self, protocol: Protocol, begun: bool, now: datetime) -> str:
+        """The focus protocol and a session go together, whichever came first."""
+        on = await self._session()
+        if not begun or protocol.name != PROTOCOL:
+            return await self.end() if on is not None else ""
+        if on is not None:
+            return ""
+        best = await self.suggestion(now)
+        if best is None:
+            return "Tell me the task and I'll keep the rest away."
+        await self.start([best.id], now)
+        return f"On {best.title}."
+
+    async def fire(self, now: datetime) -> None:
+        """Every few seconds: ends it when it's time, and keeps the browser's list up to date."""
+        on = await self._session()
+        if on is None:
+            return
+        left = await self._of(on, now)
+        over = now >= min(on.until_at or on.started_at + LONGEST, on.started_at + LONGEST)
+        if over or not left:
+            said = await self.end(now)
+            await self._note("Focus", said if left else f"All done. {said}", "focus")
+            return
+        await self._tell()
+
+    async def _tell(self) -> None:
+        on = await self._session()
+        if on is None:
+            focus = BrowserFocus(on=False)
+        else:
+            now = self._clock()
+            open_ = await self._tasks.open(now)
+            by_id = {t.id: t for t in open_}
+            mine = [by_id[i] for i in on.task_ids if i in by_id]
+            others = [t for t in open_ if t.pressing and t.id not in on.task_ids]
+            focus = BrowserFocus(on=True, tasks=_short(mine), others=_short(others), until=on.until_at)
+        if await self.browser.tell(focus):
+            self._live.publish(LiveChanged(area=GROUP))
+
+    # --- what's in front
+
+    def page_in_front(self, page: BrowserPage) -> None:
+        if not page.url.startswith(("http://", "https://", "file://")):  # another program, or the browser's own page
+            if self._front is not None and self._front.kind == "page":
+                self._look(None)
+            return
+        self._look(Front("page", page.url, page.title, page_key(page.url), page.tab))
+
+    def app_in_front(self, app: str, title: str, game: bool = False) -> None:
+        if not app:
+            self._look(None)  # away, or something private
+        elif program_of(app) not in BROWSERS or not self.browser.connected:
+            self._look(Front("app", app.casefold(), title, program_of(app), game=game))
+
+    def _look(self, front: Front | None) -> None:
+        if self._looking is not None:
+            self._looking.cancel()
+        self._looking = asyncio.create_task(self._arrive(front))
+
+    async def settled(self) -> None:
+        if self._looking is not None:
+            await asyncio.gather(self._looking, return_exceptions=True)
+
+    async def close(self) -> None:
+        if self._looking is not None:
+            self._looking.cancel()
+        await self.settled()
+
+    async def _arrive(self, front: Front | None) -> None:
+        try:
+            await self._spent()
+            self._front = front
+            on = await self._session()
+            if on is None or front is None:
+                return
+            self._since = self._clock()
+            verdict = await self._judge(on, front)
+            if verdict is not None and verdict.verdict == "off" and self._on is on:
+                self._since = None  # not part of the work
+                await self._keep_out(front, verdict.why)
+        except Exception as err:  # nobody waits for this; the type only, never the title
+            logger.warning("couldn't look at what's in front (%s)", type(err).__name__)
+
+    async def _spent(self) -> None:
+        """Adds the time in what was in front until now."""
+        on, front, since, now = self._on, self._front, self._since, self._clock()
+        self._since = None
+        if on is None or front is None or since is None:
+            return
+        seconds = int(min(now - since, A_STINT).total_seconds())
+        if seconds < 1:
+            return
+
+        def write() -> None:
+            with transaction(self._factory) as session:
+                config = config_repo.get_config(session)
+                if config is not None and not config.privacy_mode and config.mode not in mode_repo.UNREMEMBERED:
+                    focus_repo.used(session, on.id, front.kind, front.target, front.title, seconds, at=now)
+
+        await asyncio.to_thread(write)
+
+    async def _judge(self, on: SessionRow, front: Front) -> Verdict | None:
+        same = (front.kind, front.key)
+        if same in self._allowed:
+            return None
+        tasks = await self._of(on, self._clock())
+        words = [f"{t.title} {t.project or ''}" for t in tasks]
+        if front.kind == "page":
+            plain = page_at_once(front.target, front.title, words)
+        else:
+            plain = app_at_once(front.target, front.title, front.game, words)
+        lasting = [("site", site_of(front.target))] if front.kind == "page" else []
+        if lasting and plain is None:  # a feed that was fine once is a feed again next time
+            lasting.append(("page", front.key))
+
+        def read() -> tuple[ConfigSnapshot | None, bool | None, list[Ruling]]:
+            with transaction(self._factory) as session:
+                ruled = focus_repo.last_ruling(session, lasting) if lasting else None
+                return config_repo.get_config(session), ruled, focus_repo.rulings(session, limit=EXAMPLES)
+
+        config, ruled, before = await asyncio.to_thread(read)
+        if ruled:
+            return None
+        if (known := self._verdicts.get(same)) is not None:
+            return known
+        if plain is not None:
+            return None if plain else Verdict(verdict="off", why="")
+        await asyncio.sleep(self.settle_s)
+        found = await self._ask(tasks, front, before, config)
+        if found is not None:
+            self._verdicts[same] = found
+        return found
+
+    async def _ask(
+        self, tasks: list[Task], front: Front, before: list[Ruling], config: ConfigSnapshot | None
+    ) -> Verdict | None:
+        model = (config.fast_model or config.default_model) if config else None
+        if config is None or model is None or config.privacy_mode:
+            return None
+        if not await self._one_more(self._clock().astimezone(ZoneInfo(config.timezone or "UTC")).date()):
+            return None
+        try:
+            async with asyncio.timeout(DEADLINE_S):
+                found = await self._llm.structured(
+                    _request(tasks, front, before), model=model, max_tokens=MAX_TOKENS, output_format=Verdict
+                )
+        except (LLMUnavailable, TimeoutError) as err:
+            logger.warning("couldn't judge what's in front (%s)", type(err).__name__)
+            return None
+        return Verdict(verdict=found.verdict, why=" ".join(found.why.split())[:60])
+
+    async def _one_more(self, day: date) -> bool:
+        key = f"focus:judged:{day}"
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.incr(key)
+            pipe.expire(key, 2 * 24 * 3600)
+            count, _ = await pipe.execute()
+        return int(count) <= JUDGED_A_DAY
+
+    async def _keep_out(self, front: Front, why: str) -> None:
+        self._kept_out.append(KeptOut(front.title or front.key, why, self._clock(), front))
+        if front.kind == "page":
+            await self.browser.send(BrowserCover(tab=front.tab, url=front.target, title=front.title, why=why))
+        elif program_of(front.target) in BROWSERS:  # the tab can't be reached, and other tabs may be for work
+            await self._note("Focus", f"{why or front.title}? That's not the task.", "focus")
+        elif await self._minimize(front.title):
+            await self._note("Focus", f"I put {front.title} away. Say it's fine to keep it.", "focus")
+        self._live.publish(LiveChanged(area=GROUP))
+
+    # --- what Zach says about it
+
+    async def fine(self, url: str, title: str, *, whole_site: bool = False) -> None:
+        """A page belongs after all."""
+        key = page_key(url)
+        self._allowed.add(("page", key))
+        await self._rule("site" if whole_site else "page", site_of(url) if whole_site else key, title, True)
+
+    async def fine_last(self, *, whole_site: bool = False) -> str | None:
+        """What was kept out last belongs after all. What it was, if there was anything."""
+        if not self._kept_out:
+            return None
+        front = self._kept_out.pop().front
+        if front.kind == "page":
+            await self.fine(front.target, front.title, whole_site=whole_site)
+        else:
+            self._allowed.add(("app", front.key))
+            await self._rule("app", front.key, front.title, True)
+        self._live.publish(LiveChanged(area=GROUP))
+        return front.title or front.key
+
+    async def off_now(self) -> str | None:
+        """What's in front doesn't belong. What it was, if it's known."""
+        front = self._front
+        if self._on is None or front is None:
+            return None
+        self._allowed.discard((front.kind, front.key))
+        self._verdicts[(front.kind, front.key)] = Verdict(verdict="off", why="You said so")
+        await self._rule(front.kind, front.key, front.title, False)
+        self._since = None
+        await self._keep_out(front, "You said so")
+        return front.title or front.key
+
+    async def _rule(self, kind: str, target: str, title: str, fits: bool) -> None:
+        now, on = self._clock(), await self._session()
+        tasks = "; ".join(t.title for t in await self._of(on, now)) if on is not None else ""
+
+        def write() -> None:
+            with transaction(self._factory) as session:
+                config = config_repo.get_config(session)
+                if config is not None and not config.privacy_mode:
+                    focus_repo.rule(session, Ruling(kind, target, title, fits, tasks), at=now)
+
+        await asyncio.to_thread(write)
+
+
+def _short(tasks: Sequence[Task]) -> list[BrowserTask]:
+    return [BrowserTask(id=t.id, title=t.title, due_on=t.due_on, late=t.late) for t in tasks]
+
+
+def _request(tasks: list[Task], front: Front, before: list[Ruling]) -> ClaudeRequest:
+    def about(task: Task) -> str:
+        more = "; ".join(m for m in (task.project, task.notes) if m)
+        return clean_awareness_text(task.title + (f" ({more})" if more else ""), 400)
+
+    ruled = [
+        f"- {'fits' if r.fits else 'off'}: {clean_awareness_text(r.title or r.target)} [{r.kind}] "
+        f"while on: {clean_awareness_text(r.tasks)}"
+        for r in before
+    ]
+    what = (
+        f"Page: {front.title}\nAddress: {front.target[:300]}"
+        if front.kind == "page"
+        else (f"Program: {front.target}\nWindow: {front.title}")
+    )
+    parts = [
+        "<tasks>",
+        *(f"- {about(t)}" for t in tasks),
+        "</tasks>",
+        *(["<ruled_before>", *ruled, "</ruled_before>"] if ruled else []),
+        "<opened>",
+        *(clean_awareness_text(part, 400) for part in what.split("\n")),
+        "</opened>",
+    ]
+    return ClaudeRequest(
+        system=[{"type": "text", "text": _instructions()}], messages=[{"role": "user", "content": "\n".join(parts)}]
+    )
+
+
+def focus_tools(focus: Focus, book: TaskBook) -> list[ToolSpec]:
+    async def start(args: dict[str, Any], ctx: ToolContext) -> str:
+        chosen: list[Task] = []
+        for said in args.get("tasks") or []:
+            open_ = await book.open(ctx.now)
+            try:
+                chosen.append(pick(str(said), open_))
+            except TaskError:
+                if any(str(said).casefold() in t.title.casefold() for t in open_):
+                    raise  # several could be meant
+                chosen.append(await book.add(str(said), ctx.now))
+        if not chosen:
+            best = await focus.suggestion(ctx.now)
+            if best is None:
+                raise ToolFailure("The task list is empty. Ask what they want to work on.")
+            chosen = [best]
+        state = await focus.start([t.id for t in chosen], ctx.now, minutes=args.get("minutes"))
+        end = f" until {state.until.astimezone(ZoneInfo(ctx.timezone or 'UTC')):%H:%M}" if state.until else ""
+        missing = "" if focus.browser.connected else " The browser extension isn't connected, so tabs stay open."
+        return f"Started{end}, on: {'; '.join(t.title for t in state.tasks)}.{missing}"
+
+    async def change(args: dict[str, Any], ctx: ToolContext) -> str:
+        state = await focus.state()
+        if state is None:
+            raise ToolFailure("There's no focus session on.")
+        match args["do"]:
+            case "end":
+                return await focus.end()
+            case "allow" | "allow_site":
+                what = await focus.fine_last(whole_site=args["do"] == "allow_site")
+                if what is None:
+                    raise ToolFailure("Nothing was put away.")
+                return f"{what} may stay. They can open it again."
+            case "off":
+                what = await focus.off_now()
+                if what is None:
+                    raise ToolFailure("I can't tell what's in front right now.")
+                return f"Put away: {what}"
+        minutes = round((ctx.now - state.started_at).total_seconds() / 60)
+        kept = "; ".join(k.title for k in state.kept_out[:5]) or "nothing"
+        return f"{minutes} min in, on: {'; '.join(t.title for t in state.tasks)}. Kept out: {kept}."
+
+    text = {"type": "string", "minLength": 1, "maxLength": 200, "pattern": r"\S"}
+    return [
+        ToolSpec(
+            name="focus_start",
+            group=GROUP,
+            description=(
+                "Start a focus session on one or a few of Zach's tasks: what doesn't belong goes out of the way. "
+                "Also to switch to another task. Without tasks it takes the one that presses most."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "tasks": {
+                        "type": "array",
+                        "items": {**text, "description": "Words from the task, or a new one"},
+                        "maxItems": MAX_TASKS,
+                    },
+                    "minutes": {"type": "integer", "minimum": 5, "maximum": 240, "description": "Only if he says."},
+                },
+            },
+            handler=start,
+            writes=True,
+            act_then_tell=True,
+            activity="Starting a focus session",
+        ),
+        ToolSpec(
+            name="focus_change",
+            group=GROUP,
+            description=(
+                "The focus session that's on. end; allow what was put away last (it belongs after all), or allow_site "
+                "for that whole site from now on; off: what's in front is a distraction; status."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "do": {"type": "string", "enum": ["end", "allow", "allow_site", "off", "status"]},
+                },
+                "required": ["do"],
+            },
+            handler=change,
+            writes=True,
+            act_then_tell=True,
+            outside=True,  # titles of pages are other people's words
+            activity="Minding the focus session",
+        ),
+    ]

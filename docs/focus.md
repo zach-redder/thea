@@ -6,7 +6,7 @@ Why it's built this way: [ADR 0037](decisions/0037-tasks-and-focus.md).
 | Phase | What | State |
 |---|---|---|
 | 1 | Tasks, daily tasks, habits | built |
-| 2 | Focus sessions; off-task tabs and apps | planned |
+| 2 | Focus sessions; off-task tabs and apps | built |
 | 3 | Opening what a task needs | planned |
 | 4 | Help while he works; tasks found in connected accounts | planned |
 | 5 | Which monitor he's looking at: a test | planned |
@@ -25,14 +25,50 @@ Why it's built this way: [ADR 0037](decisions/0037-tasks-and-focus.md).
 - She has `tasks_list`, `task_add` and `task_update`, and never asks before using them. In the app they're under Tasks and on Today.
 - What's due goes into the morning brief, the evening wrap-up, the report at start-up and the workshop of its project.
 
-## Sessions (phase 2)
+## Sessions
 
-- One task as a rule, several if he picks several. She suggests, he chooses.
-- The browser extension tells the agent the page in front (address and title) during a session. Clear cases are decided by rule and by what he
-  ruled before; the rest goes to the fast model together with the tasks. A tutorial for the task is fine, the same site otherwise isn't.
-- An off-task tab turns into the task list. Going back, or saying it's fine, brings the page back and is remembered.
-- Off-task programs are minimized, never closed: something may be unsaved.
-- Which apps, files and pages a session used is kept, for phase 3.
+"Focus on the introduction for 50 minutes", "let's focus" (she takes what presses most), or Focus next to a task in the app. One task as a
+rule, up to five if he picks several; naming one that isn't on the list puts it there. Code: `focus/session.py`.
+
+- **It goes with the "focus" protocol.** Starting or ending one does the same to the other. It isn't ended by which program he's in.
+- **It ends** when he says so, when its tasks are done, when the time is up, or after four hours. It survives a restart.
+- **What's in front** comes from the browser extension (address and title of the page) and from the desktop app (the program, also when no
+  extension is connected). Neither is judged outside a session.
+
+### What doesn't belong
+
+In this order; the first that knows decides:
+
+1. Said fine in this session, or its site allowed for good, or that same page ruled fine before.
+2. Judged earlier in this session.
+3. Rules (`focus/relevance.py`). Searching, documents, code, mail, signing in and paying stay. Front pages that are feeds, streaming and games
+   go at once, unless a task names them.
+4. The fast model, with the tasks, their notes and Zach's last rulings, after two seconds on the page. At most 400 a day.
+
+In doubt, without an answer or in private mode, it stays. A tutorial for the task is fine; the same site otherwise isn't.
+
+| What | Goes out of the way by |
+|---|---|
+| A page | Turning into the task list, in the same tab |
+| A program | Being minimized, with a note. Never closed: something may be unsaved |
+| A page, without the extension | A note only, as other tabs in the window may be for work |
+
+**When she's wrong:** Back, "It's for the task" on the page, "that was fine", or the button in the app. That page is then fine for good (a feed
+only for this session) and she learns from it. "Always allow this site" is for good. "This isn't for the task" sends what's in front away.
+
+### The browser extension
+
+`apps/browser`, plain JavaScript without a build, for Comet, Chrome, Edge and the like. To install: open the browser's extensions page, turn
+on developer mode, Load unpacked, pick the folder. It pairs by itself once THEA's page is open in that browser (`http://localhost:3000`), or
+with the token pasted into its popup. After an update of THEA: press reload on the extensions page, or restart the browser.
+
+It dials out to the agent on this PC, says which page is in front only while a session is on, and does nothing to a page but swap it for the
+list. Private windows are never reported. The token is kept where pages can't read it.
+
+### What's kept
+
+`thea.focus_sessions`, `thea.focus_uses` (programs and pages with the seconds in them, for phase 3; what was sent away isn't in it) and
+`thea.focus_rulings`. Nothing in private mode.
 
 ## Help and finding tasks (phase 4)
 

@@ -6,6 +6,17 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.17.0 (2026-12-28)
+
+- **Focus sessions.** "Focus on the introduction for 50 minutes", or Focus next to a task. What doesn't belong goes out of the way: a
+  distracting tab turns into your task list, a game or program is minimized. A video that teaches what the task needs stays.
+- **When she's wrong**, go back, press "It's for the task" or say "that was fine". The page returns and she remembers. A site can be allowed
+  for good.
+- **A browser extension** for that, in `apps/browser` ([how to install it](docs/focus.md#the-browser-extension)). It only says which page is
+  in front while a session is on.
+- One task or several, with or without an end. Check tasks off right on the page she put there. The session is in the app and the hologram.
+- She keeps what a session was spent in, to open the right things by herself later on.
+
 ## 0.16.0 (2026-12-28)
 
 - **Tasks.** She keeps your task list herself: "add write the intro for Friday", "what's left today", "the intro is done". Nothing has

@@ -82,6 +82,9 @@ spoken: replies are one or two sentences, written for the ear.
 
 ### The desktop app
 
+`WebSocket /api/v1/browser`: the same handshake, for the browser extension. Messages: `thea_contracts/browser.py`
+([focus.md](focus.md#the-browser-extension)).
+
 `WebSocket /api/v1/desktop`: `{"type":"auth","token"}` → `{"type":"ready"}`, then
 messages from `thea_contracts.desktop`. The app sends `desktop_hello` (what it can
 do; send it again to change that) and gets `{"type":"attached"}`. The agent sends
@@ -181,6 +184,10 @@ notification on the phone once that's built.
 | POST | `/api/v1/tasks/create` | `{title, due_on?, repeats?, notes?, project?, important?, minutes?}` | Add a task. `repeats`: daily, weekdays, weekends or days like `mon, wed` |
 | POST | `/api/v1/tasks/update` | `{id, ...}` | Change what's sent; `null` clears it |
 | POST | `/api/v1/tasks/settle` | `{id, state}` | `done`, `open` (put back) or `removed` |
+| GET | `/api/v1/focus` | — | The focus session that's on, or `session: null`; `browser`: whether an extension is connected |
+| POST | `/api/v1/focus/start` | `{task_ids, minutes?}` | Start one on up to five open tasks; replaces the one that's on |
+| POST | `/api/v1/focus/end` | — | End it |
+| POST | `/api/v1/focus/allow` | `{whole_site?}` | What was put away last belongs after all |
 | GET | `/api/v1/stats/summary` | `?range=7d` | Every measure with data (`7d`, `30d`, `90d`, `365d`), with the period before for comparison |
 | GET | `/api/v1/machine` | — | The computer she runs on: processor, memory, disks |
 | GET | `/api/v1/stats/series` | `?area=sleep&range=30d` | One area: sleep, activity, body, habits, calendar, github or thea |

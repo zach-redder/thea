@@ -228,6 +228,21 @@ export type TaskList = {
   done: Task[]
 }
 
+export type FocusSession = {
+  /** Still to do. */
+  tasks: Task[]
+  startedAt: string
+  until: string | null
+  /** What didn't belong, the newest first. */
+  keptOut: { title: string; why: string; at: string }[]
+}
+
+export type Focus = {
+  session: FocusSession | null
+  /** Whether the browser extension is there to put tabs away. */
+  browser: boolean
+}
+
 export type Reminder = { id: number; text: string; dueAt: string }
 
 export type Today = {
@@ -718,6 +733,12 @@ export const theaApi = {
     request<Task>('POST', '/api/v1/tasks/update', { id, ...change }),
   settleTask: (id: number, state: TaskState) =>
     request<Task>('POST', '/api/v1/tasks/settle', { id, state }),
+  focus: () => request<Focus>('GET', '/api/v1/focus'),
+  startFocus: (taskIds: number[], minutes: number | null) =>
+    request<Focus>('POST', '/api/v1/focus/start', { taskIds, minutes }),
+  endFocus: () => request<Focus>('POST', '/api/v1/focus/end'),
+  /** What was put away last belongs after all. */
+  allowFocus: () => request<Focus>('POST', '/api/v1/focus/allow', {}),
   habits: () =>
     request<{ items: Habit[]; total: number }>('POST', '/api/v1/habits/list', { limit: 200 }),
   createHabit: (name: string, frequency: string) =>

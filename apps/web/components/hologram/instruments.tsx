@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 
 import { DayDial } from '@/components/day-dial'
 import { HabitRing } from '@/components/habit-ring'
+import { FocusNow } from '@/components/focus-now'
 import { TaskRow } from '@/components/task-row'
 import { ComputerModel, Model } from '@/components/hologram/model'
 import { Icon } from '@/components/icons'
@@ -45,6 +46,7 @@ export function Instrument({
     case 'instrument':
       if (shape.name === 'pc_model') return <ComputerModel scale={scale} />
       if (shape.name === 'tasks') return <Tasks />
+      if (shape.name === 'focus') return <Focus />
       return shape.name === 'pc' ? <Pc /> : shape.name === 'day' ? <Day /> : <Habits />
     case 'model':
       return <Model title={shape.title} parts={shape.parts} scale={scale} />
@@ -337,6 +339,20 @@ function Tasks() {
       <p role="status" className="text-sm text-alert">
         {notice}
       </p>
+    </section>
+  )
+}
+
+function Focus() {
+  const { data, setData, error } = useLoaded(theaApi.focus)
+  if (!data) return <Waiting failed={error} />
+  return (
+    <section className="w-72">
+      {data.session ? (
+        <FocusNow session={data.session} onChange={setData} />
+      ) : (
+        <Heading>No session on</Heading>
+      )}
     </section>
   )
 }

@@ -194,3 +194,35 @@ CREATE TABLE thea.tasks (
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ
 );
+
+-- Focus sessions: which tasks, from when to when
+CREATE TABLE thea.focus_sessions (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    task_ids INTEGER[] NOT NULL,
+    started_at TIMESTAMPTZ NOT NULL,
+    until_at TIMESTAMPTZ,
+    ended_at TIMESTAMPTZ
+);
+
+-- What a focus session was spent in: programs and pages
+CREATE TABLE thea.focus_uses (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    session_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    target TEXT NOT NULL,
+    title TEXT NOT NULL,
+    seconds INTEGER NOT NULL,
+    last_at TIMESTAMPTZ NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES thea.focus_sessions(id)
+);
+
+-- What he said does or does not belong to his work
+CREATE TABLE thea.focus_rulings (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    kind TEXT NOT NULL,
+    target TEXT NOT NULL,
+    title TEXT NOT NULL,
+    fits BOOLEAN NOT NULL,
+    tasks TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL
+);

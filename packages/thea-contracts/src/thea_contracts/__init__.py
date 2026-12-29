@@ -5,6 +5,17 @@ agent -> voice) is defined here once, so producers and consumers can't drift.
 Timestamps are always UTC; JSON field names are snake_case.
 """
 
+from thea_contracts.browser import (
+    BrowserCover,
+    BrowserDone,
+    BrowserEnd,
+    BrowserFine,
+    BrowserFocus,
+    BrowserPage,
+    BrowserTask,
+    FromBrowser,
+    ToBrowser,
+)
 from thea_contracts.commands import (
     MAX_RECORDING_BYTES,
     SPEECH_SAMPLE_RATE,
@@ -41,6 +52,15 @@ from thea_contracts.events import PhoneContext, RoomActivity, Trigger, TriggerSo
 from thea_contracts.eyes import LEASE_S, EyesCommand, EyesStatus, Still
 
 __all__ = [
+    "BrowserCover",
+    "BrowserDone",
+    "BrowserEnd",
+    "BrowserFine",
+    "BrowserFocus",
+    "BrowserPage",
+    "BrowserTask",
+    "FromBrowser",
+    "ToBrowser",
     "Caution",
     "MAX_RECORDING_BYTES",
     "SPEECH_SAMPLE_RATE",

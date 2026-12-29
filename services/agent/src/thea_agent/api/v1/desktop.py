@@ -64,6 +64,7 @@ async def desktop(websocket: WebSocket, settings: Annotated[Settings, Depends(ge
                 if not message.actions:  # switched off: whatever was in front is none of her business now
                     services.companion.forget()
                     services.offers.forget()
+                    services.focus.app_in_front("", "")
             elif isinstance(message, DesktopAsking):
                 link.asking(app, message)
             elif isinstance(message, DesktopResult):
@@ -72,6 +73,7 @@ async def desktop(websocket: WebSocket, settings: Annotated[Settings, Depends(ge
                 if link.sees(app):
                     services.companion.noticed(message.app, message.title, message.game)
                     services.offers.noticed(message.app, message.title, message.game)
+                    services.focus.app_in_front(message.app, message.title, message.game)
             else:
                 await link.report(app, message)
     except WebSocketDisconnect:
@@ -80,4 +82,5 @@ async def desktop(websocket: WebSocket, settings: Annotated[Settings, Depends(ge
         if link.sees(app):
             services.companion.forget()
             services.offers.forget()
+            services.focus.app_in_front("", "")
         link.detach(app)

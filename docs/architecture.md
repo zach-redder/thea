@@ -8,6 +8,7 @@ flowchart LR
         web[apps/web<br/>dashboard + PWA]
         phone[Phone<br/>PWA / Shortcuts]
         desktop[apps/desktop<br/>Tauri]
+        browser[apps/browser<br/>extension]
     end
 
     subgraph perception[Perception]
@@ -26,6 +27,7 @@ flowchart LR
 
     web & phone -->|REST + WebSocket| agent
     desktop -->|REST + WebSocket,<br/>carries PC requests back| agent
+    browser -->|WebSocket, during focus| agent
     voice -->|POST /triggers| agent
     vision -->|POST /triggers| agent
     agent -->|SpeakCommand| voice
@@ -52,7 +54,7 @@ flowchart LR
 ## Repository layout
 
 ```
-apps/        things a person looks at        web (Next.js PWA), desktop (Tauri)
+apps/        things a person looks at        web (Next.js PWA), desktop (Tauri), browser (extension)
 services/    long-running processes          agent, voice, vision, home
 packages/    libraries services import       thea-db, thea-contracts
 infra/       deployment-only assets          migrate image, deploy notes

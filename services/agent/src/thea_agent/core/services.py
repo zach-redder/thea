@@ -27,6 +27,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.base import ChannelKind
+from thea_agent.channels.browser import BrowserLink
 from thea_agent.channels.desktop import DesktopLink
 from thea_agent.channels.eyes import EyesClient
 from thea_agent.channels.live import (
@@ -43,6 +44,7 @@ from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, notify
 from thea_agent.channels.voice import RoomVoice, VoiceClient, VoiceUnavailable
 from thea_agent.core.config import Settings
 from thea_agent.core.machine import machine_lines, read_machine
+from thea_agent.focus.session import Focus, focus_tools
 from thea_agent.focus.tasks import Task, TaskBook, task_tools
 from thea_agent.integrations.credentials import CredentialVault
 from thea_agent.integrations.directions import drive
@@ -151,6 +153,7 @@ class AppServices:
     awareness: AwarenessStore
     habits: HabitBook
     tasks: TaskBook
+    focus: Focus
     today: TodayView
     brief: MorningBrief
     stats: StatsBook
@@ -538,8 +541,39 @@ def assemble_services(
         knows=lambda now: coming_up(now),
     )
     offers = protocols.offers = Offers(companion, protocols, live, clock=clock)
+    offers.held = lambda: focus.on
     routines = Routines(offers, protocols, companion)
     protocols.on_begun = routines.happened
+
+    async def put_away(title: str) -> bool:
+        if not desktop.allows(DesktopAction.WINDOWS):
+            return False
+        try:
+            result = await desktop.ask(
+                DesktopAction.WINDOWS,
+                {"do": "minimize", "window": title},
+                since=clock(),
+                limit_s=10,
+                caution=Caution.NONE,
+            )
+        except ToolFailure:
+            return False
+        return not isinstance(result, str) and result.status == "done"
+
+    focus = Focus(
+        session_factory,
+        redis,
+        extraction_llm,
+        tasks,
+        BrowserLink(),
+        protocols,
+        live,
+        minimize=put_away,
+        note=desktop.note,
+        clock=clock,
+    )
+    for spec in focus_tools(focus, tasks):
+        registry.register(spec)
 
     async def can_speak() -> bool:
         try:
@@ -765,6 +799,7 @@ def assemble_services(
         awareness=awareness,
         habits=habits,
         tasks=tasks,
+        focus=focus,
         today=today,
         brief=MorningBrief(today, notifier, session_factory, redis),
         stats=stats,
@@ -858,6 +893,7 @@ def build_services(settings: Settings) -> AppServices:
 
 
 async def close_services(services: AppServices) -> None:
+    await services.focus.close()
     await services.eyes.close()
     await services.companion.close()
     await services.catchup.close()

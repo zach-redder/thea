@@ -1,6 +1,6 @@
 # 0037: Her own task list, and focus around a task
 
-**Status:** accepted (0.16.0 for tasks; sessions follow). Extends the "focus" protocol of 0028.
+**Status:** accepted (0.16.0 for tasks, 0.17.0 for sessions). Extends the "focus" protocol of 0028.
 
 ## Context
 

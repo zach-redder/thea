@@ -2,7 +2,7 @@
 
 - every 5 minutes: close conversations idle past the continuity window (extract their memories)
 - 03:30 in the owner's timezone: daily synthesis (consolidate memories, then refresh the narrative)
-- every 5 seconds: reminders and timers that came due (scheduler/reminders.py)
+- every 5 seconds: reminders and timers that came due (scheduler/reminders.py), and the focus session (focus/session.py)
 - every minute: is it time for the morning brief? (scheduler/brief.py)
 - every minute: anything worth a nudge? (scheduler/nudges.py)
 - every minute: a moment to speak up? (runtime/moments.py)
@@ -38,6 +38,8 @@ TRANSCRIPT_JOB = "transcript"
 TRANSCRIPT_EVERY_SECONDS = 20
 BRIEF_JOB = "morning-brief"
 BRIEF_EVERY_SECONDS = 60
+FOCUS_JOB = "focus"
+FOCUS_EVERY_SECONDS = 5
 NUDGE_JOB = "nudges"
 NUDGE_EVERY_SECONDS = 60
 MOMENT_JOB = "moments"
@@ -104,6 +106,7 @@ def build_scheduler(
     reminders: Reminders | None = None,
     brief: Reminders | None = None,
     nudges: Reminders | None = None,
+    focus: Reminders | None = None,
     moments: Reminders | None = None,
     preparing: Sequence[Reminders] = (),
     jobs: Reminders | None = None,
@@ -145,6 +148,15 @@ def build_scheduler(
             IntervalTrigger(seconds=BRIEF_EVERY_SECONDS, timezone=UTC),
             id=BRIEF_JOB,
             name=BRIEF_JOB,
+            max_instances=1,
+            coalesce=True,
+        )
+    if focus is not None:
+        scheduler.add_job(
+            _guarded(FOCUS_JOB, lambda: focus.fire(datetime.now(UTC)), on),
+            IntervalTrigger(seconds=FOCUS_EVERY_SECONDS, timezone=UTC),
+            id=FOCUS_JOB,
+            name=FOCUS_JOB,
             max_instances=1,
             coalesce=True,
         )

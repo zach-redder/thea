@@ -82,7 +82,7 @@ class BuiltInView(BaseModel):
     """An instrument the screen fills in itself, from the same pages the dashboard uses."""
 
     kind: Literal["instrument"] = "instrument"
-    name: Literal["day", "tasks", "habits", "pc", "pc_model"]
+    name: Literal["day", "tasks", "focus", "habits", "pc", "pc_model"]
 
 
 Triple = tuple[float, float, float]

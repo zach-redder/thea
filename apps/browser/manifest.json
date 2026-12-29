@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "THEA",
+  "version": "0.17.0",
+  "description": "Keeps the browser on the task during a focus session.",
+  "minimum_chrome_version": "120",
+  "icons": { "192": "icon.png" },
+  "action": { "default_popup": "popup.html", "default_title": "THEA" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["tabs", "storage", "alarms"],
+  "host_permissions": ["http://127.0.0.1:8000/*"],
+  "content_scripts": [
+    {
+      "matches": ["http://localhost:3000/*", "http://127.0.0.1:3000/*"],
+      "js": ["pair.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

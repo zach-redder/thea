@@ -224,3 +224,40 @@ class Tasks(Base):
     source_url = Column(Text)
     created_at = Column(DateTime(timezone=True), nullable=False)
     updated_at = Column(DateTime(timezone=True))
+
+
+class FocusSessions(Base):
+    __tablename__ = "focus_sessions"
+    __table_args__ = {"schema": "thea"}
+
+    id = Column(Integer, primary_key=True)
+    task_ids = Column(ARRAY(Integer), nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=False)
+    until_at = Column(DateTime(timezone=True))
+    ended_at = Column(DateTime(timezone=True))
+
+
+class FocusUses(Base):
+    __tablename__ = "focus_uses"
+    __table_args__ = {"schema": "thea"}
+
+    id = Column(Integer, primary_key=True)
+    session_id = Column(Integer, nullable=False)
+    kind = Column(Text, nullable=False)
+    target = Column(Text, nullable=False)
+    title = Column(Text, nullable=False)
+    seconds = Column(Integer, nullable=False)
+    last_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class FocusRulings(Base):
+    __tablename__ = "focus_rulings"
+    __table_args__ = {"schema": "thea"}
+
+    id = Column(Integer, primary_key=True)
+    kind = Column(Text, nullable=False)
+    target = Column(Text, nullable=False)
+    title = Column(Text, nullable=False)
+    fits = Column(Boolean, nullable=False)
+    tasks = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)

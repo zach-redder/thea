@@ -275,6 +275,17 @@ async def test_started_before_the_game_it_ends_with_it_too(desk: Set) -> None:
     assert await protocols.active() is None
 
 
+async def test_a_focus_session_isnt_ended_by_what_hes_in(desk: Set) -> None:
+    offers, protocols, _ = desk
+    offers.left_s, offers.held = 0.02, lambda: True
+    await protocols.begin("game time", ctx())
+    offers.saw(*GAME)
+    await offers.consider()
+    offers.noticed(*OTHER)
+    await asyncio.sleep(0.2)
+    assert await protocols.active() is not None
+
+
 async def test_one_he_started_for_something_else_stays(desk: Set) -> None:
     offers, protocols, _ = desk
     offers.left_s = 0.01

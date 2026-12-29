@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import type { Task } from './api-client.ts'
-import { grouped, whenText } from './tasks.ts'
+import { focusWith, grouped, sessionTime, whenText } from './tasks.ts'
 
 const TODAY = '2026-12-28'
 const task = (over: Partial<Task>): Task => ({
@@ -50,4 +50,22 @@ test('what is for today, what is coming, and what can wait', () => {
     grouped([some]).map((g) => g.title),
     ['Whenever'],
   )
+})
+
+test('one more task joins the session and keeps its end', () => {
+  const now = new Date('2026-12-28T10:00:00Z')
+  const session = {
+    tasks: [task({ id: 1 })],
+    startedAt: '2026-12-28T09:48:00Z',
+    until: '2026-12-28T10:18:00Z',
+    keptOut: [],
+  }
+  assert.deepEqual(focusWith(null, 2, 25, now), { taskIds: [2], minutes: 25 })
+  assert.deepEqual(focusWith(session, 2, 90, now), { taskIds: [1, 2], minutes: 18 })
+  assert.deepEqual(focusWith({ ...session, until: null }, 2, 90, now), {
+    taskIds: [1, 2],
+    minutes: null,
+  })
+  assert.equal(sessionTime(session, now), '18 min left')
+  assert.equal(sessionTime({ ...session, until: null }, now), '12 min in')
 })

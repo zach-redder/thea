@@ -10,6 +10,7 @@ export function TaskRow({
   onSettle,
   onOpen,
   open = false,
+  action,
   children,
 }: {
   task: Task
@@ -17,6 +18,8 @@ export function TaskRow({
   onSettle: (task: Task, state: TaskState) => void
   onOpen?: () => void
   open?: boolean
+  /** At the end of the row. */
+  action?: ReactNode
   children?: ReactNode
 }) {
   const done = task.state === 'done'
@@ -82,6 +85,7 @@ export function TaskRow({
         ) : (
           <div className="min-w-0 flex-1 py-1">{words}</div>
         )}
+        {action}
       </div>
       {children}
     </li>

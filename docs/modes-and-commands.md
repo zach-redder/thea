@@ -77,7 +77,7 @@ One name that changes several things at once ([ADR 0028](decisions/0028-attentiv
 | Say | What happens |
 |---|---|
 | "Movie night" | Lights low, music paused, windows away, she keeps quiet |
-| "Focus" | Lights up, deep focus music, windows away, one-sentence answers |
+| "Focus" | Lights up, deep focus music, windows away, one-sentence answers, and a [focus session](focus.md#sessions) on what presses most |
 | "Game time" | Lights low, music paused, Steam open, a few dry words at most |
 | "Wind down" | Low light, calm music, windows away |
 | "I'm home" | Lights on, your day on the screen. Happens once |

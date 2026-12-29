@@ -74,6 +74,7 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
             reminders=built.reminders,
             brief=built.brief,
             nudges=built.nudges,
+            focus=built.focus,
             jobs=built.jobs,
             preparing=(built.catchup, built.preparing, built.mail_drafts, built.bookends, built.routines),
             moments=built.moments,

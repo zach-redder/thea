@@ -103,6 +103,7 @@ class Offers:
         self._offered: str | None = None
         self._until: datetime | None = None
         self.extra: Protocol | None = None  # what she's offering, when it's no protocol of its own (routines.py)
+        self.held: Callable[[], bool] = lambda: False  # a focus session ends by itself, not by what he's in
         self._with_it: str | None = None  # the quiet one that's on because of what he's in, and ends with it
         self._waiting: asyncio.Task[None] | None = None
         self._leaving: asyncio.Task[None] | None = None
@@ -296,7 +297,7 @@ class Offers:
                 return
         try:
             still = await self._protocols.active()
-            if still is not None and still.name == name:
+            if still is not None and still.name == name and not self.held():
                 await self._protocols.end(await self._context(), by_itself=True)
         except Exception as err:
             logger.warning("couldn't end a protocol (%s)", type(err).__name__)

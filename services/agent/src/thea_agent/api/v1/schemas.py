@@ -545,6 +545,33 @@ class TaskSettleRequest(BaseModel):
     state: TaskState
 
 
+class KeptOutItem(BaseModel):
+    title: str
+    why: str  # in a few words; empty when it's plain
+    at: datetime
+
+
+class FocusSession(BaseModel):
+    tasks: list[TaskItem]  # still to do
+    started_at: datetime
+    until: datetime | None
+    kept_out: list[KeptOutItem]  # the newest first
+
+
+class FocusResponse(BaseModel):
+    session: FocusSession | None
+    browser: bool  # whether an extension is there to put tabs away
+
+
+class FocusStartRequest(BaseModel):
+    task_ids: list[int] = Field(min_length=1, max_length=5)
+    minutes: int | None = Field(default=None, ge=5, le=240)
+
+
+class FocusAllowRequest(BaseModel):
+    whole_site: bool = False
+
+
 class TodayResponse(BaseModel):
     date: date
     timezone: str

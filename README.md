@@ -30,6 +30,7 @@ Full guide: [docs/development.md](docs/development.md).
 apps/
   web/              Next.js PWA: talk screen, memory, logs, health (also the phone app)
   desktop/          Tauri 2 desktop app + desktop bridge
+  browser/          browser extension for focus sessions
 services/
   agent/            the brain: agent loop, Claude, tools, memory, scheduler, and the API every client uses
   voice/            wake word, speech-to-text, speaker ID, text-to-speech, multi-room output

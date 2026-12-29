@@ -145,6 +145,9 @@ Rooms, devices, items, collections
 - `thea.tasks`: what Zach has to do, one-time and daily ([focus.md](focus.md)). Open while `closed_at` is empty; `done_on` is the local
   day it was last checked off. `source` and `source_id` keep something found in an account from coming in twice.
 
+- `thea.focus_sessions`, `thea.focus_uses`, `thea.focus_rulings`: sessions, what they were spent in, and what he said belongs
+  ([focus.md](focus.md#whats-kept)). A session is on while `ended_at` is empty.
+
 ## Notifications and reminders
 
 - `thea.push_subscriptions`: one row per browser or installed app that turned

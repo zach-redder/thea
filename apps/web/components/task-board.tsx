@@ -2,11 +2,12 @@
 
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 
+import { FocusNow } from '@/components/focus-now'
 import { LoadGate } from '@/components/load-gate'
 import { TaskRow } from '@/components/task-row'
 import { theaApi, type Task, type TaskDetails, type TaskList } from '@/lib/api-client'
 import { play } from '@/lib/sound'
-import { grouped } from '@/lib/tasks'
+import { focusWith, grouped, LENGTHS } from '@/lib/tasks'
 import { errorText, reloadAll, useLoaded } from '@/lib/use-loaded'
 import { useTasks } from '@/lib/use-tasks'
 
@@ -22,6 +23,22 @@ export function TaskBoard() {
   const { data, setData, state, error, reload } = useLoaded(theaApi.tasks)
   const { settle, notice } = useTasks(setData)
   const [open, setOpen] = useState<number | null>(null)
+  const focus = useLoaded(theaApi.focus)
+  const [minutes, setMinutes] = useState<number | null>(null)
+  const [refused, setRefused] = useState('')
+  const session = focus.data?.session ?? null
+  const inFocus = session?.tasks.map((t) => t.id) ?? []
+
+  async function start(task: Task) {
+    setRefused('')
+    try {
+      const next = focusWith(session, task.id, minutes, new Date())
+      focus.setData(await theaApi.startFocus(next.taskIds, next.minutes))
+      play('confirm')
+    } catch (err) {
+      setRefused(errorText(err))
+    }
+  }
 
   const rows = (tasks: Task[], today: string) => (
     <ul className="flex flex-col gap-1">
@@ -35,6 +52,20 @@ export function TaskBoard() {
             t.state === 'open' ? () => setOpen((was) => (was === t.id ? null : t.id)) : undefined
           }
           open={open === t.id}
+          action={
+            t.state === 'open' &&
+            focus.data &&
+            !inFocus.includes(t.id) && (
+              <button
+                type="button"
+                aria-label={session ? `Add ${t.title} to the session` : `Focus on ${t.title}`}
+                onClick={() => void start(t)}
+                className={`${QUIET_BUTTON} shrink-0 text-arc`}
+              >
+                {session ? 'Add' : 'Focus'}
+              </button>
+            )
+          }
         >
           {open === t.id && t.state === 'open' && (
             <EditTask
@@ -66,6 +97,42 @@ export function TaskBoard() {
       {state !== 'ready' && <LoadGate state={state} error={error} onRetry={reload} />}
       {state !== 'unpaired' && data && (
         <>
+          {session ? (
+            <section className="frame p-6">
+              <FocusNow session={session} onChange={focus.setData} />
+            </section>
+          ) : (
+            focus.data &&
+            data.items.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-muted">
+                <p>Press Focus on a task and what doesn’t belong to it goes out of the way.</p>
+                <select
+                  aria-label="How long"
+                  value={minutes ?? ''}
+                  onChange={(e) => setMinutes(e.target.value ? Number(e.target.value) : null)}
+                  className={`${FIELD} text-text sm:w-auto`}
+                >
+                  <option value="">Until it’s done</option>
+                  {LENGTHS.map((m) => (
+                    <option key={m} value={m}>
+                      {m} minutes
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )
+          )}
+          {focus.data && !focus.data.browser && data.items.length > 0 && (
+            <p className="text-sm text-muted">
+              The browser on your PC isn’t connected, so tabs stay open. On its extensions page,
+              turn on developer mode, choose Load unpacked and pick the folder apps/browser of THEA.
+            </p>
+          )}
+          {refused && (
+            <p role="alert" className="text-sm text-alert">
+              {refused}
+            </p>
+          )}
           <AddTask today={data.today} />
           <div className="grid items-start gap-5 xl:grid-cols-2">
             {grouped(data.items).map((group) => (

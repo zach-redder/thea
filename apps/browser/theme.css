@@ -1,0 +1,58 @@
+/* The colors of apps/web/app/globals.css. */
+:root {
+  color-scheme: dark;
+  --ink: #050b16;
+  --panel: #0b1628;
+  --line: #1a2c47;
+  --text: #e6f0ff;
+  --muted: #7d93b5;
+  --arc: #4fb3ff;
+  --glint: #a6e1ff;
+  --alert: #ff6b7a;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  color: var(--text);
+  background: var(--ink);
+  font:
+    16px/1.5 'Space Grotesk',
+    ui-sans-serif,
+    system-ui,
+    sans-serif;
+}
+button {
+  font: inherit;
+  cursor: pointer;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.6rem 1.1rem;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
+}
+button:hover {
+  border-color: var(--arc);
+}
+button.main {
+  border-color: var(--arc);
+  background: color-mix(in oklab, var(--arc) 18%, transparent);
+}
+button.quiet {
+  border-color: transparent;
+  color: var(--muted);
+}
+button.quiet:hover {
+  color: var(--text);
+}
+:focus-visible {
+  outline: 2px solid var(--glint);
+  outline-offset: 3px;
+}

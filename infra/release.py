@@ -24,6 +24,7 @@ PARTS = {
     "packages/thea-db/pyproject.toml": _TOML,
     "packages/thea-contracts/pyproject.toml": _TOML,
     "apps/web/package.json": _JSON,
+    "apps/browser/manifest.json": _JSON,
     "apps/desktop/package.json": _JSON,
     "apps/desktop/src-tauri/tauri.conf.json": _JSON,
     "apps/desktop/src-tauri/Cargo.toml": _TOML,

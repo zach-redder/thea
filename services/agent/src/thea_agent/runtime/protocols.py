@@ -54,6 +54,7 @@ STEPS = {
 PANELS = {
     "day": "your day",
     "tasks": "your tasks",
+    "focus": "the focus session",
     "habits": "your habits",
     "pc": "how the PC is doing",
 }  # these fill themselves in
@@ -223,6 +224,8 @@ class Protocols:
         self._on_event = on_event
         self.tools: ToolExecutor | None = None  # set once the tools exist; some of them are ours
         self.offers: Offers | None = None  # likewise
+        # A focus session goes with its protocol (focus/session.py): what it adds to what she says.
+        self.alongside: Callable[[Protocol, bool, datetime], Awaitable[str]] | None = None
         self.on_begun: Callable[[str, datetime], Awaitable[None]] | None = None  # routines.py learns from it
 
     async def every(self) -> list[Protocol]:
@@ -293,7 +296,10 @@ class Protocols:
         if self.on_begun is not None:
             await self.on_begun(protocol.name, ctx.now)
         failed = await self._run(steps, protocol, ctx)
-        return _said(f"{protocol.name.capitalize()}.", failed)
+        said = _said(f"{protocol.name.capitalize()}.", failed)
+        if self.alongside is not None and not protocol.once:
+            said = f"{said} {await self.alongside(protocol, True, ctx.now)}".strip()
+        return said
 
     async def end(self, ctx: ToolContext, *, by_itself: bool = False) -> str:
         """`by_itself`: he has moved on, so the windows stay as he has them now."""
@@ -303,7 +309,10 @@ class Protocols:
         if active is None:
             return "There's none on."
         steps = [s for s in active.end if not (by_itself and s.tool == "desktop_windows")]
-        return _said("Back to normal.", await self._run(steps, active, ctx))
+        said = _said("Back to normal.", await self._run(steps, active, ctx))
+        if self.alongside is not None:
+            said = f"{said} {await self.alongside(active, False, ctx.now)}".strip()
+        return said
 
     async def save(self, protocol: Protocol, ctx: ToolContext) -> None:
         for step in [*protocol.start, *protocol.end]:
