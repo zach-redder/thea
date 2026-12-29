@@ -47,6 +47,8 @@ async def browser(websocket: WebSocket, settings: Annotated[Settings, Depends(ge
                 continue
             match message:
                 case BrowserPage():
+                    if message.url:
+                        link.used(here)
                     focus.page_in_front(message)
                 case BrowserFine():
                     await focus.fine(message.url, message.title, whole_site=message.whole_site)

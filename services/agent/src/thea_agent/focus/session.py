@@ -27,6 +27,7 @@ from thea_agent.channels.browser import BrowserLink
 from thea_agent.channels.live import LiveChanged, LiveFeed, LiveShow
 from thea_agent.focus.relevance import BROWSERS, app_at_once, page_at_once, page_key, program_of, site_of
 from thea_agent.focus.tasks import Task, TaskBook, TaskError, UnknownTask, pick
+from thea_agent.focus.workspace import Opened
 from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.memory.extraction import StructuredLLM
 from thea_agent.runtime.context_builder import ClaudeRequest, clean_awareness_text
@@ -131,6 +132,8 @@ class Focus:
         self._allowed: set[tuple[str, str]] = set()
         self._kept_out: deque[KeptOut] = deque(maxlen=KEPT_OUT_SHOWN)
         self._looking: asyncio.Task[None] | None = None
+        self.opens: Callable[[Sequence[Task], datetime], Awaitable[Opened]] | None = None  # focus/workspace.py
+        self._opening: asyncio.Task[None] | None = None
         protocols.alongside = self._with_protocol
 
     # --- the session
@@ -169,7 +172,7 @@ class Focus:
         open_ = {t.id for t in await self._tasks.open(now)}
         if not ids or not open_.issuperset(ids):
             raise UnknownTask
-        await self._session()
+        before = await self._session()
         await self._spent()
         until = now + timedelta(minutes=minutes) if minutes else None
 
@@ -192,7 +195,25 @@ class Focus:
             raise ToolFailure("The session ended right away.")
         if self._front is not None:
             self._look(self._front)
+        new = [t for t in state.tasks if before is None or t.id not in before.task_ids]
+        if self.opens is not None and new:
+            self._opening = asyncio.create_task(self._open(self.opens, new, now))
         return state
+
+    async def _open(
+        self, opens: Callable[[Sequence[Task], datetime], Awaitable[Opened]], tasks: list[Task], now: datetime
+    ) -> None:
+        try:
+            done = await opens(tasks, now)
+            self._allowed.update(("page", page_key(url)) for url in done.pages)
+            if done.titles:
+                await self._note("Focus", f"Opened {', '.join(done.titles)}.", "focus")
+        except Exception as err:  # the session is fine without; the type only, never a title
+            logger.warning("couldn't open the workspace (%s)", type(err).__name__)
+
+    async def opened(self) -> None:
+        if self._opening is not None:
+            await asyncio.gather(self._opening, return_exceptions=True)
 
     async def end(self, now: datetime | None = None) -> str:
         """In words how it went, for her to say or show."""
@@ -226,6 +247,9 @@ class Focus:
         if self._looking is not None and self._looking is not asyncio.current_task():
             self._looking.cancel()
         self._looking = None
+        if self._opening is not None:
+            self._opening.cancel()
+        self._opening = None
 
     async def _with_protocol(self, protocol: Protocol, begun: bool, now: datetime) -> str:
         """The focus protocol and a session go together, whichever came first."""
@@ -294,7 +318,10 @@ class Focus:
     async def close(self) -> None:
         if self._looking is not None:
             self._looking.cancel()
+        if self._opening is not None:
+            self._opening.cancel()
         await self.settled()
+        await self.opened()
 
     async def _arrive(self, front: Front | None) -> None:
         try:
@@ -524,7 +551,8 @@ def focus_tools(focus: Focus, book: TaskBook) -> list[ToolSpec]:
             name="focus_start",
             group=GROUP,
             description=(
-                "Start a focus session on one or a few of Zach's tasks: what doesn't belong goes out of the way. "
+                "Start a focus session on one or a few of Zach's tasks: what they need opens by itself, the rest "
+                "goes out of the way. "
                 "Also to switch to another task. Without tasks it takes the one that presses most."
             ),
             input_schema={

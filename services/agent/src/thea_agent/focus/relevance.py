@@ -107,3 +107,24 @@ def app_at_once(app: str, title: str, game: bool, tasks: Sequence[str]) -> bool 
     if game:
         return None if _about(title, tasks) else False
     return True if program_of(app) in _PROGRAMS else None
+
+
+_NOT_THE_WORK = frozenset(
+    "explorer windowsterminal cmd conhost spotify systemsettings snippingtool taskmgr thea thea-desktop claude "
+    "applicationframehost searchhost shellexperiencehost".split()
+)
+
+
+def worth_opening(kind: str, target: str) -> bool:
+    """Whether something a session was spent in is a thing to have open next time, not a way of getting there."""
+    if kind == "app":
+        return program_of(target) not in _NOT_THE_WORK | BROWSERS
+    parts = urlsplit(target)
+    if parts.scheme == "file":
+        return True
+    host = _host(target)
+    if parts.scheme != "https" or host in ("localhost", "127.0.0.1", "") or host.endswith(".ts.net"):
+        return False
+    if _SIGN_IN.search(f"{host}{parts.path}".casefold()):
+        return False
+    return not any((host + parts.path).rstrip("/") == s for s in _SEARCH)

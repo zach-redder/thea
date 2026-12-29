@@ -104,8 +104,8 @@ async def find_files(link: Link, places: Sequence[str], words: Sequence[str], no
     return [line.strip() for lines in found for line in lines]
 
 
-async def open_on_pc(link: Link, target: str, now: datetime) -> bool:
-    kind = "url" if target.startswith("https://") else "file"
+async def open_on_pc(link: Link, target: str, now: datetime, kind: str | None = None) -> bool:
+    kind = kind or ("url" if target.startswith("https://") else "file")
     try:
         result = await link.ask(
             DesktopAction.OPEN, {"kind": kind, "target": target}, since=now, limit_s=OPEN_S, caution=Caution.NONE

@@ -560,7 +560,7 @@ Design: [focus.md](focus.md), [ADR 0037](decisions/0037-tasks-and-focus.md).
 
 - [x] Tasks: her own list, daily tasks, by voice and in the app (0.16.0).
 - [x] Focus sessions: one task or several; off-task tabs turn into the task list, off-task programs are minimized (0.17.0).
-- [ ] Opening what a task needs, from earlier sessions like it.
+- [x] Opening what a task needs, from earlier sessions like it (0.18.0).
 - [ ] Help while he works; tasks found in connected accounts.
 - [ ] Test: which monitor he's looking at. Needs Zach at the webcam.
 - [ ] That as a signal in a session.

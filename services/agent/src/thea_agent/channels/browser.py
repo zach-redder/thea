@@ -27,6 +27,11 @@ class BrowserLink:
     def attach(self, browser: Browser) -> None:
         self._browsers.append(browser)
 
+    def used(self, browser: Browser) -> None:
+        """The one he's in, or was last."""
+        self.detach(browser)
+        self.attach(browser)
+
     def detach(self, browser: Browser) -> None:
         if browser in self._browsers:
             self._browsers.remove(browser)
@@ -42,6 +47,11 @@ class BrowserLink:
     async def send(self, message: ToBrowser) -> None:
         """To all of them: tabs have numbers of their own in each, so a cover also says which page it's for."""
         await asyncio.gather(*(self._send(b, message) for b in list(self._browsers)))
+
+    async def send_one(self, message: ToBrowser) -> None:
+        """Only to the one he used last."""
+        if self._browsers:
+            await self._send(self._browsers[-1], message)
 
     async def _send(self, browser: Browser, message: ToBrowser) -> None:
         try:

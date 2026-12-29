@@ -10,10 +10,11 @@ from typing import Any, cast
 from sqlalchemy import Table, insert, or_, select, update
 from sqlalchemy.orm import Session
 
-from thea_db.models.thea import FocusRulings, FocusSessions, FocusUses
+from thea_db.models.thea import FocusRulings, FocusSessions, FocusUses, Tasks
 
 _sessions = cast(Table, FocusSessions.__table__)
 _uses = cast(Table, FocusUses.__table__)
+_tasks = cast(Table, Tasks.__table__)
 _rulings = cast(Table, FocusRulings.__table__)
 
 
@@ -23,6 +24,19 @@ class SessionRow:
     task_ids: tuple[int, ...]
     started_at: datetime
     until_at: datetime | None
+
+
+@dataclass(frozen=True)
+class Earlier:
+    """Something sessions were spent in, over all of them."""
+
+    kind: str
+    target: str
+    title: str
+    seconds: int
+    task_ids: frozenset[int]
+    tasks: tuple[str, ...]
+    projects: frozenset[str]  # in small letters
 
 
 @dataclass(frozen=True)
@@ -64,6 +78,34 @@ def used(session: Session, session_id: int, kind: str, target: str, title: str, 
                 session_id=session_id, kind=kind, target=target, title=title, seconds=seconds, last_at=at
             )
         )
+
+
+def earlier(session: Session, *, since: datetime) -> list[Earlier]:
+    """What sessions were spent in, the longest first."""
+    query = (
+        select(_uses.c.kind, _uses.c.target, _uses.c.title, _uses.c.seconds, _sessions.c.task_ids)
+        .join(_sessions, _sessions.c.id == _uses.c.session_id)
+        .where(_uses.c.last_at >= since)
+        .order_by(_uses.c.id)
+    )
+    rows = session.execute(query).all()
+    ids = {i for r in rows for i in r.task_ids}
+    named = select(_tasks.c.id, _tasks.c.title, _tasks.c.project).where(_tasks.c.id.in_(ids))
+    tasks = {r.id: (r.title, r.project) for r in session.execute(named)} if ids else {}
+    found: dict[tuple[str, str], Earlier] = {}
+    for r in rows:
+        was = found.get((r.kind, r.target))
+        of = [*(was.task_ids if was else ()), *r.task_ids]
+        found[(r.kind, r.target)] = Earlier(
+            kind=r.kind,
+            target=r.target,
+            title=r.title,
+            seconds=r.seconds + (was.seconds if was else 0),
+            task_ids=frozenset(of),
+            tasks=tuple(dict.fromkeys(tasks[i][0] for i in of if i in tasks)),
+            projects=frozenset(tasks[i][1].casefold() for i in of if i in tasks and tasks[i][1]),
+        )
+    return sorted(found.values(), key=lambda u: -u.seconds)
 
 
 def rule(session: Session, ruling: Ruling, *, at: datetime) -> None:

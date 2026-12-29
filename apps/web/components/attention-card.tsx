@@ -49,7 +49,7 @@ const SWITCHES: { key: keyof Attention; label: string; on: string; off: string }
   {
     key: 'prepares',
     label: 'Gets things ready',
-    on: 'Opens your files before something on your calendar, and leaves replies in your Gmail drafts. She never sends one.',
+    on: 'Opens your files before something on your calendar and what a focus session needs, and leaves replies in your Gmail drafts. She never sends one.',
     off: 'She waits until you ask.',
   },
 ]

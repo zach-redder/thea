@@ -7,7 +7,7 @@ Why it's built this way: [ADR 0037](decisions/0037-tasks-and-focus.md).
 |---|---|---|
 | 1 | Tasks, daily tasks, habits | built |
 | 2 | Focus sessions; off-task tabs and apps | built |
-| 3 | Opening what a task needs | planned |
+| 3 | Opening what a task needs | built |
 | 4 | Help while he works; tasks found in connected accounts | planned |
 | 5 | Which monitor he's looking at: a test | planned |
 | 6 | That as a signal in a session | planned |
@@ -65,9 +65,22 @@ with the token pasted into its popup. After an update of THEA: press reload on t
 It dials out to the agent on this PC, says which page is in front only while a session is on, and does nothing to a page but swap it for the
 list. Private windows are never reported. The token is kept where pages can't read it.
 
+### Opening what it needs
+
+When a session starts, or a task joins it (`focus/workspace.py`), at most five things:
+
+1. **Used before for the same task** for a minute or more: opened at once, the most used first. A daily task gets its workspace every day.
+2. **Otherwise the fast model picks**, by number, from what earlier sessions were spent in (120 days, the same project first) and from
+   files and folders with the task's words in their name.
+3. **With nothing to go by it guesses**: a program, a tool's front page or a search. It then sees only Zach's own words. A task that came from
+   an account opens its own page there instead, and is never guessed for.
+
+Pages open in the browser he used last, unless they're open already; programs that are open are left alone. A note says what was opened.
+What she opened counts as fine. Off with Settings, "gets things ready".
+
 ### What's kept
 
-`thea.focus_sessions`, `thea.focus_uses` (programs and pages with the seconds in them, for phase 3; what was sent away isn't in it) and
+`thea.focus_sessions`, `thea.focus_uses` (programs and pages with the seconds in them; what was sent away isn't in it) and
 `thea.focus_rulings`. Nothing in private mode.
 
 ## Help and finding tasks (phase 4)

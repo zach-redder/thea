@@ -78,5 +78,12 @@ class BrowserCover(Message):
     why: str
 
 
+class BrowserOpen(Message):
+    """Have these pages open, the first one in front. What's open already isn't opened again."""
+
+    kind: Literal["browser_open"] = "browser_open"
+    urls: list[str] = Field(min_length=1, max_length=10)
+
+
 FromBrowser = Annotated[BrowserPage | BrowserFine | BrowserDone | BrowserEnd, Field(discriminator="kind")]
-ToBrowser = BrowserFocus | BrowserCover
+ToBrowser = BrowserFocus | BrowserCover | BrowserOpen

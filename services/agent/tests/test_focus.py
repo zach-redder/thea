@@ -1,7 +1,7 @@
 """Focus sessions: starting, what's kept out, what Zach allows, and what's remembered. Synthetic data."""
 
 import asyncio
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -19,7 +19,8 @@ from thea_agent.channels.live import LiveFeed
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import _NoKeyLLM, assemble_services
 from thea_agent.focus.session import JUDGED_A_DAY, LONGEST, Focus, Verdict, focus_tools
-from thea_agent.focus.tasks import TaskBook
+from thea_agent.focus.tasks import Task, TaskBook
+from thea_agent.focus.workspace import Opened
 from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.main import create_app
 from thea_agent.runtime.context_builder import ClaudeRequest
@@ -416,3 +417,23 @@ async def test_a_new_page_drops_the_one_being_thought_about(desk: Set) -> None:
     await asyncio.sleep(0.01)
     await go(focus, WIKI)
     assert len(around.asked) == 1 and "Wikipedia" in around.asked[0]
+
+
+async def test_starting_opens_the_workspace_once_and_lets_it_stay(desk: Set) -> None:
+    focus, around, book, _ = desk
+    opened_for: list[list[str]] = []
+
+    async def open_for(tasks: Sequence[Task], now: datetime) -> Opened:
+        opened_for.append([t.title for t in tasks])
+        return Opened(["Kites"], [FEED[0]])
+
+    focus.opens = open_for
+    ids = await started(desk)
+    await focus.opened()
+    assert opened_for == [["Write about kites"]] and "Kites" in around.notes[-1]
+    await go(focus, FEED)
+    assert around.covered == []  # what she opened herself is fine
+    two = (await book.add("Draw a kite", NOW)).id
+    await focus.start([*ids, two], NOW)
+    await focus.opened()
+    assert opened_for[1:] == [["Draw a kite"]]  # only what the new one needs

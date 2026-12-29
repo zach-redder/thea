@@ -52,6 +52,8 @@ async function heard(message) {
     await report()
   } else if (message.kind === 'browser_cover') {
     await cover(message)
+  } else if (message.kind === 'browser_open') {
+    await open(message.urls)
   }
 }
 
@@ -124,6 +126,23 @@ async function bringBack(tab, wholeSite) {
     send({ kind: 'browser_fine', url: was.url, title: was.title, whole_site: wholeSite })
   }
   return was.url
+}
+
+/** What the task needs, the first in front. What's open already stays where it is. */
+async function open(urls) {
+  const tabs = (await chrome.tabs.query({ windowType: 'normal' })).filter((t) => !t.incognito)
+  const window = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null)
+  let first = null
+  for (const url of urls) {
+    const there =
+      tabs.find((t) => t.url === url) ??
+      (window && !window.incognito
+        ? await chrome.tabs.create({ url, active: false, windowId: window.id })
+        : (await chrome.windows.create({ url })).tabs[0])
+    first ??= there
+  }
+  await chrome.tabs.update(first.id, { active: true })
+  await chrome.windows.update(first.windowId, { focused: true })
 }
 
 // --- what the pages of the extension, and THEA's own page, ask

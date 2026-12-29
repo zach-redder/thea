@@ -46,6 +46,7 @@ from thea_agent.core.config import Settings
 from thea_agent.core.machine import machine_lines, read_machine
 from thea_agent.focus.session import Focus, focus_tools
 from thea_agent.focus.tasks import Task, TaskBook, task_tools
+from thea_agent.focus.workspace import Workspace
 from thea_agent.integrations.credentials import CredentialVault
 from thea_agent.integrations.directions import drive
 from thea_agent.integrations.garmin import Garmin
@@ -572,6 +573,7 @@ def assemble_services(
         note=desktop.note,
         clock=clock,
     )
+    focus.opens = Workspace(session_factory, extraction_llm, desktop, focus.browser, places=places_to_look).open_for
     for spec in focus_tools(focus, tasks):
         registry.register(spec)
 

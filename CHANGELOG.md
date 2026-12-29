@@ -6,6 +6,12 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.18.0 (2026-12-28)
+
+- **A focus session opens its own workspace.** The documents, pages, programs and folders you used for that task last time, or for work like
+  it. The first time she goes by what the task is: a writing tool for an essay, a good search for learning something.
+- At most five things, never what's open already, and a note says what they were. Off in Settings with "gets things ready".
+
 ## 0.17.0 (2026-12-28)
 
 - **Focus sessions.** "Focus on the introduction for 50 minutes", or Focus next to a task. What doesn't belong goes out of the way: a
