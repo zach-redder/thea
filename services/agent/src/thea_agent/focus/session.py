@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from thea_agent.channels.browser import BrowserLink
 from thea_agent.channels.live import LiveChanged, LiveFeed, LiveShow
 from thea_agent.focus.relevance import BROWSERS, app_at_once, page_at_once, page_key, program_of, site_of
-from thea_agent.focus.tasks import Task, TaskBook, TaskError, UnknownTask, mark_outside, pick
+from thea_agent.focus.tasks import Task, TaskBook, TaskError, UnknownTask, from_outside, mark_outside, pick
 from thea_agent.focus.workspace import Opened
 from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.memory.extraction import StructuredLLM
@@ -269,7 +269,8 @@ class Focus:
         if best is None:
             return "Tell me the task and I'll keep the rest away."
         await self.start([best.id], now)
-        return f"On {best.title}."
+        # Other people's words, and nothing here could mark them as such.
+        return "On the first task on the list." if from_outside(best) else f"On {best.title}."
 
     async def fire(self, now: datetime) -> None:
         """Every few seconds: ends it when it's time, and keeps the browser's list up to date."""
@@ -519,6 +520,7 @@ def focus_tools(focus: Focus, book: TaskBook) -> list[ToolSpec]:
                 chosen.append(pick(str(said), open_))
             except TaskError:
                 if any(str(said).casefold() in t.title.casefold() for t in open_):
+                    mark_outside(ctx, open_, "focus_start")
                     raise  # several could be meant
                 chosen.append(await book.add(str(said), ctx.now))
         if not chosen:

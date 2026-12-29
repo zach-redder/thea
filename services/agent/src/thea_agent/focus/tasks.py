@@ -314,9 +314,24 @@ def pick(said: str, tasks: list[Task]) -> Task:
     return found[0]
 
 
+def pick_marked(ctx: ToolContext, said: str, tasks: list[Task], tool: str) -> Task:
+    """`pick`, for a tool: what it answers has the task's title in it, or everybody's if it can't tell which."""
+    try:
+        task = pick(said, tasks)
+    except TaskError:
+        mark_outside(ctx, tasks, tool)
+        raise
+    mark_outside(ctx, [task], tool)
+    return task
+
+
+def from_outside(task: Task) -> bool:
+    return task.source not in (HIS, HERS)
+
+
 def mark_outside(ctx: ToolContext, tasks: Iterable[Task], tool: str) -> None:
     """A title from an account is other people's words, so what she does after reading it is watched more closely."""
-    if any(t.source not in (HIS, HERS) for t in tasks):
+    if any(from_outside(t) for t in tasks):
         ctx.read_outside.add(tool)
 
 
@@ -350,7 +365,7 @@ def task_tools(book: TaskBook) -> list[ToolSpec]:
     async def update(args: dict[str, Any], ctx: ToolContext) -> str:
         do = args.get("do")
         open_, resting, done = await asyncio.gather(book.open(ctx.now), book.resting(ctx.now), book.done_today(ctx.now))
-        task = pick(str(args["task"]), done if do == "reopen" else [*open_, *resting])
+        task = pick_marked(ctx, str(args["task"]), done if do == "reopen" else [*open_, *resting], "task_update")
         values: dict[str, Any] = {
             k: args[k] for k in ("title", "notes", "project", "important", "minutes") if k in args
         }

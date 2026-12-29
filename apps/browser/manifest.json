@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "THEA",
-  "version": "0.20.0",
+  "version": "0.20.1",
   "description": "Keeps the browser on the task during a focus session, and lets THEA read the page you ask about.",
   "minimum_chrome_version": "120",
   "icons": { "192": "icon.png" },

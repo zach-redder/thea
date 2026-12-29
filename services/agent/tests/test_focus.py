@@ -19,7 +19,7 @@ from thea_agent.channels.live import LiveFeed
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.services import _NoKeyLLM, assemble_services
 from thea_agent.focus.session import JUDGED_A_DAY, LONGEST, Focus, Verdict, focus_tools
-from thea_agent.focus.tasks import Task, TaskBook
+from thea_agent.focus.tasks import Task, TaskBook, TaskError
 from thea_agent.focus.workspace import Opened
 from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.main import create_app
@@ -334,6 +334,19 @@ async def test_the_focus_protocol_and_a_session_are_one_thing(desk: Set, db_sess
     await focus._protocols.begin("movie night", ctx)
     assert await focus.state() is None
     assert db_session.execute(select(FocusSessions.ended_at)).scalar_one() is not None
+
+
+async def test_other_peoples_titles_are_marked(desk: Set) -> None:
+    focus, _, book, _ = desk
+    tools, ctx = by_name(focus_tools(focus, book)), replace(CTX, now=NOW, read_outside=set())
+    for n in (1, 2):
+        await book.bring_in(f"Report {n}", NOW, source="Gmail", source_id=str(n))
+    with pytest.raises(TaskError):  # which one: both titles are in the question
+        await tools["focus_start"].handler({"tasks": ["report"]}, ctx)
+    assert ctx.read_outside == {"focus_start"}
+    # A protocol can't mark anything, so it doesn't say the title.
+    said = await focus._protocols.begin("focus", replace(CTX, now=NOW))
+    assert "Report" not in said and await focus.state() is not None
 
 
 async def test_her_tools(desk: Set) -> None:

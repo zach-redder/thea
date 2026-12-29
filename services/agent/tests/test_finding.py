@@ -359,3 +359,21 @@ async def test_a_list_with_imported_tasks_counts_as_read_outside(around: Around)
     await around.finding.fire(NOW)
     await show.handler({}, ctx)
     assert ctx.read_outside == {"tasks_list"}
+
+
+async def test_changing_a_task_says_whose_words_came_back(around: Around) -> None:
+    change = next(t for t in task_tools(around.book) if t.name == "task_update")
+    await around.book.add("Call mom", NOW)
+    await around.finding.fire(NOW)
+    imported = next(t for t in await around.book.open(NOW) if t.source == "Notion")
+
+    def fresh() -> ToolContext:
+        return ToolContext(session_id=1, now=NOW, timezone="UTC", location=None)
+
+    await change.handler({"task": "call mom", "important": True}, ctx := fresh())
+    assert not ctx.read_outside  # only his own words came back
+    await change.handler({"task": f"#{imported.id}", "important": True}, ctx := fresh())
+    assert ctx.read_outside == {"task_update"}
+    with pytest.raises(ToolFailure):  # the question lists the titles
+        await change.handler({"task": "nothing like it", "do": "done"}, ctx := fresh())
+    assert ctx.read_outside == {"task_update"}

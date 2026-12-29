@@ -6,6 +6,11 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.20.1 (2026-12-28)
+
+- Safer: when THEA changes a task that came from an account or a page, or asks which one you mean, she treats its title as other
+  people's words, as she already did when reading the list.
+
 ## 0.20.0 (2026-12-28)
 
 - **She finds your tasks by herself.** Issues assigned to you on GitHub, things a mail asks you to do, unfinished rows and checkboxes in Notion,
