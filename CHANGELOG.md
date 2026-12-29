@@ -6,6 +6,13 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.19.0 (2026-12-28)
+
+- **She works alongside you in a focus session.** A short note over whatever you have open when she sees something that moves the task
+  forward: what the error means, a mistake in what you're writing, a step that comes next. Never out loud, and nothing beside the task.
+- **She can read the page you have open.** Ask "what does this page say about ...". Banking, paying, health and sign-in pages stay yours.
+- The browser extension has to be reloaded once, and will ask for access to the sites you visit.
+
 ## 0.18.0 (2026-12-28)
 
 - **A focus session opens its own workspace.** The documents, pages, programs and folders you used for that task last time, or for work like

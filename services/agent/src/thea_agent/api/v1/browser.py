@@ -11,10 +11,10 @@ from thea_agent.core.security import configured_token
 from thea_agent.core.services import AppServices
 from thea_agent.focus.tasks import TaskError
 from thea_agent.stats.habits import utc_now
-from thea_contracts import BrowserDone, BrowserEnd, BrowserFine, BrowserPage, FromBrowser, ToBrowser
+from thea_contracts import BrowserDone, BrowserEnd, BrowserFine, BrowserPage, BrowserText, FromBrowser, ToBrowser
 
 router = APIRouter(tags=["focus"])
-_messages: TypeAdapter[BrowserPage | BrowserFine | BrowserDone | BrowserEnd] = TypeAdapter(FromBrowser)
+_messages: TypeAdapter[BrowserPage | BrowserFine | BrowserDone | BrowserEnd | BrowserText] = TypeAdapter(FromBrowser)
 
 
 class _Browser:
@@ -58,6 +58,8 @@ async def browser(websocket: WebSocket, settings: Annotated[Settings, Depends(ge
                     except TaskError:  # gone in the meantime
                         continue
                     await focus.fire(utc_now())
+                case BrowserText():
+                    link.answered(message)
                 case BrowserEnd():
                     await focus.end()
     except WebSocketDisconnect:

@@ -573,6 +573,7 @@ def assemble_services(
         note=desktop.note,
         clock=clock,
     )
+    companion.task = focus.about
     focus.opens = Workspace(session_factory, extraction_llm, desktop, focus.browser, places=places_to_look).open_for
     for spec in focus_tools(focus, tasks):
         registry.register(spec)
@@ -603,6 +604,18 @@ def assemble_services(
             return [i.name for i in found if i.enabled and i.status == "expired"]
 
         return await asyncio.to_thread(read)
+
+    async def page_text() -> str | None:
+        """What the page he's on says, if she may see what he's doing."""
+
+        def wanted() -> bool:
+            with transaction(session_factory) as session:
+                return switches.is_on(session, switches.LOOKS)
+
+        page = await focus.browser.read() if await asyncio.to_thread(wanted) else None
+        return page.text if page is not None else None
+
+    companion.page = page_text
 
     async def glance() -> str | None:
         """The window he's in, as a picture. The app refuses what's private, and nothing of it is kept."""

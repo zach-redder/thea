@@ -128,3 +128,24 @@ def worth_opening(kind: str, target: str) -> bool:
     if _SIGN_IN.search(f"{host}{parts.path}".casefold()):
         return False
     return not any((host + parts.path).rstrip("/") == s for s in _SEARCH)
+
+
+# As far as an address and a title give it away. The desktop app keeps the same out of pictures (windows.rs).
+_PRIVATE = (
+    "paypal|venmo|zelle|coinbase|robinhood|fidelity|password|passkey|checkout|payment|turbotax|mychart|authenticator"
+    "|bitwarden|keepass|credential"
+)
+_PRIVATE_HOST = re.compile(f"bank|{_PRIVATE}")
+_PRIVATE_TITLE = re.compile(
+    rf"\b(?:bank(?:s|ing)?|credit union|cash app|sign ?in|log ?in|patients?|social security)\b|{_PRIVATE}"
+)
+
+
+def may_read(url: str, title: str) -> bool:
+    """Whether what's on a page is for her: not money, health, keys, or THEA herself."""
+    parts = urlsplit(url)
+    host = _host(url)
+    if parts.scheme not in ("http", "https") or host in ("localhost", "127.0.0.1", "") or host.endswith(".ts.net"):
+        return False
+    where = f"{host}{parts.path}".casefold()
+    return not _SIGN_IN.search(where) and not _PRIVATE_HOST.search(host) and not _PRIVATE_TITLE.search(title.casefold())

@@ -27,7 +27,7 @@ flowchart LR
 
     web & phone -->|REST + WebSocket| agent
     desktop -->|REST + WebSocket,<br/>carries PC requests back| agent
-    browser -->|WebSocket, during focus| agent
+    browser -->|WebSocket, focus and reading| agent
     voice -->|POST /triggers| agent
     vision -->|POST /triggers| agent
     agent -->|SpeakCommand| voice

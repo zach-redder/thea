@@ -1,7 +1,7 @@
 // THEA in the browser (docs/focus.md). Mirrors packages/thea-contracts/src/thea_contracts/browser.py.
 //
 // It dials out to the agent on this PC. Only while a focus session is on does it say which page is in front, and all
-// it ever does to a page is put the task list in its place. The agent decides; this only carries it out.
+// it ever does to a page is put the task list in its place. It reads one only when asked. The agent decides; this only carries it out.
 
 const AGENT = 'ws://127.0.0.1:8000/api/v1/browser'
 const HERE = chrome.runtime.getURL('')
@@ -54,6 +54,8 @@ async function heard(message) {
     await cover(message)
   } else if (message.kind === 'browser_open') {
     await open(message.urls)
+  } else if (message.kind === 'browser_read') {
+    send({ kind: 'browser_text', asked: message.id, ...(await read()) })
   }
 }
 
@@ -87,6 +89,24 @@ async function report() {
   if (now === said) return
   said = now
   send({ kind: 'browser_page', ...page })
+}
+
+/** What the page in front says, when she asks. Never one that wants a password. */
+async function read() {
+  const tab = await inFront()
+  if (!tab) return {}
+  const text = () =>
+    document.querySelector('input[type=password]')
+      ? ''
+      : (document.querySelector('main, article, [role=main]') ?? document.body).innerText
+  const [found] = await chrome.scripting
+    .executeScript({ target: { tabId: tab.id }, func: text })
+    .catch(() => [])
+  return {
+    url: tab.url.slice(0, 4000),
+    title: (tab.title ?? '').slice(0, 500),
+    text: (found?.result ?? '').slice(0, 20_000),
+  }
 }
 
 // --- the task list in place of a page

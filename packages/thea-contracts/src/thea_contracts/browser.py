@@ -1,12 +1,14 @@
 """Between the agent and the browser extension (apps/browser), over its own WebSocket: /api/v1/browser.
 
 The extension dials out and says which page is in front, only while a focus session is on (ADR 0037). The agent
-says what to do with it; the extension does nothing else to a page than put the task list in its place.
+says what to do with it; the extension does nothing else to a page than put the task list in its place, and reads
+one only when it's asked to.
 apps/browser/background.js mirrors this.
 """
 
 from datetime import date, datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -85,5 +87,21 @@ class BrowserOpen(Message):
     urls: list[str] = Field(min_length=1, max_length=10)
 
 
-FromBrowser = Annotated[BrowserPage | BrowserFine | BrowserDone | BrowserEnd, Field(discriminator="kind")]
-ToBrowser = BrowserFocus | BrowserCover | BrowserOpen
+class BrowserRead(Message):
+    """What does the page in front say? Only the browser he's in has one."""
+
+    kind: Literal["browser_read"] = "browser_read"
+
+
+class BrowserText(Message):
+    """The answer. Empty: no page in front, a private window, one with a password field, or one that can't be read."""
+
+    kind: Literal["browser_text"] = "browser_text"
+    asked: UUID  # the id of the BrowserRead
+    url: str = Field(default="", max_length=4000)
+    title: str = Field(default="", max_length=500)
+    text: str = Field(default="", max_length=20_000)
+
+
+FromBrowser = Annotated[BrowserPage | BrowserFine | BrowserDone | BrowserEnd | BrowserText, Field(discriminator="kind")]
+ToBrowser = BrowserFocus | BrowserCover | BrowserOpen | BrowserRead

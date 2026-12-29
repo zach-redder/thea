@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.base import ChannelKind
 from thea_agent.channels.live import LiveFeed, LiveRemark
+from thea_agent.focus.relevance import BROWSERS, program_of
 from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.memory.extraction import StructuredLLM
 from thea_agent.runtime import humor
@@ -64,6 +65,9 @@ SPOKEN_A_DAY = 12  # said out loud; the voice has a monthly allowance. The rest 
 TRAIL = 12
 TURNS_SHOWN = 6
 MAX_TOKENS = 200
+WHILE_WORKING = timedelta(minutes=5)  # between two notes in a focus session
+PAGE_SHOWN = 8000
+ONLY_THE_NAME = "You can't see into this window, only what it's called. That's rarely enough."
 _DAY_S = 2 * 24 * 3600
 
 
@@ -109,8 +113,13 @@ def _utc_now() -> datetime:
 
 
 @cache
-def _instructions() -> str:
-    return (Path(__file__).parent / "prompts" / "companion.md").read_text(encoding="utf-8").strip()
+def _instructions(name: str) -> str:
+    return (Path(__file__).parent / "prompts" / name).read_text(encoding="utf-8").strip()
+
+
+def _at_work(task: str, page: str | None) -> list[str]:
+    parts = [_instructions("companion_focus.md"), "<task>", clean_awareness_text(task, 600), "</task>"]
+    return [*parts, "<page>", clean_awareness_text(page, PAGE_SHOWN), "</page>"] if page else parts
 
 
 def quiet_hours(config: ConfigSnapshot, now: datetime) -> bool:
@@ -153,6 +162,8 @@ class Companion:
         self.eyes: InRoom | None = None  # the camera in his room (eyes.py)
         self.on_here: Callable[[], None] | None = None  # he's at the PC again (catchup.py)
         self.returning = False  # what he missed comes before anything else she'd bring up
+        self.task: Callable[[], Awaitable[str | None]] | None = None  # what a focus session is on (focus/session.py)
+        self.page: Callable[[], Awaitable[str | None]] | None = None  # the text of the page he's on
         self._remarks: deque[str] = deque(maxlen=8)
         self.factory = factory
         self.store = store
@@ -257,11 +268,15 @@ class Companion:
             return False
         if self._last_asked is not None and now - self._last_asked < BETWEEN_ASKING:
             return False
-        situation = await self.situation(now)
+        task = await self.task() if self.task is not None else None
+        situation = await self.situation(now, working=task is not None)
         if situation is None:
             return False
         picture = await self._glance() if self._glance is not None and not seen.game else None
-        looks = hashlib.sha256(picture.encode()).hexdigest() if picture else ""
+        on_a_page = task is not None and self.page is not None and program_of(seen.app) in BROWSERS
+        page = await self.page() if on_a_page and self.page is not None else None
+        shown = (picture or "") + (page or "")
+        looks = hashlib.sha256(shown.encode()).hexdigest() if shown else ""
         if before is not None and before[1] == looks and (looks or now - before[0] < AGAIN_AFTER):
             return False  # nothing has moved, or there's only the title to go by
         if self._now is not seen or not await self.one_more("asked", ASKED_A_DAY, situation.config, now):
@@ -269,18 +284,26 @@ class Companion:
         self._last_asked = now
         self._considered = {k: v for k, v in self._considered.items() if now - v[0] < AGAIN_AFTER}
         self._considered[(seen.app, seen.title)] = (now, looks)
-        found = await self._think(situation, seen, picture, now)
+        extra = _at_work(task, page) if task is not None else []
+        found = await self._think(situation, seen, picture, now, extra)
         # Things move on while she thinks.
         if found is None or self._now is not seen or await self._busy():
             return False
-        if not await self.may_speak(now, GAPS[found.matters]):
+        gap = GAPS[found.matters]
+        if not await self.may_speak(now, max(gap, WHILE_WORKING) if task is not None and gap else gap):
             return False
         kind = "screen" if found.matters == "aside" else found.matters
         if found.matters != "urgent" and not await self.reception.allows(kind, now):
             return False
         # The window and the calendar were in front of her, and others can write in either.
         return await self.bring_up(
-            found.text, kind, situation.config, now, outside=True, aloud=found.matters == "urgent"
+            found.text,
+            kind,
+            situation.config,
+            now,
+            outside=True,
+            aloud=found.matters == "urgent",
+            silent=task is not None,
         )
 
     async def bring_up(
@@ -293,15 +316,16 @@ class Companion:
         outside: bool = False,
         offer: str | None = None,
         aloud: bool = False,
+        silent: bool = False,
     ) -> bool:
         """Out loud if that's all right now, else as a note on the desktop. False: not any more.
 
         `kind` is what she learns by: whether he answers remarks like it.
         `offer`: the protocol she's asking about. A few words, and useless in silence, so they're always spoken.
-        `aloud`: worth it even when she has said enough today."""
+        `aloud`: worth it even when she has said enough today. `silent`: only ever as a note."""
         if not await self.keep(text, config, now, outside=outside, offer=offer):
             return False
-        if not await self._speak(text, config, now, always=aloud or offer is not None):
+        if silent or not await self._speak(text, config, now, always=aloud or offer is not None):
             await self._note("THEA", text)
         await self.reception.said(kind, self._clock())  # he can only answer once he has heard it
         return True
@@ -324,11 +348,13 @@ class Companion:
         self.live.publish(LiveRemark(session_id=session_id, text=text, offer=offer))
         return True
 
-    async def situation(self, now: datetime) -> Situation | None:
-        """None: not now. With someone else in the room she doesn't bring things up."""
+    async def situation(self, now: datetime, *, working: bool = False) -> Situation | None:
+        """None: not now. With someone else in the room she doesn't bring things up.
+
+        `working`: about the task of a focus session, which keeps everything else quiet."""
         if self.company:
             return None
-        if await self.reception.quiet() or (self._hushed is not None and await self._hushed()):
+        if await self.reception.quiet() or (not working and self._hushed is not None and await self._hushed()):
             return None
         return await asyncio.to_thread(self._read, now)
 
@@ -371,10 +397,12 @@ class Companion:
             count, _ = await pipe.execute()
         return int(count) <= most
 
-    async def _think(self, situation: Situation, seen: Seen, picture: str | None, now: datetime) -> Noticed | None:
+    async def _think(
+        self, situation: Situation, seen: Seen, picture: str | None, now: datetime, extra: Sequence[str] = ()
+    ) -> Noticed | None:
         """The fast model looks at everything; what it finds worth saying, the better one looks at too."""
         config = situation.config
-        request = await self._request(situation, seen, picture, now)
+        request = await self._request(situation, seen, picture, now, extra)
         found: Noticed | None = None
         for model in dict.fromkeys(m for m in (config.fast_model, config.default_model) if m):
             try:
@@ -383,12 +411,16 @@ class Companion:
                 logger.warning("no remark: %s", err)
                 return None
             text = " ".join(found.text.split())
+            if extra and found.matters == "aside":  # not while he's working
+                return None
             if found.matters == "nothing" or not text or len(text) > MAX_REMARK_CHARS or find_banned(text):
                 return None
             found = Noticed(matters=found.matters, text=text)
         return found
 
-    async def _request(self, situation: Situation, seen: Seen, picture: str | None, now: datetime) -> ClaudeRequest:
+    async def _request(
+        self, situation: Situation, seen: Seen, picture: str | None, now: datetime, extra: Sequence[str]
+    ) -> ClaudeRequest:
         def line(what: Seen, until: datetime) -> str:
             minutes = round((until - what.since).total_seconds() / 60)
             name = clean_awareness_text(f"{what.app.removesuffix('.exe')}: {what.title}")
@@ -402,13 +434,14 @@ class Companion:
         before = [line(s, end) for s, end in zip(self._trail, ends, strict=False) if fresh is None or s.since >= fresh]
         talk = [f"{'You' if t.role == 'assistant' else 'Them'}: {t.content}" for t in situation.turns]
         parts = [
-            _instructions(),
+            _instructions("companion.md"),
+            *extra,
             "<screen>",
             *(["Earlier:", *before] if before else []),
             "Now:",
             line(seen, now),
             "</screen>",
-            *([] if picture else ["You can't see into this window, only what it's called. That's rarely enough."]),
+            *([] if picture or "<page>" in extra else [ONLY_THE_NAME]),
             *fenced("known", await self._knows(now) if self._knows is not None else []),
             *fenced("conversation", talk),
             *fenced("said", list(self._remarks)),

@@ -62,8 +62,8 @@ only for this session) and she learns from it. "Always allow this site" is for g
 on developer mode, Load unpacked, pick the folder. It pairs by itself once THEA's page is open in that browser (`http://localhost:3000`), or
 with the token pasted into its popup. After an update of THEA: press reload on the extensions page, or restart the browser.
 
-It dials out to the agent on this PC, says which page is in front only while a session is on, and does nothing to a page but swap it for the
-list. Private windows are never reported. The token is kept where pages can't read it.
+It dials out to the agent on this PC, says which page is in front only while a session is on, reads a page only when THEA asks
+([ADR 0038](decisions/0038-reading-the-open-page.md)), and does nothing to one but swap it for the list. Private windows are never reported. The token is kept where pages can't read it.
 
 ### Opening what it needs
 
@@ -77,6 +77,15 @@ When a session starts, or a task joins it (`focus/workspace.py`), at most five t
 
 Pages open in the browser he used last, unless they're open already; programs that are open are left alone. A note says what was opened.
 What she opened counts as fine. Off with Settings, "gets things ready".
+
+### Working alongside
+
+What she'd otherwise remark on by herself stays quiet in a session, except what moves the task forward: the answer to what he's stuck on, a
+mistake in what he's making, a step he'll need (`runtime/companion.py`, `prompts/companion_focus.md`). It shows as a short note over whatever
+is open, never out loud, at most every five minutes unless it's urgent. She goes by a picture of the window and, in a browser, the text of the
+page. "Not now" stops it for an hour; Settings, "sees what I'm doing", for good.
+
+"What does this page say about ..." works any time: `page_read`.
 
 ### What's kept
 

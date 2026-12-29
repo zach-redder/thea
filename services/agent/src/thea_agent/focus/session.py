@@ -163,6 +163,13 @@ class Focus:
         tasks = await self._of(on, self._clock())
         return FocusState(on.id, tasks, on.started_at, on.until_at, list(self._kept_out)[::-1])
 
+    async def about(self) -> str | None:
+        """What he's working on, in words. None: no session is on."""
+        state = await self.state()
+        if state is None or not state.tasks:
+            return None
+        return "; ".join(t.title + (f" ({t.notes or t.project})" if t.notes or t.project else "") for t in state.tasks)
+
     async def suggestion(self, now: datetime) -> Task | None:
         """What presses most; the list is in that order."""
         return next(iter(await self._tasks.open(now)), None)
@@ -545,6 +552,12 @@ def focus_tools(focus: Focus, book: TaskBook) -> list[ToolSpec]:
         kept = "; ".join(k.title for k in state.kept_out[:5]) or "nothing"
         return f"{minutes} min in, on: {'; '.join(t.title for t in state.tasks)}. Kept out: {kept}."
 
+    async def read(args: dict[str, Any], ctx: ToolContext) -> str:
+        page = await focus.browser.read()
+        if page is None:
+            raise ToolFailure("No page I can read is in front: none is open, or it's a private one.")
+        return f"{page.title}\n{page.url}\n\n{page.text}"
+
     text = {"type": "string", "minLength": 1, "maxLength": 200, "pattern": r"\S"}
     return [
         ToolSpec(
@@ -570,6 +583,19 @@ def focus_tools(focus: Focus, book: TaskBook) -> list[ToolSpec]:
             writes=True,
             act_then_tell=True,
             activity="Starting a focus session",
+        ),
+        ToolSpec(
+            name="page_read",
+            group=GROUP,
+            outside=True,
+            description=(
+                "The text of the page Zach has open in the browser right now, for when they ask about it or it holds "
+                "what they need."
+            ),
+            input_schema={"type": "object", "properties": {}},
+            handler=read,
+            activity="Reading the page",
+            is_available=lambda: focus.browser.connected,
         ),
         ToolSpec(
             name="focus_change",
