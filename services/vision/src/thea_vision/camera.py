@@ -16,8 +16,11 @@ class CameraGone(Exception):
 
 
 class Webcam:
-    def __init__(self, index: int = 0) -> None:
+    """`steady`: every picture, one after the other, instead of a look now and then."""
+
+    def __init__(self, index: int = 0, *, steady: bool = False) -> None:
         self._index = index
+        self._steady = steady
         self._camera: Any = None
 
     def start(self) -> None:
@@ -26,6 +29,8 @@ class Webcam:
         except ImportError as err:
             raise CameraGone("The camera software isn't installed (just setup).") from err
         camera = cv2.VideoCapture(self._index, cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY)
+        if self._steady:  # uncompressed, a webcam manages this size only a few times a second
+            camera.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter.fourcc(*"MJPG"))
         camera.set(cv2.CAP_PROP_FRAME_WIDTH, WIDTH)
         camera.set(cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT)
         camera.set(cv2.CAP_PROP_BUFFERSIZE, 1)
@@ -37,7 +42,8 @@ class Webcam:
     def read(self) -> Frame:
         if self._camera is None:
             raise CameraGone(BUSY)
-        self._camera.grab()  # the one that was waiting is from the last look
+        if not self._steady:
+            self._camera.grab()  # the one that was waiting is from the last look
         ok, frame = self._camera.read()
         if not ok:
             raise CameraGone(BUSY)

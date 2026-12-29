@@ -1,4 +1,4 @@
-"""Tests whether the webcam can tell which monitor you look at (docs/focus.md). About three minutes:
+"""Tests whether the webcam can tell which monitor you look at (docs/focus.md). About four minutes:
 
     uv run --no-sync --with mediapipe==0.10.21 python services/vision/scripts/try_gaze.py
 
@@ -36,8 +36,9 @@ SHA256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
 
 SETTLE_S = 0.8  # the eyes need a moment to get there
 STAY_S = 1.0
+TEST_S = 2.0
 WINDOW_S = 0.5  # what one answer is made from
-AWAY_S = 6.0
+AWAY_S = 10.0
 WANTED = 0.95
 LEND_AGAIN_S = 15.0
 BACK, INK, DIM, DOT = "#050b14", "#d6ecff", "#6f8ba6", "#38bdf8"
@@ -57,6 +58,8 @@ class Round:
     answers: list[bool] = field(default_factory=list)  # one for every half second
     faceless: int = 0
     pictures: int = 0
+    seconds: float = 0
+    misses: list[str] = field(default_factory=list)
 
 
 def rounds() -> list[Round]:
@@ -64,9 +67,16 @@ def rounds() -> list[Round]:
         Round("Look at each dot", "Sit as you usually do. Move your head as you normally would.", True, 6),
         Round("Now move to the left", "Lean or slide a bit to the left, and a bit back. Stay there.", True, 4),
         Round("Now to the right", "A bit to the right, and a bit closer. Stay there.", True, 4),
+        Round(
+            "Now look away",
+            "Phone in hand, keyboard, desk: a few seconds each, until it beeps.",
+            True,
+            0,
+            away=True,
+        ),
         Round("Test: as usual", "Sit as you usually do again.", False, 10),
         Round("Test: moved", "Sit differently: slouch, lean, turn the chair a little. However you like.", False, 10),
-        Round("Test: looking away", "Look at your phone or the desk, until the screen changes.", False, 0, away=True),
+        Round("Test: looking away", "Phone, keyboard or desk again, until it beeps.", False, 0, away=True),
     ]
 
 
@@ -90,7 +100,7 @@ class Eyes(threading.Thread):
             output_face_blendshapes=True,
             output_facial_transformation_matrixes=True,
         )
-        camera = Webcam(get_settings().camera_index)
+        camera = Webcam(get_settings().camera_index, steady=True)
         try:
             for attempt in range(5):  # her eyes may need a moment to let go of it
                 try:
@@ -134,6 +144,7 @@ class Trial:
         self.dots: list[tuple[int, float, float]] = []
         self.looks: list[Look] = []
         self.places: list[tuple[float, float]] = []
+        self.away: list[Look] = []
         self.gaze: Gaze | None = None
         self.waiting = True
         self.root = tk.Tk()
@@ -168,7 +179,7 @@ class Trial:
             return
         if self.gaze is None and not self.rounds[self.at].teaches:
             try:
-                self.gaze = Gaze.fit(self.looks, self.places, self.screens)
+                self.gaze = Gaze.fit(self.looks, self.places, self.screens, self.away)
             except ValueError as err:
                 self.at = len(self.rounds)
                 self.say("That didn't work", str(err), "Esc closes this.")
@@ -212,11 +223,11 @@ class Trial:
             self.next_round()
             return
         i, fx, fy = self.dots.pop()
-        s = self.screens[i]
+        s, stay = self.screens[i], STAY_S if self.rounds[self.at].teaches else TEST_S
         x, y = fx * s.width, fy * s.height
         for r, color in ((22, "#0e3a5a"), (9, DOT), (2, BACK)):
             self.boards[i].create_oval(x - r, y - r, x + r, y + r, fill=color, outline="")
-        self.root.after(int(SETTLE_S * 1000), lambda: self.collect((i, s.x + x, s.y + y), time.monotonic(), STAY_S))
+        self.root.after(int(SETTLE_S * 1000), lambda: self.collect((i, s.x + x, s.y + y), time.monotonic(), stay))
 
     def collect(self, dot: tuple[int, float, float] | None, since: float, for_s: float) -> None:
         self.root.after(int(for_s * 1000), lambda: self.take(dot, since))
@@ -226,14 +237,19 @@ class Trial:
         got = [(t, look) for t, look in list(self.seen) if t >= since]
         looks = [look for _, look in got if look is not None]
         now.pictures += len(got)
+        now.seconds += time.monotonic() - since
         now.faceless += len(got) - len(looks)
         if now.teaches and dot is not None:
             self.looks += looks
             self.places += [dot[1:]] * len(looks)
+        elif now.teaches:
+            self.away += looks
         elif self.gaze is not None:
             wanted = None if dot is None else dot[0]
             now.asked += 1
             now.right += self.gaze.screen(looks) == wanted
+            if self.gaze.screen(looks) != wanted:
+                now.misses.append(self.miss(dot, looks))
             start = since
             while got and start + WINDOW_S <= got[-1][0]:
                 some = [k for t, k in got if k is not None and start <= t < start + WINDOW_S]
@@ -245,18 +261,27 @@ class Trial:
         else:
             self.next_dot()
 
+    def miss(self, dot: tuple[int, float, float] | None, looks: list[Look]) -> str:
+        """Where he was thought to look, for finding out why. Pixels on the desktop, nothing about the face."""
+        place = self.gaze.at(looks) if self.gaze is not None else None
+        thought = "nowhere" if place is None else f"{place[0]:.0f},{place[1]:.0f}"
+        said = self.gaze.screen(looks) if self.gaze is not None else None
+        real = "away" if dot is None else f"{dot[1]:.0f},{dot[2]:.0f}"
+        return f"  missed: {real}, seen at {thought} ({'away' if said is None else f'monitor {said + 1}'})"
+
     def finish(self) -> None:
         lines, good = [], True
         for r in (r for r in self.rounds if not r.teaches):
             share = sum(r.answers) / max(len(r.answers), 1)
-            good = good and (r.away or share >= WANTED)
+            good = good and share >= WANTED
             dots = "" if r.away else f"{r.right} of {r.asked} dots, "
             lines.append(f"{r.title.removeprefix('Test: ')}: {dots}{share:.0%} of the half seconds")
         pictures = sum(r.pictures for r in self.rounds)
         blind = sum(r.faceless for r in self.rounds) / max(pictures, 1)
-        lines.append(f"{pictures} pictures, {blind:.0%} without a usable face")
+        speed = pictures / max(sum(r.seconds for r in self.rounds), 0.1)
+        lines.append(f"{pictures} pictures, {speed:.0f} a second, {blind:.0%} without a usable face")
         title = "Good enough to use" if good else "Not good enough yet"
-        print(title, *lines, sep="\n")
+        print(title, *lines, *(m for r in self.rounds for m in r.misses), sep="\n")
         self.say(title, *lines, "", "Space closes this")
 
 

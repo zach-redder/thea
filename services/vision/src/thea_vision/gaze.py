@@ -42,6 +42,7 @@ class Look:
     tilt: float
     eye_x: float
     eye_y: float
+    lids: float = 0.0  # how far they're down: 0 open, 1 closed
 
 
 def look_of(points: Numbers, pose: Numbers, shapes: Mapping[str, float]) -> Look | None:
@@ -67,6 +68,7 @@ def look_of(points: Numbers, pose: Numbers, shapes: Mapping[str, float]) -> Look
         tilt=float(ahead[1] / ahead[2]),
         eye_x=float(sum(across) / 2),
         eye_y=float((up - down) / 2),
+        lids=float(shapes.get("eyeBlinkLeft", 0) + shapes.get("eyeBlinkRight", 0)) / 2,
     )
 
 
@@ -96,15 +98,51 @@ class _Line:
         return float((np.asarray(row) - self.middle) / self.spread @ self.weights) + self.base
 
 
+@dataclass(frozen=True)
+class _Elsewhere:
+    """Tells a look at the phone or the desk from one at the monitors. How far down is measured too badly for that: a
+    phone in the hand is right below a monitor, but the head and the lids go down with it."""
+
+    weights: Numbers
+    edge: float
+
+    @staticmethod
+    def row(look: Look) -> list[float]:
+        return [*_across(look), *_down(look), look.tilt, look.eye_y, look.lids]
+
+    @classmethod
+    def fit(cls, screens: Numbers, away: Numbers) -> _Elsewhere:
+        spread = np.sqrt((screens.var(axis=0) + away.var(axis=0)) / 2) + 1e-9
+        one, other = screens / spread, away / spread
+        both = (np.cov(one, rowvar=False) + np.cov(other, rowvar=False)) / 2 + STIFF * np.eye(one.shape[1])
+        weights = np.linalg.solve(both, other.mean(axis=0) - one.mean(axis=0))
+        a, b = one @ weights, other @ weights
+        # As many spreads from the one as from the other.
+        edge = (a.mean() * b.std() + b.mean() * a.std()) / (a.std() + b.std() + 1e-9)
+        return cls(weights / spread, float(edge))
+
+    def says(self, looks: Sequence[Look]) -> bool:
+        return float(np.median([np.asarray(self.row(k)) @ self.weights for k in looks])) > self.edge
+
+
 class Gaze:
-    def __init__(self, across: _Line, down: _Line, screens: Sequence[Screen]) -> None:
+    def __init__(
+        self, across: _Line, down: _Line, screens: Sequence[Screen], elsewhere: _Elsewhere | None = None
+    ) -> None:
+        self._elsewhere = elsewhere
         self._across = across
         self._down = down
         self.screens = list(screens)
 
     @classmethod
-    def fit(cls, looks: Sequence[Look], points: Sequence[tuple[float, float]], screens: Sequence[Screen]) -> Gaze:
-        """From looks at known places."""
+    def fit(
+        cls,
+        looks: Sequence[Look],
+        points: Sequence[tuple[float, float]],
+        screens: Sequence[Screen],
+        away: Sequence[Look] = (),
+    ) -> Gaze:
+        """From looks at known places, and at what isn't a monitor."""
         if len(looks) < FEWEST or len(looks) != len(points):
             raise ValueError("That's too little to calibrate with. Was the face in the picture?")
         wanted = np.asarray(points, dtype=np.float64)
@@ -112,6 +150,11 @@ class Gaze:
             _Line.fit(np.asarray([_across(k) for k in looks]), wanted[:, 0]),
             _Line.fit(np.asarray([_down(k) for k in looks]), wanted[:, 1]),
             screens,
+            _Elsewhere.fit(
+                np.asarray([_Elsewhere.row(k) for k in looks]), np.asarray([_Elsewhere.row(k) for k in away])
+            )
+            if len(away) >= FEWEST
+            else None,
         )
 
     def at(self, looks: Sequence[Look]) -> tuple[float, float] | None:
@@ -126,7 +169,7 @@ class Gaze:
     def screen(self, looks: Sequence[Look]) -> int | None:
         """The number of the monitor. None: none of them."""
         place = self.at(looks)
-        if place is None:
+        if place is None or (self._elsewhere is not None and self._elsewhere.says(looks)):
             return None
 
         def past(s: Screen) -> tuple[float, float]:

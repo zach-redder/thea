@@ -563,7 +563,7 @@ Design: [focus.md](focus.md), [ADR 0037](decisions/0037-tasks-and-focus.md).
 - [x] Opening what a task needs, from earlier sessions like it (0.18.0).
 - [x] Help while he works, as short notes; she can read the open page (0.19.0).
 - [x] Tasks found in connected accounts, notes and open pages (0.20.0).
-- [ ] Test: which monitor he's looking at. Built (`just try-gaze`, [focus.md](focus.md#eyes-phases-5-and-6)). Needs Zach at the webcam.
+- [ ] Test: which monitor he's looking at. Built (`just try-gaze`, [focus.md](focus.md#eyes-phases-5-and-6)). First run 85% and 95%, away 0%: not enough. Improved; needs a second run.
 - [ ] That as a signal in a session.
 - [x] Hardcore sessions: over when the time is up or the task is really done ([focus.md](focus.md#hardcore), 0.21.0).
 - *Accept:* a session on a task starts and opens its workspace; distracting tabs become the task list while relevant ones stay; tasks work

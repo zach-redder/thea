@@ -30,6 +30,7 @@ class Person:
             tilt=math.tan(down * self.head) + n(0, 0.02),
             eye_x=across * (1 - self.head) * 1.4 + n(0, 0.04),
             eye_y=down * (1 - self.head) * 1.4 + n(0, 0.06),
+            lids=0.1 - 0.4 * down + n(0, 0.05),
         )
 
 
@@ -39,7 +40,10 @@ def dots(screen: Screen) -> list[tuple[float, float]]:
     ]
 
 
-def calibrated(person: Person) -> Gaze:
+PHONE = [(px, py) for px in (900, 1280, 1900) for py in (2050, 2500, 3200)]  # in the hand, right below the monitors
+
+
+def calibrated(person: Person, *, away: bool = False) -> Gaze:
     """As usual, and then moved a little to either side: without that nobody can tell what moving does."""
     looks, places = [], []
     x, distance = person.x, person.distance
@@ -49,7 +53,8 @@ def calibrated(person: Person) -> Gaze:
             looks.append(person.looks_at(*point))
             places.append(point)
     person.x, person.distance = x, distance
-    return Gaze.fit(looks, places, [LEFT, RIGHT])
+    elsewhere = [person.looks_at(*p) for p in PHONE for _ in range(15)] if away else []
+    return Gaze.fit(looks, places, [LEFT, RIGHT], elsewhere)
 
 
 def right(gaze: Gaze, person: Person) -> float:
@@ -76,6 +81,16 @@ def test_looking_at_the_desk_or_the_wall_is_no_monitor() -> None:
     for away in ((1280, 4200), (-3500, 700), (8500, 700)):
         assert gaze.screen([person.looks_at(*away) for _ in range(10)]) is None
     assert gaze.screen([]) is None  # no face at all
+
+
+@pytest.mark.parametrize(("x", "distance"), [(4.0, 65.0), (-4.0, 65.0), (10.0, 72.0), (4.0, 55.0)])
+def test_a_phone_right_below_the_monitor_can_be_taught(x: float, distance: float) -> None:
+    person = Person()
+    gaze = calibrated(person, away=True)
+    person.x, person.distance = x, distance
+    seen = [gaze.screen([person.looks_at(*p) for _ in range(10)]) for p in PHONE for _ in range(5)]
+    assert seen.count(None) / len(seen) >= 0.95
+    assert right(gaze, person) >= 0.95  # and the monitors are still the monitors
 
 
 def test_too_little_to_go_by_is_said() -> None:
