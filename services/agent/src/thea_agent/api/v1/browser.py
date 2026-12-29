@@ -1,5 +1,6 @@
 """WebSocket for the browser extension (thea_contracts/browser.py). Same handshake as /ws and /desktop."""
 
+import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
@@ -9,8 +10,7 @@ from thea_agent.api.v1.realtime import authenticated
 from thea_agent.core.config import Settings, get_settings
 from thea_agent.core.security import configured_token
 from thea_agent.core.services import AppServices
-from thea_agent.focus.tasks import TaskError
-from thea_agent.stats.habits import utc_now
+from thea_agent.focus.session import Locked
 from thea_contracts import BrowserDone, BrowserEnd, BrowserFine, BrowserPage, BrowserText, FromBrowser, ToBrowser
 
 router = APIRouter(tags=["focus"])
@@ -39,6 +39,7 @@ async def browser(websocket: WebSocket, settings: Annotated[Settings, Depends(ge
     await websocket.send_json({"type": "ready"})
     await here.send(link.told)
     link.attach(here)
+    checking: set[asyncio.Task[None]] = set()
     try:
         while True:
             try:
@@ -53,15 +54,16 @@ async def browser(websocket: WebSocket, settings: Annotated[Settings, Depends(ge
                 case BrowserFine():
                     await focus.fine(message.url, message.title, whole_site=message.whole_site)
                 case BrowserDone():
-                    try:
-                        await services.tasks.settle(message.task_id, "done", utc_now())
-                    except TaskError:  # gone in the meantime
-                        continue
-                    await focus.fire(utc_now())
+                    # On its own: a hardcore session looks at the work first, and asks this browser for the page.
+                    checking.add(job := asyncio.create_task(focus.done_there(message.task_id)))
+                    job.add_done_callback(checking.discard)
                 case BrowserText():
                     link.answered(message)
                 case BrowserEnd():
-                    await focus.end()
+                    try:
+                        await focus.end()
+                    except Locked:  # its button is off; this is an older page
+                        await here.send(link.told)
     except WebSocketDisconnect:
         return
     finally:

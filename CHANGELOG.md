@@ -6,6 +6,15 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.21.0 (2026-12-28)
+
+- **Hardcore focus sessions.** Tick Hardcore next to the length, or say "lock me in on ... for an hour". You can't end one: not with the button,
+  not in the browser, not by asking her. It's over when the time is up or the task is really done.
+- **She checks whether it's done:** how long you worked, what in, what the page and window look like, how often you drifted off, your calendar and what
+  you tell her. If it isn't, she says what's missing.
+- An appointment on your calendar lets you out ten minutes before.
+- A test for the webcam: can it tell which monitor you look at? (docs/focus.md)
+
 ## 0.20.1 (2026-12-28)
 
 - Safer: when THEA changes a task that came from an account or a page, or asks which one you mean, she treats its title as other

@@ -19,6 +19,8 @@ function row(task) {
   }
   check.addEventListener('change', () => {
     check.disabled = true
+    if (state.focus.hardcore && state.focus.tasks.includes(task))
+      title.textContent = `Looking at what you did for “${task.title}”…`
     ask({ do: 'done', task: task.id })
   })
   item.append(label)
@@ -50,8 +52,10 @@ function draw() {
   $('more').hidden = !focus.on || focus.others.length === 0
   $('back').textContent = focus.on ? 'It’s for the task' : 'Bring the page back'
   $('back').hidden = !cover
-  $('always').hidden = !cover || !focus.on
+  $('always').hidden = !cover || !focus.on || focus.hardcore
   $('end').hidden = !focus.on
+  $('end').disabled = focus.hardcore
+  $('end').textContent = focus.hardcore ? 'Locked until it’s done or time is up' : 'End session'
 }
 
 async function back(wholeSite) {

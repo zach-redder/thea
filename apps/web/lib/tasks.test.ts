@@ -58,6 +58,9 @@ test('one more task joins the session and keeps its end', () => {
     tasks: [task({ id: 1 })],
     startedAt: '2026-12-28T09:48:00Z',
     until: '2026-12-28T10:18:00Z',
+    hardcore: false,
+    locked: false,
+    freeFor: null,
     keptOut: [],
   }
   assert.deepEqual(focusWith(null, 2, 25, now), { taskIds: [2], minutes: 25 })

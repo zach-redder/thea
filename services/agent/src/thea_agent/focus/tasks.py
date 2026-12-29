@@ -6,7 +6,7 @@ A daily task comes back on its next day, checked off or not; it keeps no history
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Awaitable, Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Literal
@@ -28,10 +28,15 @@ REPEATS = "daily, weekdays, weekends, or days like mon, wed"
 HIS, HERS = "zach", "thea"
 
 State = Literal["open", "done", "removed"]
+GOAL = {"title", "notes", "repeats", "minutes"}  # changing these could make it easier
 
 
 class TaskError(ToolFailure):
     """Something about the request; the message is for Zach."""
+
+
+class NotYet(TaskError):
+    """It isn't done yet, as far as she can tell."""
 
 
 class UnknownTask(TaskError):
@@ -107,6 +112,8 @@ def _days(repeats: str | None) -> str | None:
 class TaskBook:
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._factory = session_factory
+        # Asked before a task is done, removed or made another one. It raises if a hardcore session says no.
+        self.guard: Callable[[int, State | Literal["changed"], datetime, str | None], Awaitable[None]] | None = None
 
     async def _run[T](self, work: Callable[[Session, date], T], now: datetime) -> T:
         def run() -> T:
@@ -236,6 +243,8 @@ class TaskBook:
             values["title"] = _title(str(values["title"] or ""))
         if "repeats" in values:
             values["repeats"] = _days(values["repeats"])
+        if self.guard is not None and await self._run(lambda s, _: _other_goal(task_repo.get(s, task_id), values), now):
+            await self.guard(task_id, "changed", now, None)
 
         def write(session: Session, today: date) -> Task:
             row = task_repo.get(session, task_id, lock=True)
@@ -246,7 +255,11 @@ class TaskBook:
 
         return await self._run(write, now)
 
-    async def settle(self, task_id: int, state: State, now: datetime) -> Task:
+    async def settle(self, task_id: int, state: State, now: datetime, *, said: str | None = None) -> Task:
+        """`said`: what he says he did for it, if he did."""
+        if self.guard is not None and state != "open":
+            await self.guard(task_id, state, now, said)
+
         def write(session: Session, today: date) -> Task:
             row = task_repo.get(session, task_id, lock=True)
             if row is None:
@@ -256,6 +269,10 @@ class TaskBook:
             return _task(task_repo.change(session, task_id, at=now, **values), today)
 
         return await self._run(write, now)
+
+
+def _other_goal(row: TaskRow | None, values: dict[str, Any]) -> bool:
+    return row is not None and any(k in values and values[k] != getattr(row, k) for k in GOAL)
 
 
 def _one_or_the_other(repeats: str | None, due_on: date | None) -> None:
@@ -380,7 +397,11 @@ def task_tools(book: TaskBook) -> list[ToolSpec]:
         if values:
             task = await book.change(task.id, ctx.now, **values)
         if do in ("done", "remove"):
-            task = await book.settle(task.id, "done" if do == "done" else "removed", ctx.now)
+            try:
+                task = await book.settle(task.id, "done" if do == "done" else "removed", ctx.now, said=args.get("how"))
+            except NotYet:
+                ctx.read_outside.add("task_update")  # the reason may quote a page
+                raise
         said = {"done": "Checked off.", "remove": "Removed.", "reopen": "Back on the list."}.get(str(do), "Changed.")
         return f"{said} {line(task, today(ctx))}"
 
@@ -426,6 +447,7 @@ def task_tools(book: TaskBook) -> list[ToolSpec]:
         ),
         ToolSpec(
             name="task_update",
+            timeout_s=45,  # in a hardcore session the work is looked at first
             group=GROUP,
             description="Check off, reopen, remove or change one of Zach's tasks.",
             input_schema={
@@ -433,6 +455,11 @@ def task_tools(book: TaskBook) -> list[ToolSpec]:
                 "properties": {
                     "task": {**text, "maxLength": MAX_TITLE, "description": "Words from it, or its number like #4."},
                     "do": {"type": "string", "enum": ["done", "reopen", "remove"], "description": "Not for a change."},
+                    "how": {
+                        **text,
+                        "maxLength": 600,
+                        "description": "With done: what he says he did for it, in his own words, if any. Never yours.",
+                    },
                     "title": {**text, "maxLength": MAX_TITLE},
                     "due": {**due, "description": "YYYY-MM-DD, or none."},
                     "repeats": {**text, "maxLength": 60, "description": f"{REPEATS}, or none."},

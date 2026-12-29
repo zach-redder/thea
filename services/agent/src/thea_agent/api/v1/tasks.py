@@ -15,7 +15,7 @@ from thea_agent.api.v1.schemas import (
     TaskUpdateRequest,
 )
 from thea_agent.core.services import Services
-from thea_agent.focus.tasks import Task, TaskError, UnknownTask
+from thea_agent.focus.tasks import NotYet, Task, TaskError, UnknownTask
 from thea_agent.stats.habits import utc_now
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -31,6 +31,8 @@ def _errors() -> Iterator[None]:
         yield
     except UnknownTask as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(err)) from err
+    except NotYet as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
     except TaskError as err:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
 

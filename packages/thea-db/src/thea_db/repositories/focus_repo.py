@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import Table, insert, or_, select, update
+from sqlalchemy import Table, func, insert, or_, select, update
 from sqlalchemy.orm import Session
 
 from thea_db.models.thea import FocusRulings, FocusSessions, FocusUses, Tasks
@@ -24,6 +24,7 @@ class SessionRow:
     task_ids: tuple[int, ...]
     started_at: datetime
     until_at: datetime | None
+    hardcore: bool = False
 
 
 @dataclass(frozen=True)
@@ -48,13 +49,27 @@ class Ruling:
     tasks: str
 
 
+@dataclass(frozen=True)
+class Use:
+    kind: str
+    target: str
+    title: str
+    seconds: int
+
+
 def _session(r: Any) -> SessionRow:
-    return SessionRow(r["id"], tuple(r["task_ids"]), r["started_at"], r["until_at"])
+    return SessionRow(r["id"], tuple(r["task_ids"]), r["started_at"], r["until_at"], r["hardcore"])
 
 
-def start(session: Session, task_ids: Sequence[int], *, at: datetime, until: datetime | None) -> SessionRow:
+def start(
+    session: Session, task_ids: Sequence[int], *, at: datetime, until: datetime | None, hardcore: bool = False
+) -> SessionRow:
     end(session, at=at)
-    row = insert(_sessions).values(task_ids=list(task_ids), started_at=at, until_at=until).returning(_sessions)
+    row = (
+        insert(_sessions)
+        .values(task_ids=list(task_ids), started_at=at, until_at=until, hardcore=hardcore)
+        .returning(_sessions)
+    )
     return _session(session.execute(row).mappings().one())
 
 
@@ -78,6 +93,22 @@ def used(session: Session, session_id: int, kind: str, target: str, title: str, 
                 session_id=session_id, kind=kind, target=target, title=title, seconds=seconds, last_at=at
             )
         )
+
+
+def uses(session: Session, session_id: int) -> list[Use]:
+    """What one session was spent in, the longest first."""
+    query = select(_uses).where(_uses.c.session_id == session_id).order_by(_uses.c.seconds.desc())
+    return [Use(r["kind"], r["target"], r["title"], r["seconds"]) for r in session.execute(query).mappings()]
+
+
+def time_on(session: Session, task_id: int, *, since: datetime, besides: int) -> int:
+    """Seconds of work in other sessions with this task."""
+    query = (
+        select(func.coalesce(func.sum(_uses.c.seconds), 0))
+        .join(_sessions, _sessions.c.id == _uses.c.session_id)
+        .where(_sessions.c.task_ids.any(task_id), _uses.c.last_at >= since, _sessions.c.id != besides)
+    )
+    return int(session.execute(query).scalar_one())
 
 
 def earlier(session: Session, *, since: datetime) -> list[Earlier]:

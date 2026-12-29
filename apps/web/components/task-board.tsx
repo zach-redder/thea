@@ -26,6 +26,7 @@ export function TaskBoard() {
   const focus = useLoaded(theaApi.focus)
   const [minutes, setMinutes] = useState<number | null>(null)
   const [refused, setRefused] = useState('')
+  const [hardcore, setHardcore] = useState(false)
   const session = focus.data?.session ?? null
   const inFocus = session?.tasks.map((t) => t.id) ?? []
 
@@ -33,7 +34,7 @@ export function TaskBoard() {
     setRefused('')
     try {
       const next = focusWith(session, task.id, minutes, new Date())
-      focus.setData(await theaApi.startFocus(next.taskIds, next.minutes))
+      focus.setData(await theaApi.startFocus(next.taskIds, next.minutes, !session && hardcore))
       play('confirm')
     } catch (err) {
       setRefused(errorText(err))
@@ -55,6 +56,7 @@ export function TaskBoard() {
           action={
             t.state === 'open' &&
             focus.data &&
+            !session?.locked &&
             !inFocus.includes(t.id) && (
               <button
                 type="button"
@@ -62,7 +64,7 @@ export function TaskBoard() {
                 onClick={() => void start(t)}
                 className={`${QUIET_BUTTON} shrink-0 text-arc`}
               >
-                {session ? 'Add' : 'Focus'}
+                {session ? 'Add' : hardcore ? 'Lock in' : 'Focus'}
               </button>
             )
           }
@@ -119,6 +121,21 @@ export function TaskBoard() {
                     </option>
                   ))}
                 </select>
+                <label className="flex min-h-11 items-center gap-2 text-text">
+                  <input
+                    type="checkbox"
+                    checked={hardcore}
+                    onChange={(e) => setHardcore(e.target.checked)}
+                    className="size-5 accent-arc"
+                  />
+                  Hardcore
+                </label>
+                {hardcore && (
+                  <p className="basis-full text-sm">
+                    You can’t end it. It’s over when the time is up, or when THEA agrees that the
+                    task is done. Without a length it takes the task’s own guess, or 50 minutes.
+                  </p>
+                )}
               </div>
             )
           )}

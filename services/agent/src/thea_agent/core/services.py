@@ -45,6 +45,7 @@ from thea_agent.channels.voice import RoomVoice, VoiceClient, VoiceUnavailable
 from thea_agent.core.config import Settings
 from thea_agent.core.machine import machine_lines, read_machine
 from thea_agent.focus.finding import Finding, Reader
+from thea_agent.focus.proof import Proof
 from thea_agent.focus.session import Focus, focus_tools
 from thea_agent.focus.sources import GitHubTasks, MailTasks, NotionTasks, ObsidianTasks, PageTasks
 from thea_agent.focus.tasks import Task, TaskBook, task_tools
@@ -649,6 +650,8 @@ def assemble_services(
             logger.warning("couldn't read what's coming up (%s)", type(err).__name__)
             return []
         return on_the_calendar(events, zone)[:MAX_AHEAD]
+
+    focus.proof = Proof(session_factory, extraction_llm, focus.browser, glance=glance, events=coming_events)
 
     async def new_mail(since: datetime) -> list[dict[str, Any]]:
         if not await usable(GMAIL_GROUP):

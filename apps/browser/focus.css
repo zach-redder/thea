@@ -115,3 +115,7 @@ li:has(input:checked) span {
     animation: none;
   }
 }
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

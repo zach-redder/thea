@@ -185,8 +185,8 @@ notification on the phone once that's built.
 | POST | `/api/v1/tasks/update` | `{id, ...}` | Change what's sent; `null` clears it |
 | POST | `/api/v1/tasks/settle` | `{id, state}` | `done`, `open` (put back) or `removed` |
 | GET | `/api/v1/focus` | — | The focus session that's on, or `session: null`; `browser`: whether an extension is connected |
-| POST | `/api/v1/focus/start` | `{task_ids, minutes?}` | Start one on up to five open tasks; replaces the one that's on |
-| POST | `/api/v1/focus/end` | — | End it |
+| POST | `/api/v1/focus/start` | `{task_ids, minutes?, hardcore?}` | Start one on up to five open tasks; replaces the one that's on, unless that is a hardcore one (409) |
+| POST | `/api/v1/focus/end` | — | End it; 409 while a hardcore one is locked |
 | POST | `/api/v1/focus/allow` | `{whole_site?}` | What was put away last belongs after all |
 | GET | `/api/v1/stats/summary` | `?range=7d` | Every measure with data (`7d`, `30d`, `90d`, `365d`), with the period before for comparison |
 | GET | `/api/v1/machine` | — | The computer she runs on: processor, memory, disks |

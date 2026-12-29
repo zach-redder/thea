@@ -63,6 +63,7 @@ class BrowserFocus(Message):
     tasks: list[BrowserTask] = Field(default_factory=list)  # of the session, still to do
     others: list[BrowserTask] = Field(default_factory=list)  # what else is for today
     until: datetime | None = None
+    hardcore: bool = False  # he can't end it there
 
     def says(self, other: "BrowserFocus") -> bool:
         """The same as the other, whenever each was made."""

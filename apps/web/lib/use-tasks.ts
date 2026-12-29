@@ -26,7 +26,7 @@ export function useTasks(setData: Dispatch<SetStateAction<TaskList | null>>) {
       await theaApi.settleTask(task.id, state)
       play(state === 'done' ? 'confirm' : state === 'open' ? 'dismiss' : 'remove')
     } catch (err) {
-      setNotice(`${task.title} wasn’t saved. ${errorText(err)}`)
+      setNotice(`${task.title}: ${errorText(err)}`)
     }
     reloadAll() // the order, and whatever else shows it
   }

@@ -556,6 +556,9 @@ class FocusSession(BaseModel):
     started_at: datetime
     until: datetime | None
     kept_out: list[KeptOutItem]  # the newest first
+    hardcore: bool
+    locked: bool  # it can't be ended now
+    free_for: str | None  # the appointment that opened it
 
 
 class FocusResponse(BaseModel):
@@ -566,6 +569,7 @@ class FocusResponse(BaseModel):
 class FocusStartRequest(BaseModel):
     task_ids: list[int] = Field(min_length=1, max_length=5)
     minutes: int | None = Field(default=None, ge=5, le=240)
+    hardcore: bool = False
 
 
 class FocusAllowRequest(BaseModel):

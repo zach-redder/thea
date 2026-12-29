@@ -25,8 +25,17 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.browser import BrowserLink
 from thea_agent.channels.live import LiveChanged, LiveFeed, LiveShow
-from thea_agent.focus.relevance import BROWSERS, app_at_once, page_at_once, page_key, program_of, site_of
-from thea_agent.focus.tasks import Task, TaskBook, TaskError, UnknownTask, from_outside, mark_outside, pick
+from thea_agent.focus.proof import Proof, Sitting
+from thea_agent.focus.relevance import (
+    BROWSERS,
+    app_at_once,
+    page_at_once,
+    page_key,
+    program_of,
+    site_of,
+    worth_opening,
+)
+from thea_agent.focus.tasks import NotYet, Task, TaskBook, TaskError, UnknownTask, from_outside, mark_outside, pick
 from thea_agent.focus.workspace import Opened
 from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.memory.extraction import StructuredLLM
@@ -53,8 +62,18 @@ MAX_TOKENS = 100
 EXAMPLES = 12
 KEPT_OUT_SHOWN = 20
 MAX_TASKS = 5
+UNSAID, SHORTEST_LOCK, LONGEST_LOCK = 50, 10, 240  # minutes, for a hardcore session nobody gave a length
+WATCH_EVERY = timedelta(minutes=1)
+CALENDAR_EVERY = timedelta(minutes=2)
+LEAVE_BEFORE = timedelta(minutes=10)
+CHECK_AGAIN = timedelta(minutes=1)
+CHECKS = 20  # in one session
 
 Kind = Literal["page", "app"]
+
+
+class Locked(ToolFailure):
+    """It's a hardcore session."""
 
 
 class Verdict(BaseModel):
@@ -87,6 +106,12 @@ class FocusState:
     started_at: datetime
     until: datetime | None
     kept_out: list[KeptOut]
+    hardcore: bool = False
+    free_for: str | None = None  # an appointment that opens a hardcore one
+
+    @property
+    def locked(self) -> bool:
+        return self.hardcore and self.free_for is None
 
 
 @cache
@@ -135,6 +160,16 @@ class Focus:
         self.opens: Callable[[Sequence[Task], datetime], Awaitable[Opened]] | None = None  # focus/workspace.py
         self._opening: asyncio.Task[None] | None = None
         protocols.alongside = self._with_protocol
+        self.proof: Proof | None = None
+        tasks.guard = self._guard
+        self._free_for: str | None = None
+        self._brought_back = 0
+        self._checked: dict[int, datetime] = {}
+        self._checks = 0
+        self._checking: set[int] = set()
+        self._watched: datetime | None = None
+        self._asked_calendar: datetime | None = None
+        self._watching: asyncio.Task[None] | None = None
 
     # --- the session
 
@@ -161,7 +196,8 @@ class Focus:
         if on is None:
             return None
         tasks = await self._of(on, self._clock())
-        return FocusState(on.id, tasks, on.started_at, on.until_at, list(self._kept_out)[::-1])
+        kept = list(self._kept_out)[::-1]
+        return FocusState(on.id, tasks, on.started_at, on.until_at, kept, on.hardcore, self._free_for)
 
     async def about(self) -> str | None:
         """What he's working on, in words. None: no session is on."""
@@ -174,18 +210,31 @@ class Focus:
         """What presses most; the list is in that order."""
         return next(iter(await self._tasks.open(now)), None)
 
-    async def start(self, task_ids: Sequence[int], now: datetime, *, minutes: int | None = None) -> FocusState:
+    def _hold(self, on: SessionRow | None) -> None:
+        """Raises if he can't leave this one yet."""
+        if on is not None and on.hardcore and self._free_for is None:
+            raise Locked(
+                "This is a hardcore session. It ends when its time is up or its tasks are really done, not before."
+            )
+
+    async def start(
+        self, task_ids: Sequence[int], now: datetime, *, minutes: int | None = None, hardcore: bool = False
+    ) -> FocusState:
         ids = list(dict.fromkeys(task_ids))[:MAX_TASKS]
-        open_ = {t.id for t in await self._tasks.open(now)}
-        if not ids or not open_.issuperset(ids):
+        open_ = {t.id: t for t in await self._tasks.open(now)}
+        if not ids or not open_.keys() >= set(ids):
             raise UnknownTask
         before = await self._session()
+        self._hold(before)
+        if hardcore and minutes is None:  # nobody is locked in without an end
+            guessed = sum(open_[i].minutes or 0 for i in ids) or UNSAID
+            minutes = min(max(guessed, SHORTEST_LOCK), LONGEST_LOCK)
         await self._spent()
         until = now + timedelta(minutes=minutes) if minutes else None
 
         def write() -> SessionRow:
             with transaction(self._factory) as session:
-                return focus_repo.start(session, ids, at=now, until=until)
+                return focus_repo.start(session, ids, at=now, until=until, hardcore=hardcore)
 
         self._on = await asyncio.to_thread(write)
         self._forget()
@@ -223,7 +272,11 @@ class Focus:
             await asyncio.gather(self._opening, return_exceptions=True)
 
     async def end(self, now: datetime | None = None) -> str:
-        """In words how it went, for her to say or show."""
+        """In words how it went, for her to say or show. A hardcore one can't be ended by asking."""
+        self._hold(await self._session())
+        return await self._over(now)
+
+    async def _over(self, now: datetime | None = None) -> str:
         on = await self._session()
         if on is None:
             return "There's no session on."
@@ -251,6 +304,14 @@ class Focus:
         self._verdicts.clear()
         self._allowed.clear()
         self._kept_out.clear()
+        self._free_for, self._watched, self._asked_calendar = None, None, None
+        self._brought_back = self._checks = 0
+        self._checked.clear()
+        if self._watching is not None:
+            self._watching.cancel()
+        self._watching = None
+        if self.proof is not None:
+            self.proof.forget()
         if self._looking is not None and self._looking is not asyncio.current_task():
             self._looking.cancel()
         self._looking = None
@@ -262,7 +323,9 @@ class Focus:
         """The focus protocol and a session go together, whichever came first."""
         on = await self._session()
         if not begun or protocol.name != PROTOCOL:
-            return await self.end() if on is not None else ""
+            if on is not None and on.hardcore and self._free_for is None:
+                return "The hardcore session stays on."
+            return await self._over() if on is not None else ""
         if on is not None:
             return ""
         best = await self.suggestion(now)
@@ -280,10 +343,91 @@ class Focus:
         left = await self._of(on, now)
         over = now >= min(on.until_at or on.started_at + LONGEST, on.started_at + LONGEST)
         if over or not left:
-            said = await self.end(now)
+            said = await self._over(now)
             await self._note("Focus", said if left else f"All done. {said}", "focus")
             return
+        if on.hardcore:
+            await self._mind(on, now)
         await self._tell()
+
+    # --- hardcore
+
+    async def _mind(self, on: SessionRow, now: datetime) -> None:
+        if self.proof is None:
+            return
+        if self._watched is None or now - self._watched >= WATCH_EVERY:
+            self._watched = now
+            if self._watching is None or self._watching.done():
+                self._watching = asyncio.create_task(self.watch())
+        if self._asked_calendar is None or now - self._asked_calendar >= CALENDAR_EVERY:
+            self._asked_calendar = now
+            before, self._free_for = self._free_for, await self.proof.appointment(on, now, ahead=LEAVE_BEFORE)
+            if self._free_for is not None and before is None:
+                await self._note("Focus", f"{self._free_for} is coming up. You can end the session for it.", "focus")
+            if self._free_for != before:
+                self._live.publish(LiveChanged(area=GROUP))
+
+    async def watch(self) -> None:
+        """Keeps the last look at the work, for when he says it's done."""
+        front = self._front
+        if self.proof is None or front is None or self._since is None or not worth_opening(front.kind, front.target):
+            return
+        try:
+            await self.proof.look(front.kind == "page", self._clock())
+        except Exception as err:  # nobody waits for this
+            logger.warning("couldn't look at the work (%s)", type(err).__name__)
+
+    async def _guard(self, task_id: int, what: str, now: datetime, said: str | None) -> None:
+        """In a hardcore session its tasks are done when they are, and stay what they were."""
+        on = await self._session()
+        if on is None or not on.hardcore or self._free_for is not None or task_id not in on.task_ids:
+            return
+        task = next((t for t in await self._of(on, now) if t.id == task_id), None)
+        if task is None:  # done already
+            return
+        if what == "removed":
+            raise TaskError("Not in a hardcore session: this task is what it's about.")
+        if what == "changed":
+            raise TaskError("In a hardcore session the task stays as it is.")
+        if self.proof is None:
+            return
+        last = self._checked.get(task_id)
+        if task_id in self._checking:
+            raise NotYet("I'm still looking at it.")
+        if self._checks >= CHECKS or (not said and last is not None and now - last < CHECK_AGAIN):
+            raise NotYet("I just looked. Keep going, and ask again in a minute or tell me what you did.")
+        self._checking.add(task_id)
+        self._checked[task_id] = now
+        self._checks += 1
+        try:
+            await self._spent_so_far()
+            await self.watch()
+            out = len({k.front.key for k in self._kept_out})
+            check = await self.proof.check(task, Sitting(on, out, self._brought_back), now, said)
+        finally:
+            self._checking.discard(task_id)
+        if not check.done:
+            why = check.why or "It doesn't look done."
+            raise NotYet(f"Not yet. {why} If I missed something, tell me what you did.")
+
+    async def done_there(self, task_id: int) -> None:
+        """He checked one off in the browser."""
+        now = self._clock()
+        try:
+            await self._tasks.settle(task_id, "done", now)
+        except NotYet as err:
+            await self._note("Focus", str(err), "focus")
+        except TaskError:  # gone in the meantime
+            pass
+        else:
+            await self.fire(now)
+        await self.browser.send(self.browser.told)  # the page shows it checked; it may not be
+
+    async def _spent_so_far(self) -> None:
+        counting = self._since is not None
+        await self._spent()
+        if counting:
+            self._since = self._clock()
 
     async def _tell(self) -> None:
         on = await self._session()
@@ -295,7 +439,13 @@ class Focus:
             by_id = {t.id: t for t in open_}
             mine = [by_id[i] for i in on.task_ids if i in by_id]
             others = [t for t in open_ if t.pressing and t.id not in on.task_ids]
-            focus = BrowserFocus(on=True, tasks=_short(mine), others=_short(others), until=on.until_at)
+            focus = BrowserFocus(
+                on=True,
+                tasks=_short(mine),
+                others=_short(others),
+                until=on.until_at,
+                hardcore=on.hardcore and self._free_for is None,
+            )
         if await self.browser.tell(focus):
             self._live.publish(LiveChanged(area=GROUP))
 
@@ -436,15 +586,31 @@ class Focus:
 
     async def fine(self, url: str, title: str, *, whole_site: bool = False) -> None:
         """A page belongs after all."""
-        key = page_key(url)
+        key, on = page_key(url), await self._session()
+        if on is not None and on.hardcore:
+            if await self._plainly_off(on, Front("page", url, title, key)):
+                await self._note("Focus", "Not in a hardcore session. That one can wait.", "focus")
+                return
+            self._brought_back += 1
+            whole_site = False
         self._allowed.add(("page", key))
         await self._rule("site" if whole_site else "page", site_of(url) if whole_site else key, title, True)
+
+    async def _plainly_off(self, on: SessionRow, front: Front) -> bool:
+        """A feed, a game, streaming: nothing one could be wrong about."""
+        words = [f"{t.title} {t.project or ''}" for t in await self._of(on, self._clock())]
+        if front.kind == "page":
+            return page_at_once(front.target, front.title, words) is False
+        return app_at_once(front.target, front.title, front.game, words) is False
 
     async def fine_last(self, *, whole_site: bool = False) -> str | None:
         """What was kept out last belongs after all. What it was, if there was anything."""
         if not self._kept_out:
             return None
-        front = self._kept_out.pop().front
+        front, on = self._kept_out[-1].front, await self._session()
+        if on is not None and on.hardcore and await self._plainly_off(on, front):
+            raise Locked("Not in a hardcore session. That one can wait.")
+        self._kept_out.pop()
         if front.kind == "page":
             await self.fine(front.target, front.title, whole_site=whole_site)
         else:
@@ -528,9 +694,12 @@ def focus_tools(focus: Focus, book: TaskBook) -> list[ToolSpec]:
             if best is None:
                 raise ToolFailure("The task list is empty. Ask what they want to work on.")
             chosen = [best]
-        state = await focus.start([t.id for t in chosen], ctx.now, minutes=args.get("minutes"))
+        hard, ids = args.get("hardcore") is True, [t.id for t in chosen]
+        state = await focus.start(ids, ctx.now, minutes=args.get("minutes"), hardcore=hard)
         mark_outside(ctx, state.tasks, "focus_start")
         end = f" until {state.until.astimezone(ZoneInfo(ctx.timezone or 'UTC')):%H:%M}" if state.until else ""
+        if state.hardcore:
+            end += ", hardcore: nothing ends it before that but the work being done"
         missing = "" if focus.browser.connected else " The browser extension isn't connected, so tabs stay open."
         return f"Started{end}, on: {'; '.join(t.title for t in state.tasks)}.{missing}"
 
@@ -581,6 +750,11 @@ def focus_tools(focus: Focus, book: TaskBook) -> list[ToolSpec]:
                         "maxItems": MAX_TASKS,
                     },
                     "minutes": {"type": "integer", "minimum": 5, "maximum": 240, "description": "Only if he says."},
+                    "hardcore": {
+                        "type": "boolean",
+                        "description": "Only if he asks for hardcore or to be locked in: he can't end it then until "
+                        "the time is up or the task is really done.",
+                    },
                 },
             },
             handler=start,

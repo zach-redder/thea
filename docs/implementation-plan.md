@@ -565,6 +565,7 @@ Design: [focus.md](focus.md), [ADR 0037](decisions/0037-tasks-and-focus.md).
 - [x] Tasks found in connected accounts, notes and open pages (0.20.0).
 - [ ] Test: which monitor he's looking at. Built (`just try-gaze`, [focus.md](focus.md#eyes-phases-5-and-6)). Needs Zach at the webcam.
 - [ ] That as a signal in a session.
+- [x] Hardcore sessions: over when the time is up or the task is really done ([focus.md](focus.md#hardcore), 0.21.0).
 - *Accept:* a session on a task starts and opens its workspace; distracting tabs become the task list while relevant ones stay; tasks work
   with nothing connected; the monitor is right at least 95% of the time.
 

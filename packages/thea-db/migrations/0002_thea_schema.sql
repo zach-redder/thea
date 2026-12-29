@@ -201,7 +201,8 @@ CREATE TABLE thea.focus_sessions (
     task_ids INTEGER[] NOT NULL,
     started_at TIMESTAMPTZ NOT NULL,
     until_at TIMESTAMPTZ,
-    ended_at TIMESTAMPTZ
+    ended_at TIMESTAMPTZ,
+    hardcore BOOLEAN NOT NULL
 );
 
 -- What a focus session was spent in: programs and pages

@@ -235,6 +235,7 @@ class FocusSessions(Base):
     started_at = Column(DateTime(timezone=True), nullable=False)
     until_at = Column(DateTime(timezone=True))
     ended_at = Column(DateTime(timezone=True))
+    hardcore = Column(Boolean, nullable=False)
 
 
 class FocusUses(Base):

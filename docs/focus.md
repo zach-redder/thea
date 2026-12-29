@@ -31,7 +31,7 @@ Why it's built this way: [ADR 0037](decisions/0037-tasks-and-focus.md).
 rule, up to five if he picks several; naming one that isn't on the list puts it there. Code: `focus/session.py`.
 
 - **It goes with the "focus" protocol.** Starting or ending one does the same to the other. It isn't ended by which program he's in.
-- **It ends** when he says so, when its tasks are done, when the time is up, or after four hours. It survives a restart.
+- **It ends** when he says so (not a [hardcore](#hardcore) one), when its tasks are done, when the time is up, or after four hours. It survives a restart.
 - **What's in front** comes from the browser extension (address and title of the page) and from the desktop app (the program, also when no
   extension is connected). Neither is judged outside a session.
 
@@ -86,6 +86,25 @@ is open, never out loud, at most every five minutes unless it's urgent. She goes
 page. "Not now" stops it for an hour; Settings, "sees what I'm doing", for good.
 
 "What does this page say about ..." works any time: `page_read`.
+
+### Hardcore
+
+"Lock me in on the essay for an hour", or Hardcore next to the length in the app. Then it's over when the time is up or the task is really done,
+and by nothing else he does in THEA (`focus/session.py`, `_hold` and `_guard`; `focus/proof.py`).
+
+- **No way out:** ending it by button, voice, browser or another protocol; starting another session; removing the task or changing what it is.
+  Feeds, streaming and games can't be called fine, and no site can be allowed for good. It survives a restart.
+- **It always has an end:** the length he gives, or the task's guess, or 50 minutes. Four hours at most.
+- **Checking a task off is looked at first** by the default model (`proof.md`), with: the time in this and earlier sessions against the guess; where it
+  went; distractions and what was brought back; the page and the window as last seen; what's on the calendar; what he says he did. "Not yet"
+  comes with what's missing. Telling her what he did gets another look at once, otherwise it's one a minute, 20 a session.
+- **What leaves no trace** (a call, a book, paper) is judged by the time and what he says.
+- **An appointment opens it:** ten minutes before one, or once one that began after the session is running, he can end it. All-day, declined and
+  "free" ones don't count.
+- **Without the model** half the guessed time is enough (30 minutes without a guess).
+- The last look (three pages, one picture, once a minute) is only in memory, and gone when the session ends. The picture needs "sees what I'm doing" on.
+- It holds THEA, not the PC: quitting her, removing the extension, switching her off or private mode always work. In private mode nothing is
+  looked at and time alone decides. A task finished in the account it came from is done here too.
 
 ### What's kept
 

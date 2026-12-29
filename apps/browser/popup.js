@@ -13,7 +13,7 @@ async function draw() {
   if (!state) return
   $('status').textContent = words(state)
   $('pair').hidden = state.paired
-  $('end').hidden = !state.focus.on
+  $('end').hidden = !state.focus.on || Boolean(state.focus.hardcore)
 }
 
 $('pair').addEventListener('submit', async (event) => {

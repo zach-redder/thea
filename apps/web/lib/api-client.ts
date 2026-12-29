@@ -235,6 +235,12 @@ export type FocusSession = {
   until: string | null
   /** What didn't belong, the newest first. */
   keptOut: { title: string; why: string; at: string }[]
+  /** It ends when the time is up or the tasks are really done. */
+  hardcore: boolean
+  /** It can't be ended now. */
+  locked: boolean
+  /** The appointment that opened a hardcore one. */
+  freeFor: string | null
 }
 
 export type Focus = {
@@ -735,8 +741,8 @@ export const theaApi = {
   settleTask: (id: number, state: TaskState) =>
     request<Task>('POST', '/api/v1/tasks/settle', { id, state }),
   focus: () => request<Focus>('GET', '/api/v1/focus'),
-  startFocus: (taskIds: number[], minutes: number | null) =>
-    request<Focus>('POST', '/api/v1/focus/start', { taskIds, minutes }),
+  startFocus: (taskIds: number[], minutes: number | null, hardcore = false) =>
+    request<Focus>('POST', '/api/v1/focus/start', { taskIds, minutes, hardcore }),
   endFocus: () => request<Focus>('POST', '/api/v1/focus/end'),
   /** What was put away last belongs after all. */
   allowFocus: () => request<Focus>('POST', '/api/v1/focus/allow', {}),

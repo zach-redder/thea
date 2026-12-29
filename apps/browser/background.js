@@ -59,8 +59,8 @@ async function heard(message) {
   }
 }
 
-async function set({ on, tasks, others, until }) {
-  const focus = { on, tasks, others, until }
+async function set({ on, tasks, others, until, hardcore }) {
+  const focus = { on, tasks, others, until, hardcore: Boolean(hardcore) }
   await chrome.storage.session.set({ focus })
   chrome.runtime.sendMessage({ focus }).catch(() => {}) // no page is open to hear it
 }
