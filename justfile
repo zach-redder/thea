@@ -27,6 +27,10 @@ vision:
 eyes-model:
     uv run python services/vision/scripts/get_model.py
 
+# Three minutes at the webcam: can it tell which monitor you look at? (docs/focus.md)
+try-gaze:
+    uv run --no-sync --with mediapipe==0.10.21 python services/vision/scripts/try_gaze.py
+
 # Download the 25 MB model that tells voices apart, for the computer with the room microphone (ADR 0019)
 voice-model:
     uv run python services/voice/scripts/get_speaker_model.py

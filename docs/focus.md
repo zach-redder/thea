@@ -9,7 +9,7 @@ Why it's built this way: [ADR 0037](decisions/0037-tasks-and-focus.md).
 | 2 | Focus sessions; off-task tabs and apps | built |
 | 3 | Opening what a task needs | built |
 | 4 | Help while he works; tasks found in connected accounts | built |
-| 5 | Which monitor he's looking at: a test | planned |
+| 5 | Which monitor he's looking at: a test | ready to run |
 | 6 | That as a signal in a session | planned |
 
 ## Tasks
@@ -114,3 +114,14 @@ She puts what she finds on the list by herself and says so in a note (not during
 
 Frames stay in the memory of `services/vision` and go nowhere, not even as the still of [ADR 0035](decisions/0035-eyes-in-the-room.md),
 which has its own switch. Phase 6 only starts if the test names the right monitor at least 95% of the time.
+
+The test, about three minutes (`just try-gaze`, or):
+
+    uv run --no-sync --with mediapipe==0.10.21 python services/vision/scripts/try_gaze.py
+
+- Dots on both monitors: sitting as usual, moved left, moved right. That's the calibration. Then 20 dots as usual, 20 sitting
+  differently, and a look at the phone. It says how often it was right, by half seconds.
+- `thea_vision/gaze.py` learns the place on the desktop from where the head is, where it points, and the irises. Without moving
+  during calibration it can't tell what leaning does: on a simulated person that was 83% right after a shift, with it over 95%.
+- **MediaPipe stays at 0.10.21.** From 1.x on, the Python package reports its use to Google and has no switch for it.
+- So far it's only tested on a simulated person and a sample photo. What counts is Zach at the webcam.
