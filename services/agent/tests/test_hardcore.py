@@ -8,6 +8,7 @@ from uuid import UUID
 
 import pytest
 from connector_fakes import CTX, by_name
+from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 from test_focus import FEED, NOW, Desk, Set, desk, go  # noqa: F401 -- desk is a fixture
 
@@ -17,7 +18,9 @@ from thea_agent.focus.session import Focus, Locked, focus_tools
 from thea_agent.focus.tasks import NotYet, Task, TaskBook, TaskError, task_tools
 from thea_agent.integrations.google_calendar import Event
 from thea_agent.llm.claude_client import LLMUnavailable
+from thea_agent.runtime import switches
 from thea_contracts import BrowserText
+from thea_db.db import transaction
 
 DOC = ("https://docs.example.com/kites", "Kites - Docs")
 
@@ -201,3 +204,37 @@ async def test_an_ordinary_session_ends_as_ever(hard: Hard) -> None:
     await hard.book.settle(task.id, "done", NOW)
     assert hard.judge.asked == []
     assert "over" in await hard.focus.end()
+
+
+def _set(factory: sessionmaker[Session], *, looks: bool = True, private: bool = False) -> None:
+    with transaction(factory) as session:
+        switches.switch(session, switches.LOOKS, looks, at=NOW)
+        session.execute(text("UPDATE thea.config SET privacy_mode = :p"), {"p": private})
+
+
+async def test_with_looking_off_no_page_is_read(hard: Hard, db_session_factory: sessionmaker[Session]) -> None:
+    _set(db_session_factory, looks=False)
+    [task] = await hard.lock()
+    await go(hard.focus, DOC)
+    await hard.focus.watch()
+    with pytest.raises(NotYet):
+        await hard.book.settle(task.id, "done", hard.later(9))
+    said = str(hard.judge.asked[0])
+    assert "Kites fly." not in said and "UElD" not in said
+
+
+@pytest.mark.parametrize("change", [{"looks": False}, {"private": True}])
+async def test_switching_it_off_forgets_what_was_seen(
+    hard: Hard, db_session_factory: sessionmaker[Session], change: dict[str, bool]
+) -> None:
+    [task] = await hard.lock()
+    await go(hard.focus, DOC)
+    await hard.focus.watch()
+    await go(hard.focus, FEED)  # nothing worth a look any more
+    _set(db_session_factory, **change)
+    with pytest.raises(NotYet):
+        await hard.book.settle(task.id, "done", hard.later(9))
+    _set(db_session_factory)
+    with pytest.raises(NotYet):  # back on, and still gone
+        await hard.book.settle(task.id, "done", hard.later(12))
+    assert hard.judge.asked and all("Kites fly." not in str(a) and "UElD" not in str(a) for a in hard.judge.asked)

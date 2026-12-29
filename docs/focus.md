@@ -102,7 +102,8 @@ and by nothing else he does in THEA (`focus/session.py`, `_hold` and `_guard`; `
 - **An appointment opens it:** ten minutes before one, or once one that began after the session is running, he can end it. All-day, declined and
   "free" ones don't count.
 - **Without the model** half the guessed time is enough (30 minutes without a guess).
-- The last look (three pages, one picture, once a minute) is only in memory, and gone when the session ends. The picture needs "sees what I'm doing" on.
+- The last look (three pages, one picture, once a minute) is only in memory, and gone when the session ends. Both need "sees what I'm doing" on; switching
+  that off, or private mode on, forgets them, at the next look or check at the latest.
 - It holds THEA, not the PC: quitting her, removing the extension, switching her off or private mode always work. In private mode nothing is
   looked at and time alone decides. A task finished in the account it came from is done here too.
 

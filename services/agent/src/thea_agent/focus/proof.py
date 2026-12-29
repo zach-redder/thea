@@ -24,6 +24,7 @@ from thea_agent.focus.tasks import Task
 from thea_agent.integrations.google_calendar import Event
 from thea_agent.llm.claude_client import LLMUnavailable
 from thea_agent.memory.extraction import StructuredLLM
+from thea_agent.runtime import switches
 from thea_agent.runtime.context_builder import ClaudeRequest, clean_awareness_text
 from thea_db.db import transaction
 from thea_db.repositories import config_repo, focus_repo
@@ -93,8 +94,8 @@ class Proof:
 
     async def look(self, page: bool, now: datetime) -> None:
         """At the work that's in front."""
-        config = await asyncio.to_thread(self._config)
-        if config is None or config.privacy_mode:
+        if not await asyncio.to_thread(self._may_look):
+            self.forget()
             return
         if page and (seen := await self._browser.read()) is not None:
             self._pages.pop(seen.url, None)  # the newest last
@@ -124,6 +125,8 @@ class Proof:
                 return config_repo.get_config(db), focus_repo.uses(db, session.row.id), before
 
         config, uses, before = await asyncio.to_thread(read)
+        if not await asyncio.to_thread(self._may_look):  # switched off since it was seen
+            self.forget()
         minutes = round((now - session.row.started_at).total_seconds() / 60)
         model = config.default_model if config is not None and not config.privacy_mode else None
         if config is not None and model is not None:
@@ -141,9 +144,11 @@ class Proof:
             return Check(done=True, why="")
         return Check(done=False, why=f"I can't look at it right now, and {minutes} min is short for this.")
 
-    def _config(self) -> ConfigSnapshot | None:
+    def _may_look(self) -> bool:
+        """The switch for seeing what's in the window covers its text too, and private mode everything."""
         with transaction(self._factory) as session:
-            return config_repo.get_config(session)
+            config = config_repo.get_config(session)
+            return config is not None and not config.privacy_mode and switches.is_on(session, switches.LOOKS)
 
     def _request(
         self,

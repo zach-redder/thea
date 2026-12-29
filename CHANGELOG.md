@@ -6,6 +6,12 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.21.1 (2026-12-29)
+
+- In a hardcore session she no longer reads the page you're on when "sees what I'm doing" is off. Switching that off, or private mode on, also makes
+  her forget what she had already seen in the session.
+- The webcam test takes every picture and learns what looking away is.
+
 ## 0.21.0 (2026-12-28)
 
 - **Hardcore focus sessions.** Tick Hardcore next to the length, or say "lock me in on ... for an hour". You can't end one: not with the button,
