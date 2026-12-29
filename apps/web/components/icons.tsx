@@ -4,6 +4,7 @@ import type { SVGProps } from 'react'
 const PATHS = {
   talk: 'M12 3v18M7.5 7.5v9M16.5 7.5v9M3 10.5v3M21 10.5v3',
   today: 'M12 3a9 9 0 1 0 9 9M12 7v5l3.5 2M16.5 3.6a9 9 0 0 1 3.9 3.9',
+  tasks: 'M4 6.5l1.5 1.5L8.5 5M12 6.5h8M4 12.5l1.5 1.5L8.5 11M12 12.5h8M5 18.5h2M12 18.5h8',
   habits: 'M4 12.5l4.5 4.5L20 6M20 12v0a8 8 0 1 1-5-7.4',
   home: 'M3.5 11.5 12 4l8.5 7.5M6 9.5V20h12V9.5M10 20v-5.5h4V20',
   stats: 'M4 20V10M9.3 20V4M14.6 20v-7M20 20V8',

@@ -55,6 +55,10 @@ def words(day: Today, *, imperial: bool) -> str:
     if day.reminders:
         more = f" and {len(day.reminders) - 1} more" if len(day.reminders) > 1 else ""
         parts.append(f"Don't forget: {day.reminders[0].text}{more}.")
+    if day.tasks:
+        first = day.tasks[0].title
+        many = f"{len(day.tasks)} tasks for today, first {first}."
+        parts.append(many if len(day.tasks) > 1 else f"One task for today: {first}.")
     if due := sum(1 for h in day.habits if h.stats.due and not h.stats.today):
         parts.append(f"{due} {'habit' if due == 1 else 'habits'} to do.")
     parts += day.news[:1]

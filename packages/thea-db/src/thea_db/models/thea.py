@@ -1,7 +1,7 @@
 # Auto-generated from THEA DB.xlsx via app/schema_reader.py. Do not hand-edit; re-run generate_models.py.
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import ARRAY, Boolean, Column, DateTime, Integer, Numeric, Text, Time
+from sqlalchemy import ARRAY, Boolean, Column, Date, DateTime, Integer, Numeric, Text, Time
 from sqlalchemy.dialects.postgresql import JSONB
 
 from thea_db.models.base import Base
@@ -203,3 +203,24 @@ class Phrases(Base):
     request = Column(Text, nullable=False)
     on_button = Column(Boolean)
     created_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class Tasks(Base):
+    __tablename__ = "tasks"
+    __table_args__ = {"schema": "thea"}
+
+    id = Column(Integer, primary_key=True)
+    title = Column(Text, nullable=False)
+    notes = Column(Text)
+    project = Column(Text)
+    due_on = Column(Date)
+    repeats = Column(Text)
+    important = Column(Boolean, nullable=False)
+    minutes = Column(Integer)
+    done_on = Column(Date)
+    closed_at = Column(DateTime(timezone=True))
+    source = Column(Text, nullable=False)
+    source_id = Column(Text)
+    source_url = Column(Text)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    updated_at = Column(DateTime(timezone=True))

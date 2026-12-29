@@ -51,7 +51,12 @@ STEPS = {
     "desktop_windows": "the windows",
     "show_on_screen": "the screen",
 }
-PANELS = {"day": "your day", "habits": "your habits", "pc": "how the PC is doing"}  # these fill themselves in
+PANELS = {
+    "day": "your day",
+    "tasks": "your tasks",
+    "habits": "your habits",
+    "pc": "how the PC is doing",
+}  # these fill themselves in
 WINDOWS = {"clear", "restore", "focus", "minimize", "maximize"}  # not closing: something may be unsaved
 
 _START = re.compile(
@@ -492,8 +497,8 @@ def protocol_tools(protocols: Protocols) -> list[ToolSpec]:
             "Make a protocol, or replace the one with that name, when they describe how things should be for something "
             f'they do ("when I say game time..."). For every light use the device "{LIGHTS}". Give end the steps that '
             "undo start, like restore after clear. "
-            "show_on_screen can show day, habits or pc. With offer_for you ask by yourself whether to start it when "
-            "they open one of those.",
+            "show_on_screen can show day, tasks, habits or pc. With offer_for you ask by yourself whether to start it "
+            "when they open one of those.",
             {
                 "type": "object",
                 "properties": {

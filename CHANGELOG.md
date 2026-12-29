@@ -6,6 +6,14 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.16.0 (2026-12-28)
+
+- **Tasks.** She keeps your task list herself: "add write the intro for Friday", "what's left today", "the intro is done". Nothing has
+  to be connected.
+- Daily tasks come back by themselves, every day, on weekdays or on days you pick. A missed one doesn't pile up.
+- A Tasks page, tasks on Today and on the talk page, and a list in the hologram ("show me my tasks"). Habits moved under More.
+- What's due is in the morning brief, the evening wrap-up, the start-up report and the workshop of its project.
+
 ## 0.15.0 (2026-12-27)
 
 - **Models in the air.** "Show me a V8 engine", "how is a Saturn V built?", "show me my computer": she builds it in 3D. Turn it, make it

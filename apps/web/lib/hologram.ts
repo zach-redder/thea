@@ -30,7 +30,7 @@ export type View =
       look: 'facts' | 'steps' | 'bars'
       rows: { label: string; value: string; amount: number | null }[]
     }
-  | { kind: 'instrument'; name: 'day' | 'habits' | 'pc' | 'pc_model' }
+  | { kind: 'instrument'; name: 'day' | 'tasks' | 'habits' | 'pc' | 'pc_model' }
   | { kind: 'model'; title: string; parts: Part[] }
   | WorkshopView
 

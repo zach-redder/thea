@@ -47,7 +47,7 @@ export function Readouts() {
   const broken = tiles.filter((p) => p.health === 'problem')
 
   return (
-    <ul className="grid grid-cols-2 gap-3 2xl:grid-cols-4">
+    <ul className="grid grid-cols-2 gap-3 2xl:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
       <Readout
         href="/today"
         icon="today"
@@ -63,12 +63,20 @@ export function Readouts() {
         }
         lit={Boolean(running)}
       />
+      {reminder && (
+        <Readout
+          href="/today"
+          icon="bell"
+          label={day.reminders.length > 1 ? `${day.reminders.length} reminders` : 'Reminder'}
+          value={`${formatTime(reminder.dueAt)} ${reminder.text}`}
+          lit={Date.parse(reminder.dueAt) <= time}
+        />
+      )}
       <Readout
-        href="/today"
-        icon="bell"
-        label={day.reminders.length > 1 ? `${day.reminders.length} reminders` : 'Reminder'}
-        value={reminder ? `${formatTime(reminder.dueAt)} ${reminder.text}` : 'None set'}
-        lit={Boolean(reminder && Date.parse(reminder.dueAt) <= time)}
+        href="/tasks"
+        icon="tasks"
+        label={day.tasks.length > 1 ? `${day.tasks.length} tasks for today` : 'Task for today'}
+        value={day.tasks[0]?.title ?? 'All clear'}
       />
       <Readout
         href="/habits"

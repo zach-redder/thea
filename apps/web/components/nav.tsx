@@ -16,10 +16,11 @@ type Item = { href: string; label: string; icon: IconName }
 const MAIN: Item[] = [
   { href: '/', label: 'Talk', icon: 'talk' },
   { href: '/today', label: 'Today', icon: 'today' },
-  { href: '/habits', label: 'Habits', icon: 'habits' },
+  { href: '/tasks', label: 'Tasks', icon: 'tasks' },
   { href: '/home', label: 'Home', icon: 'home' },
 ]
 const REST: Item[] = [
+  { href: '/habits', label: 'Habits', icon: 'habits' },
   { href: '/stats', label: 'Stats', icon: 'stats' },
   { href: '/life', label: 'Life log', icon: 'life' },
   { href: '/about', label: 'About you', icon: 'about' },

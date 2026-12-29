@@ -140,6 +140,11 @@ Rooms, devices, items, collections
 | `environment.locations` | Frequented places including coffee shops, gym, work and favourite spots | `id`, `name`, `category`, `address`, `neighborhood`, `city`, `visit_frequency`, `favorite`, `notes`, `embedding`, `updated_at` |
 | `environment.vehicles` | Car info, service history, oil changes, tire rotations and upcoming maintenance | `id`, `make`, `model`, `year`, `vin`, `license_plate`, `mileage`, `last_oil_change`, `last_tire_rotation`, `next_service_due`, `insurance_provider`, `insurance_policy`, `notes`, `updated_at` |
 
+## Tasks
+
+- `thea.tasks`: what Zach has to do, one-time and daily ([focus.md](focus.md)). Open while `closed_at` is empty; `done_on` is the local
+  day it was last checked off. `source` and `source_id` keep something found in an account from coming in twice.
+
 ## Notifications and reminders
 
 - `thea.push_subscriptions`: one row per browser or installed app that turned

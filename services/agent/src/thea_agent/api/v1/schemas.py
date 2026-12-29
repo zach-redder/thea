@@ -485,6 +485,66 @@ class ReminderDone(BaseModel):
     done: bool
 
 
+TaskState = Literal["open", "done", "removed"]
+
+
+class TaskItem(BaseModel):
+    id: int
+    title: str
+    notes: str | None
+    project: str | None
+    due_on: date | None
+    repeats: str | None
+    important: bool
+    minutes: int | None
+    state: TaskState
+    pressing: bool  # for today: due, overdue, or one of its days
+    late: bool
+    source: str
+    source_url: str | None
+
+
+class TaskListRequest(BaseModel):
+    search: str | None = Field(default=None, max_length=200)
+
+
+class TaskListResponse(BaseModel):
+    """Everything open at once: it's one person's list, and it has a limit."""
+
+    today: date
+    items: list[TaskItem]
+    resting: list[TaskItem]  # daily ones that aren't for today
+    done: list[TaskItem]  # today
+
+
+class TaskCreateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200, pattern=r"\S")
+    notes: str | None = Field(default=None, max_length=1000)
+    project: str | None = Field(default=None, max_length=100)
+    due_on: date | None = None
+    repeats: str | None = Field(default=None, max_length=60)
+    important: bool = False
+    minutes: int | None = Field(default=None, ge=1, le=1440)
+
+
+class TaskUpdateRequest(BaseModel):
+    """Only what's sent changes; null clears it."""
+
+    id: int
+    title: str = Field(default="", max_length=200)
+    notes: str | None = Field(default=None, max_length=1000)
+    project: str | None = Field(default=None, max_length=100)
+    due_on: date | None = None
+    repeats: str | None = Field(default=None, max_length=60)
+    important: bool = False
+    minutes: int | None = Field(default=None, ge=1, le=1440)
+
+
+class TaskSettleRequest(BaseModel):
+    id: int
+    state: TaskState
+
+
 class TodayResponse(BaseModel):
     date: date
     timezone: str
@@ -492,6 +552,7 @@ class TodayResponse(BaseModel):
     habits: list[HabitItem]  # due today, or already logged today
     news: list[str]
     reminders: list[ReminderItem]  # due today or overdue, until ticked off
+    tasks: list[TaskItem]  # still to do today, the most pressing first
 
 
 MemoryStatus = Literal["active", "superseded", "forgotten"]

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from thea_agent.channels.push import Note
 from thea_agent.core.config import Settings
+from thea_agent.focus.tasks import Task
 from thea_agent.scheduler.brief import WINDOW, MorningBrief, words
 from thea_agent.stats.aggregators import HabitStats
 from thea_agent.stats.habits import Habit
@@ -56,6 +57,15 @@ async def brief(db_session: Session, db_session_factory: sessionmaker[Session], 
     phone = Phone()
     yield MorningBrief(View(), phone, db_session_factory, redis), phone
     await redis.aclose()
+
+
+async def test_tasks_for_today_are_in_it() -> None:
+    def task(title: str) -> Task:
+        return Task(1, title, None, None, DAY, None, False, None, "open", True, False, "zach", None)
+
+    assert "One task for today: Write the intro." in words(today(tasks=[task("Write the intro")]), imperial=False)
+    two = words(today(tasks=[task("Write the intro"), task("Sew the tail")]), imperial=False)
+    assert "2 tasks for today, first Write the intro." in two
 
 
 async def test_it_comes_once_at_the_chosen_time(brief: tuple[MorningBrief, Phone]) -> None:

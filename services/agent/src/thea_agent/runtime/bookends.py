@@ -126,6 +126,8 @@ def picture(
         areas["calendar"] = calendar
     if day.reminders:
         areas["reminders"] = [f"Due today or overdue: {r.text}" for r in day.reminders]
+    if day.tasks:
+        areas["tasks"] = [f"{'Overdue' if t.late else 'For today'}: {t.title}" for t in day.tasks[:MOST_ROWS]]
     if day.habits:
         done = [h.name for h in day.habits if h.stats.today]
         left = [h.name for h in day.habits if h.stats.due and not h.stats.today]

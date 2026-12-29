@@ -20,6 +20,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
+from thea_agent.focus.tasks import Task
 from thea_agent.integrations.github import PullRequest
 from thea_agent.integrations.google_calendar import Event
 from thea_agent.runtime.jobs import Job
@@ -108,6 +109,7 @@ class Sources:
     find: Callable[[Sequence[str], datetime], Awaitable[list[str]]]
     open: Callable[[str, datetime], Awaitable[bool]]
     reminders: Callable[[], Awaitable[Sequence[tuple[str, datetime]]]]
+    tasks: Callable[[], Awaitable[Sequence[Task]]]
     jobs: Callable[[], Sequence[Job]]
     stats: StatsBook
 
@@ -331,7 +333,9 @@ class Workshop:
 
     async def _at_hand(self, topic: _Topic, now: datetime) -> list[Panel]:
         found = await asyncio.gather(
-            self._try(self._memories(topic, now), SOURCE_S), self._try(self._reminders(topic), SOURCE_S)
+            self._try(self._tasks(topic), SOURCE_S),
+            self._try(self._memories(topic, now), SOURCE_S),
+            self._try(self._reminders(topic), SOURCE_S),
         )
         jobs = [
             WorkshopRow(label=j.title, value=j.state, at=j.started_at)
@@ -348,6 +352,11 @@ class Workshop:
     async def _memories(self, topic: _Topic, now: datetime) -> Panel | None:
         rows = [WorkshopRow(label=text, at=at) for text, at in await self._sources.recall(topic.title, now)]
         return Panel(id="memories", title="What I remember", look="list", rows=rows[:MOST_ROWS]) if rows else None
+
+    async def _tasks(self, topic: _Topic) -> Panel | None:
+        found = [t for t in await self._sources.tasks() if self._about(topic, f"{t.title} {t.project or ''}")]
+        rows = [WorkshopRow(label=t.title, value="Important" if t.important else "", at=t.due_on) for t in found]
+        return Panel(id="tasks", title="Tasks", look="list", rows=rows[:MOST_ROWS]) if rows else None
 
     async def _reminders(self, topic: _Topic) -> Panel | None:
         rows = [WorkshopRow(label=t, at=at) for t, at in await self._sources.reminders() if self._about(topic, t)]

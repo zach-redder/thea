@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 
 import { DayDial } from '@/components/day-dial'
 import { HabitRing } from '@/components/habit-ring'
+import { TaskRow } from '@/components/task-row'
 import { ComputerModel, Model } from '@/components/hologram/model'
 import { Icon } from '@/components/icons'
 import { JobCard } from '@/components/job-card'
@@ -12,6 +13,7 @@ import { theaApi } from '@/lib/api-client'
 import { formatDay, formatTime } from '@/lib/dates'
 import type { Shape, View } from '@/lib/hologram'
 import { useHabitLog } from '@/lib/use-habit-log'
+import { useTasks } from '@/lib/use-tasks'
 import { useJobs } from '@/lib/use-jobs'
 import { useLoaded } from '@/lib/use-loaded'
 import { useNow } from '@/lib/use-now'
@@ -42,6 +44,7 @@ export function Instrument({
       return <Sheet {...shape} />
     case 'instrument':
       if (shape.name === 'pc_model') return <ComputerModel scale={scale} />
+      if (shape.name === 'tasks') return <Tasks />
       return shape.name === 'pc' ? <Pc /> : shape.name === 'day' ? <Day /> : <Habits />
     case 'model':
       return <Model title={shape.title} parts={shape.parts} scale={scale} />
@@ -307,9 +310,33 @@ function Day() {
               : minutes < 60
                 ? `In ${minutes} min. `
                 : `At ${formatTime(next.start)}. `)}
+          {data.tasks.length > 0 &&
+            `${data.tasks.length} ${data.tasks.length === 1 ? 'task' : 'tasks'} for today. `}
           {due > 0 && `${due} ${due === 1 ? 'habit' : 'habits'} to go.`}
         </p>
       </div>
+    </section>
+  )
+}
+
+function Tasks() {
+  const { data, setData, error } = useLoaded(theaApi.tasks)
+  const { settle, notice } = useTasks(setData)
+  if (!data) return <Waiting failed={error} />
+  const shown = data.items.slice(0, 7)
+  const more = data.items.length - shown.length
+  return (
+    <section className="w-72">
+      <Heading>{shown.length ? 'To do' : 'Nothing left to do'}</Heading>
+      <ul className="flex flex-col gap-1">
+        {shown.map((t) => (
+          <TaskRow key={t.id} task={t} today={data.today} onSettle={settle} />
+        ))}
+      </ul>
+      {more > 0 && <p className="text-sm text-muted">And {more} more</p>}
+      <p role="status" className="text-sm text-alert">
+        {notice}
+      </p>
     </section>
   )
 }

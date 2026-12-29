@@ -82,7 +82,7 @@ class BuiltInView(BaseModel):
     """An instrument the screen fills in itself, from the same pages the dashboard uses."""
 
     kind: Literal["instrument"] = "instrument"
-    name: Literal["day", "habits", "pc", "pc_model"]
+    name: Literal["day", "tasks", "habits", "pc", "pc_model"]
 
 
 Triple = tuple[float, float, float]
@@ -119,7 +119,7 @@ def show_tool(show: Callable[[Shown], bool]) -> ToolSpec:
 
     async def handler(args: dict[str, Any], ctx: ToolContext) -> str:
         what = args["what"]
-        if what in ("day", "habits", "pc", "pc_model"):
+        if what in ("day", "tasks", "habits", "pc", "pc_model"):
             shown = show(BuiltInView(name=what))
         elif not args.get("rows") or not args.get("title"):
             raise ToolFailure("That needs a title and rows.")
@@ -145,7 +145,10 @@ def show_tool(show: Callable[[Shown], bool]) -> ToolSpec:
         input_schema={
             "type": "object",
             "properties": {
-                "what": {"type": "string", "enum": ["facts", "steps", "bars", "day", "habits", "pc", "pc_model"]},
+                "what": {
+                    "type": "string",
+                    "enum": ["facts", "steps", "bars", "day", "tasks", "habits", "pc", "pc_model"],
+                },
                 "title": {"type": "string", "minLength": 1, "maxLength": 60},
                 "rows": {
                     "type": "array",

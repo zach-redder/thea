@@ -30,6 +30,7 @@ from thea_agent.api.v1.schemas import (
     StatSeries,
     StatsSeriesResponse,
     StatsSummaryResponse,
+    TaskItem,
     TodayResponse,
 )
 from thea_agent.core.machine import read_machine
@@ -87,6 +88,7 @@ async def today(services: Services) -> TodayResponse:
         habits=[_habit(h) for h in view.habits],
         news=view.news,
         reminders=[ReminderItem(id=r.id, text=r.text, due_at=r.due_at) for r in view.reminders],
+        tasks=[TaskItem.model_validate(t, from_attributes=True) for t in view.tasks],
     )
 
 

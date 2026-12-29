@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from thea_agent.focus.tasks import Task
 from thea_agent.integrations.github import PullRequest
 from thea_agent.integrations.google_calendar import Event
 from thea_agent.runtime.jobs import Job
@@ -61,6 +62,12 @@ class Fakes:
     async def reminders(self) -> list[tuple[str, datetime]]:
         return [("Buy string for the kite", NOW), ("Call the dentist", NOW)]
 
+    async def tasks(self) -> list[Task]:
+        def task(number: int, title: str, project: str | None) -> Task:
+            return Task(number, title, None, project, None, None, False, None, "open", False, False, "zach", None)
+
+        return [task(1, "Sew the tail", "Kite"), task(2, "Buy milk", None)]
+
     def jobs(self) -> list[Job]:
         return [Job(title="Compare kite fabrics", task="x", session_id=1, careful=False, started_at=NOW)]
 
@@ -80,6 +87,7 @@ def make(factory: sessionmaker[Session]) -> tuple[Workshop, Fakes, list[Workshop
         find=fakes.find,
         open=fakes.open,
         reminders=fakes.reminders,
+        tasks=fakes.tasks,
         jobs=fakes.jobs,
         stats=StatsBook(factory),
     )
@@ -109,6 +117,7 @@ async def test_a_project_brings_everything_about_it(filled: Session, db_session_
     assert found["calendar"] == ["Kite test flight"]
     assert found["github"] == ["Add a tail"]
     assert found["reminders"] == ["Buy string for the kite"]
+    assert found["tasks"] == ["Sew the tail"]
     assert found["jobs"] == ["Compare kite fabrics"]
     assert found["related"] == ["Fly the kite by May"]
     assert found["files"] == ["kite"]  # nothing out of a downloads folder

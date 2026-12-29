@@ -9,6 +9,7 @@ import { JobCard } from '@/components/job-card'
 import { LoadGate } from '@/components/load-gate'
 import { ProjectTiles } from '@/components/project-tiles'
 import { ReminderList } from '@/components/reminder-list'
+import { TodayTasks } from '@/components/today-tasks'
 import { theaApi, type AgendaItem, type Habit, type Today } from '@/lib/api-client'
 import { formatDay, formatTime } from '@/lib/dates'
 import { useHabitLog } from '@/lib/use-habit-log'
@@ -89,6 +90,13 @@ export function TodayBoard() {
             )}
           </div>
           <div className="flex flex-col gap-5 empty:hidden xl:row-span-2">
+            <TodayTasks
+              tasks={data.tasks}
+              today={data.date}
+              onChange={(change) =>
+                setData((prev) => prev && { ...prev, tasks: change(prev.tasks) })
+              }
+            />
             <ReminderList
               reminders={data.reminders}
               onChange={(change) =>
@@ -142,11 +150,12 @@ export function TodayBoard() {
   )
 }
 
-function glance({ agenda, habits }: Today): string {
+function glance({ agenda, habits, tasks }: Today): string {
   const bits = []
   const events = agenda.items.length
   if (agenda.state === 'ok')
     bits.push(events ? `${events} ${events === 1 ? 'thing' : 'things'} on` : 'A clear calendar')
+  if (tasks.length) bits.push(`${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} for today`)
   const left = habits.filter((h) => h.due && h.today === null).length
   if (left) bits.push(`${left} ${left === 1 ? 'habit' : 'habits'} to go`)
   else if (habits.some((h) => h.today === 'done')) bits.push('habits all done')

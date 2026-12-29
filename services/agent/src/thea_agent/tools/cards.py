@@ -18,6 +18,7 @@ _LINES: dict[str, tuple[str, str]] = {  # tool: (title, the argument that says w
     "preference_save": ("Noted for next time", "preference"),
     "preference_forget": ("Dropped that habit of mine", ""),
     "habit_add": ("Habit added", "name"),
+    "task_add": ("Task added", "title"),
     "reminder_clear": ("Reminder cleared", "reminder"),
     "transcript_start": ("Writing this down", ""),
     "transcript_stop": ("Transcript saved", ""),
@@ -46,6 +47,9 @@ def _card(spec: ToolSpec, args: dict[str, Any]) -> Card | None:
     match spec.name:
         case "habit_log":
             return _LOGGED[args.get("status", "done")], str(args["habit"])
+        case "task_update":
+            done = {"done": "Task done", "remove": "Task removed", "reopen": "Task back on the list"}
+            return done.get(str(args.get("do")), "Task changed"), str(args.get("title", args["task"]))
         case "reminder_set":
             return "Reminder set", str(args["text"]) + _when(args)
         case "record_save":

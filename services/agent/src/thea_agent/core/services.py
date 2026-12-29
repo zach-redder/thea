@@ -43,6 +43,7 @@ from thea_agent.channels.push import Note, Notifier, SendPush, VapidKeys, notify
 from thea_agent.channels.voice import RoomVoice, VoiceClient, VoiceUnavailable
 from thea_agent.core.config import Settings
 from thea_agent.core.machine import machine_lines, read_machine
+from thea_agent.focus.tasks import Task, TaskBook, task_tools
 from thea_agent.integrations.credentials import CredentialVault
 from thea_agent.integrations.directions import drive
 from thea_agent.integrations.garmin import Garmin
@@ -149,6 +150,7 @@ class AppServices:
     bank: PlaidAccounts
     awareness: AwarenessStore
     habits: HabitBook
+    tasks: TaskBook
     today: TodayView
     brief: MorningBrief
     stats: StatsBook
@@ -289,7 +291,7 @@ def assemble_services(
         await notifier.notify(Note(title, body, tag="desktop-code"), ttl_s=REPORT_TTL_S)
 
     desktop.on_report = report
-    reminders = ReminderBook(session_factory, notifier)
+    reminders, tasks = ReminderBook(session_factory, notifier), TaskBook(session_factory)
     writer = MemoryWriter(embedder)
     transcripts = Transcripts(TranscriptStore(redis), session_factory, extraction_llm, transcripts_dir)
     jobs = Jobs(JobRows(session_factory), lambda session_id, report: tell(session_id, report), clock)
@@ -337,6 +339,9 @@ def assemble_services(
     async def to_remind() -> list[tuple[str, datetime]]:
         return [(r.text, r.due_at) for r in await reminders.open()]
 
+    async def to_do() -> list[Task]:
+        return await tasks.open(clock())
+
     workshop = Workshop(
         session_factory,
         Sources(
@@ -346,6 +351,7 @@ def assemble_services(
             find=find,
             open=lambda target, now: open_on_pc(desktop, target, now),
             reminders=to_remind,
+            tasks=to_do,
             jobs=lambda: jobs.all,
             stats=stats,
         ),
@@ -362,6 +368,7 @@ def assemble_services(
         *habit_tools(habits),
         stats_tool(stats),
         *reminder_tools(reminders),
+        *task_tools(tasks),
         *notify_tools(notifier),
         *desktop_tools(desktop),
         *memory_tools(session_factory, writer, retriever),
@@ -408,7 +415,7 @@ def assemble_services(
         on_view=lambda view: live.publish(LiveShow(view=view)),
     )
     protocols.tools = tools
-    today = TodayView(session_factory, calendar, habits, awareness, reminders)
+    today = TodayView(session_factory, calendar, habits, awareness, reminders, tasks)
     voice = voice or VoiceClient(DEFAULT_VOICE_URL, None)
     live, room_turn = LiveFeed(), asyncio.Lock()
 
@@ -669,6 +676,9 @@ def assemble_services(
             lines.append("Nothing more on the calendar today.")
         if day.reminders:
             lines.append(f"Reminders due today or overdue: {len(day.reminders)}.")
+        if day.tasks:
+            late = sum(1 for t in day.tasks if t.late)
+            lines.append(f"Tasks for today: {len(day.tasks)}" + (f", {late} of them overdue." if late else "."))
         if due := sum(1 for h in day.habits if h.stats.due and not h.stats.today):
             lines.append(f"Habits still to do today: {due}.")
 
@@ -754,6 +764,7 @@ def assemble_services(
         bank=bank,
         awareness=awareness,
         habits=habits,
+        tasks=tasks,
         today=today,
         brief=MorningBrief(today, notifier, session_factory, redis),
         stats=stats,

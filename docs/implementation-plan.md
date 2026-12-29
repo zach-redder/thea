@@ -554,6 +554,21 @@ all work in the real house.
 
 ---
 
+## Tasks and focus (approved 2026-12-28)
+
+Design: [focus.md](focus.md), [ADR 0037](decisions/0037-tasks-and-focus.md).
+
+- [x] Tasks: her own list, daily tasks, by voice and in the app (0.16.0).
+- [ ] Focus sessions: one task or several; off-task tabs turn into the task list, off-task programs are minimized.
+- [ ] Opening what a task needs, from earlier sessions like it.
+- [ ] Help while he works; tasks found in connected accounts.
+- [ ] Test: which monitor he's looking at. Needs Zach at the webcam.
+- [ ] That as a signal in a session.
+- *Accept:* a session on a task starts and opens its workspace; distracting tabs become the task list while relevant ones stay; tasks work
+  with nothing connected; the monitor is right at least 95% of the time.
+
+---
+
 ## Phase 9: More accounts, production hardening
 
 ### Tasks

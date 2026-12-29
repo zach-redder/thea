@@ -192,6 +192,42 @@ export type ProjectTile = {
   checkedAt: string
 }
 
+export type TaskState = 'open' | 'done' | 'removed'
+
+export type Task = {
+  id: number
+  title: string
+  notes: string | null
+  project: string | null
+  /** A local date (YYYY-MM-DD). */
+  dueOn: string | null
+  /** The days a daily task comes back on: daily, weekdays, weekends, or days like `mon, wed`. */
+  repeats: string | null
+  important: boolean
+  minutes: number | null
+  state: TaskState
+  /** For today: due, overdue, or one of its days. */
+  pressing: boolean
+  late: boolean
+  source: string
+  sourceUrl: string | null
+}
+
+/** What can be set about a task; null clears it. */
+export type TaskDetails = Partial<
+  Pick<Task, 'title' | 'notes' | 'project' | 'dueOn' | 'repeats' | 'important' | 'minutes'>
+>
+
+export type TaskList = {
+  today: string
+  /** The most pressing first. */
+  items: Task[]
+  /** Daily ones that aren't for today. */
+  resting: Task[]
+  /** Today. */
+  done: Task[]
+}
+
 export type Reminder = { id: number; text: string; dueAt: string }
 
 export type Today = {
@@ -202,6 +238,8 @@ export type Today = {
   news: string[]
   /** Due today or overdue, until ticked off. */
   reminders: Reminder[]
+  /** Still to do today, the most pressing first. */
+  tasks: Task[]
 }
 
 export type Machine = {
@@ -673,6 +711,13 @@ export const theaApi = {
   projects: () => request<{ items: ProjectTile[] }>('GET', '/api/v1/projects'),
   finishReminder: (id: number) =>
     request<{ done: boolean }>('POST', `/api/v1/reminders/done?id=${encodeURIComponent(id)}`),
+  tasks: () => request<TaskList>('POST', '/api/v1/tasks/list', {}),
+  createTask: (task: TaskDetails & { title: string }) =>
+    request<Task>('POST', '/api/v1/tasks/create', task),
+  updateTask: (id: number, change: TaskDetails) =>
+    request<Task>('POST', '/api/v1/tasks/update', { id, ...change }),
+  settleTask: (id: number, state: TaskState) =>
+    request<Task>('POST', '/api/v1/tasks/settle', { id, state }),
   habits: () =>
     request<{ items: Habit[]; total: number }>('POST', '/api/v1/habits/list', { limit: 200 }),
   createHabit: (name: string, frequency: string) =>

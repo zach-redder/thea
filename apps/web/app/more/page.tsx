@@ -1,6 +1,7 @@
 import Link from 'next/link'
 
 const ITEMS = [
+  { href: '/habits', title: 'Habits', blurb: 'What you want to keep up, and how it’s going.' },
   {
     href: '/stats',
     title: 'Stats',

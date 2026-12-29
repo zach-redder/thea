@@ -175,3 +175,22 @@ CREATE TABLE thea.phrases (
     on_button BOOLEAN,
     created_at TIMESTAMPTZ NOT NULL
 );
+
+-- What Zach has to do: one-time tasks and daily ones
+CREATE TABLE thea.tasks (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    title TEXT NOT NULL,
+    notes TEXT,
+    project TEXT,
+    due_on DATE,
+    repeats TEXT,
+    important BOOLEAN NOT NULL,
+    minutes INTEGER,
+    done_on DATE,
+    closed_at TIMESTAMPTZ,
+    source TEXT NOT NULL,
+    source_id TEXT,
+    source_url TEXT,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ
+);

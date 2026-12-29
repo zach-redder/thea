@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from thea_agent.focus.tasks import Task, TaskBook
 from thea_agent.integrations.google_calendar import GROUP, GoogleCalendar
 from thea_agent.runtime.loop import news_lines
 from thea_agent.scheduler.reminders import ReminderBook
@@ -47,6 +48,7 @@ class Today:
     habits: list[Habit]
     news: list[str]
     reminders: list[Reminder]  # due by midnight, or overdue
+    tasks: list[Task] = field(default_factory=list)  # still to do today, the most pressing first
 
 
 async def agenda(
@@ -83,12 +85,14 @@ class TodayView:
         habits: HabitBook,
         awareness: AwarenessStore,
         reminders: ReminderBook,
+        tasks: TaskBook,
     ) -> None:
         self._factory = session_factory
         self._calendar = calendar
         self._habits = habits
         self._awareness = awareness
         self._reminders = reminders
+        self._tasks = tasks
 
     async def _news(self) -> list[str]:
         def groups() -> dict[str, tool_repo.ToolGroup]:
@@ -105,10 +109,14 @@ class TodayView:
                 return zone(session)
 
         tz = await asyncio.to_thread(timezone)
-        plan, habits, news, reminders = await asyncio.gather(
-            agenda(self._calendar, self._factory, now, tz), self._habits.all(now), self._news(), self._reminders.open()
+        plan, habits, news, reminders, tasks = await asyncio.gather(
+            agenda(self._calendar, self._factory, now, tz),
+            self._habits.all(now),
+            self._news(),
+            self._reminders.open(),
+            self._tasks.open(now),
         )
         shown = [h for h in habits if h.stats.due or h.stats.today]
         today = now.astimezone(tz).date()
         due = [r for r in reminders if r.due_at.astimezone(tz).date() <= today]
-        return Today(today, tz.key, plan, shown, news, due)
+        return Today(today, tz.key, plan, shown, news, due, [t for t in tasks if t.pressing])

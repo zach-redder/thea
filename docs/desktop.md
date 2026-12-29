@@ -45,7 +45,7 @@ At rest only the orb is there. Everything else unfolds from it when it matters a
 | Scroll on a panel | Makes it bigger or smaller |
 | Throw it off the screen or into the orb, or right-click it | Puts it away |
 
-What shows up: the weather, your agenda, music, your day, habits, the PC, facts, steps and bars she puts together
+What shows up: the weather, your agenda, music, your day, tasks, habits, the PC, facts, steps and bars she puts together
 herself (`show_on_screen`), reminders and alerts, what she saved or noticed, her words while you talk, and questions that wait for
 a yes. While she uses the mouse and keyboard you see where.
 

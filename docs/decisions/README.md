@@ -42,3 +42,4 @@ next number, and never rewrite an accepted ADR; supersede it with a new one.
 | [0034](0034-when-it-matters.md) | She speaks up when it matters: looks at the window, catches him up, learns routines |
 | [0035](0035-eyes-in-the-room.md) | She sees him in his room: the PC watches, Claude gets one still on a change, none while a guest is noticed |
 | [0036](0036-things-with-weight.md) | Thrown things fly and bounce, models hang in the air and come apart, new gestures |
+| [0037](0037-tasks-and-focus.md) | Her own task list, and focus sessions around a task |
