@@ -18,6 +18,8 @@ docs
 **/.env.*
 !**/.env.example
 
+services/voice/data
+
 # Downloaded model weights are mounted at runtime, not baked in.
 services/voice/models
 services/vision/models

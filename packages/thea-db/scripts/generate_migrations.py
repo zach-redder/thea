@@ -4,57 +4,21 @@
 from __future__ import annotations
 
 import argparse
-import re
 from pathlib import Path
 
 from thea_db.schema_reader import (
     REFERENCES_RE,
-    TYPE_MAP,
-    TYPE_OVERRIDES,
     Column,
     Registry,
     Schema,
     Table,
     load_registry,
+    order_tables,
     require_xlsx_path,
+    sql_type,
 )
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
-
-# thea.memories isn't in the live sheet yet (see README.md "Known open items" #1).
-# Kept as a hardcoded fallback until the sheet is synced. vector(1536) to match
-# every embedding column now that the sheet has moved off the old vector(1024).
-MEMORIES_COMMENT = (
-    "-- Distilled episodic memories from conversations and ambient events, embedded for"
-    " semantic recall (NOT YET IN LIVE SHEET -- sync it)"
-)
-MEMORIES_FALLBACK_SQL = f"""{MEMORIES_COMMENT}
-CREATE TABLE thea.memories (
-    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    content TEXT NOT NULL,
-    embedding VECTOR(1536),
-    occurred_at TIMESTAMPTZ,
-    source TEXT,
-    related_table TEXT,
-    related_id INTEGER,
-    salience INTEGER,
-    notes TEXT,
-    created_at TIMESTAMPTZ
-);"""
-
-
-NN_SUFFIX_RE = re.compile(r"\s*:\s*\(NN\)\s*$", re.IGNORECASE)
-
-
-def sql_type(table_name: str, column: Column) -> str:
-    override = TYPE_OVERRIDES.get((table_name, column.name))
-    if override:
-        return override
-    raw = NN_SUFFIX_RE.sub("", column.raw_type).strip().lower()
-    is_array = raw.endswith("[]")
-    base = raw[:-2] if is_array else raw
-    pg_type = base.upper() if base.startswith("vector(") else TYPE_MAP.get(base, base.upper())
-    return f"{pg_type}[]" if is_array else pg_type
 
 
 def column_ddl(table: Table, column: Column) -> tuple[str, str | None]:
@@ -69,31 +33,6 @@ def column_ddl(table: Table, column: Column) -> tuple[str, str | None]:
         ref_schema, ref_table, ref_col = match.groups()
         fk = f"FOREIGN KEY ({column.name}) REFERENCES {ref_schema}.{ref_table}({ref_col})"
     return ddl, fk
-
-
-def order_tables(tables: list[Table]) -> list[Table]:
-    by_name = {t.name: t for t in tables}
-    deps: dict[str, set[str]] = {t.name: set() for t in tables}
-    for t in tables:
-        for c in t.columns:
-            match = REFERENCES_RE.search(c.description or "")
-            if match and match.group(2) in by_name and match.group(2) != t.name:
-                deps[t.name].add(match.group(2))
-
-    ordered: list[Table] = []
-    seen: set[str] = set()
-
-    def visit(t: Table) -> None:
-        if t.name in seen:
-            return
-        seen.add(t.name)
-        for dep_name in sorted(deps[t.name]):
-            visit(by_name[dep_name])
-        ordered.append(t)
-
-    for t in tables:
-        visit(t)
-    return ordered
 
 
 def render_table(table: Table) -> str:
@@ -125,11 +64,9 @@ def render_public_schema(registry: Registry) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_schema_migration(schema: Schema, add_memories_fallback: bool) -> str:
+def render_schema_migration(schema: Schema) -> str:
     ordered = order_tables(schema.tables)
     blocks = [render_table(t) for t in ordered]
-    if add_memories_fallback:
-        blocks.append(MEMORIES_FALLBACK_SQL)
     return "\n\n".join(blocks) + "\n"
 
 
@@ -139,8 +76,7 @@ def generate(xlsx_path: Path) -> dict[str, str]:
 
     non_public = [s for s in registry.schemas if s.name != "public"]
     for i, schema in enumerate(non_public, start=2):
-        is_thea_schema = schema.name == "thea"
-        content = render_schema_migration(schema, add_memories_fallback=is_thea_schema)
+        content = render_schema_migration(schema)
         output[f"{i:04d}_{schema.name}_schema.sql"] = content
     return output
 

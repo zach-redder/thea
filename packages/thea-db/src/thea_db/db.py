@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session, sessionmaker
 def make_engine(database_url: str, *, echo: bool = False) -> Engine:
     # psycopg3 driver; callers pass the plain postgresql:// URL from settings.
     url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
-    return create_engine(url, echo=echo, pool_pre_ping=True)
+    # hide_parameters: SQL errors must never carry personal data (messages, memories) into logs.
+    return create_engine(url, echo=echo, pool_pre_ping=True, hide_parameters=True)
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

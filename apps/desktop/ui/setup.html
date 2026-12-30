@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Connect to THEA</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Connect to THEA</h1>
+      <form id="form">
+        <label>Her address<input id="web" placeholder="https://your-pc.your-tailnet.ts.net" spellcheck="false" required /></label>
+        <label>Her API address<input id="api" spellcheck="false" required /></label>
+        <label>Token<input id="token" type="password" autocomplete="off" /></label>
+        <p id="hint">The THEA_API_TOKEN from the .env file. It&rsquo;s kept in Windows Credential Manager.</p>
+        <p id="problem" role="alert"></p>
+        <button id="save" class="yes">Connect</button>
+      </form>
+    </main>
+    <script src="setup.js"></script>
+  </body>
+</html>

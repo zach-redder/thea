@@ -1,6 +1,6 @@
 [project]
 name = "thea-voice"
-version = "0.1.0"
+version = "0.21.1"
 description = "THEA's voice I/O: wake word, VAD, speech-to-text, speaker detection, text-to-speech and room routing."
 requires-python = ">=3.12"
 dependencies = [
@@ -8,20 +8,26 @@ dependencies = [
   "uvicorn[standard]>=0.32",
   "pydantic-settings>=2.6",
   "httpx>=0.27",
+  "numpy>=2",
   "thea-contracts",
 ]
 
 [project.optional-dependencies]
-# Heavy, hardware/model-dependent stack. Opt in with `uv sync --extra models`
-# once the pipeline is implemented; versions get tightened at that point.
-models = [
-  "pvporcupine>=3.0",
-  "silero-vad>=5.1",
+# Speech-to-text for push-to-talk. Without it the service still speaks; it just can't hear.
+# The CUDA libraries are only for the Windows dev PC's GPU; elsewhere the image or the CPU covers it.
+stt = [
   "faster-whisper>=1.1",
-  "elevenlabs>=1.50",
-  "sounddevice>=0.5",
+  "av<19",  # faster-whisper passes av.open an argument that 19 removed
+  "nvidia-cublas-cu12>=12,<12.9.3; sys_platform == 'win32'",
+  "nvidia-cudnn-cu12>=9,<=9.9.0.52; sys_platform == 'win32'",
 ]
-diarization = ["pyannote.audio>=3.3"]
+# This computer's own microphone and speakers, for "Hey THEA" (needs stt too).
+room = [
+  "sounddevice>=0.5",
+  "psutil>=7; sys_platform == 'win32'",  # which programs are running, to know about calls
+  "pyaudiowpatch>=0.2.12; sys_platform == 'win32'",  # what the PC itself plays, for transcripts
+  "sherpa-onnx>=1.12",  # whose voice it is; the model comes with `just voice-model`
+]
 
 [project.scripts]
 thea-voice = "thea_voice.main:run"

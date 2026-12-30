@@ -4,8 +4,10 @@ Requirement: stats about Zach are **easily accessible** (from the phone or the
 desktop), tied to his calendar, habits, and the documentation of his life,
 with a simple and fun frontend he can pull up any time.
 
-> **Status:** designed; only the shell exists (`apps/web`: talk, memory, logs,
-> health). Phases 1, 4 and 8 of the [implementation plan](implementation-plan.md).
+> **Status:** habits, sleep, activity, body, calendar, GitHub and THEA's own usage
+> are built (`stats/numbers.py` lists every measure), as are the Today, Habits,
+> Stats and Life log endpoints. Creator, social, money and home numbers come with
+> their phases of the [implementation plan](implementation-plan.md).
 
 ## Principles
 
@@ -73,10 +75,14 @@ Agent logs/costs ────┘                                                
 ```
 
 - **Collectors** run on the scheduler (`thea_agent/stats/collectors/`), one per
-  source, idempotent, writing raw samples with a `source` and `occurred_at`.
-- **Aggregators** (`stats/aggregators.py`) compute daily/weekly rollups
-  (streaks, averages, trends) and cache them (Redis, short TTL; or a rollup
-  table).
+  account, writing one number per local day to `stats.metrics`. They re-read the
+  last week each time, so late changes correct themselves, and pause in privacy
+  mode. Private GitHub contributions only count if the token can read them.
+- Habits and THEA's own usage are **counted from their own tables** when asked;
+  nothing is copied, so nothing can fall out of step.
+- **`stats/numbers.py`** turns days into headline numbers, and
+  **`stats/aggregators.py`** holds the streak rules. A day without data is a gap,
+  never a zero.
 - **API:** read-only endpoints under `/api/v1/stats/*` and `/api/v1/today`,
   habit logging via `POST /api/v1/habits/log`.
 - **The agent uses the same aggregator functions as tools**

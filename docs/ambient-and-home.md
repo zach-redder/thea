@@ -6,8 +6,10 @@ lights and other electronics, and picking up on things "randomly" (she
 notices and connects). The pipeline mechanics are in
 [voice-pipeline.md](voice-pipeline.md); this doc covers the behavior.
 
-> **Status:** designed, not built. Phases 5, 6 and 8 of the
-> [implementation plan](implementation-plan.md).
+> **Status:** "Hey THEA" works in one room, and home control works against a
+> pretend house. Understanding speech meant for her without her name, cameras and
+> noticing are designed, not built (Phase 8). What to do when hardware arrives:
+> [hardware.md](hardware.md).
 
 ## Three ways she gets activated
 
@@ -23,32 +25,25 @@ The hard part is the middle one. Everything else is a gate.
 
 A cascade, cheapest signals first. Each stage can decide, defer or discard.
 
-1. **Is it speech, and is it Zach?** VAD, then speaker ID (pyannote /
-   embedding match against his enrolled voice). Other voices default to
-   *guest*: don't act on them, enable `privacy_mode`.
+1. **Is it speech, and is it Zach?** VAD, then speaker ID against the
+   voice he taught her ([ADR 0019](decisions/0019-knowing-his-voice.md), built). Other
+   voices are *guests*: she talks with them but does nothing for them and says nothing of his
+   ([ADR 0021](decisions/0021-talking-with-others.md)). Going private by herself isn't built.
 2. **Is there a wake word?** If yes → explicit.
-3. **Conversation window.** If she spoke in the last ~20 s in this room, a
-   follow-up is almost certainly for her. No wake word needed.
-4. **Acoustic cues.** Short utterance after a pause, directed energy, speaking
-   toward a mic. No phone-call cadence. Not overlapping with other voices.
-5. **Contextual cues.** Is he alone? Is he on a call (calendar, mic
-   activity, headset)? Is the TV on (cross-check with media state)? Is a
-   camera showing him facing a device or alone in the room?
-6. **Semantic classifier.** If still ambiguous, a tiny model scores the
-   transcript: does it sound like a request, a question to an assistant, or a
-   musing for himself? ("What was that library…" → yes. "Ugh, this bug" → no.)
-   Output: `{addressed: 0..1, intent_hint}`.
+3. **Zach's own voice, awake.** When speaker ID is sure it's him, no wake word is
+   needed (built). The model can still decide it wasn't for her (`PASS`), and then nothing is kept.
+4. **Conversation window.** For 12 s after she speaks in a room, a
+   follow-up needs no wake word. Passing words ("okay", "hello") don't count.
+5. **Is another program using the microphone?** (`services/voice` `input/calls.py`, built.) Then he's probably on a
+   call, and only her name counts.
+6. **Semantic classifier** (`runtime/addressed.py`, built). A sentence in his voice that isn't clearly for her goes to
+   the fast model, which says how likely it was. Obvious muttering never gets that far. At most 150 a day.
 
-Decision thresholds, tuned over time:
-- ≥ 0.85 → respond.
-- 0.5–0.85 → *ambient memory only* or a very short, optional response, and
-  log it so thresholds can be tuned from his corrections.
-- < 0.5 → discard.
+Not built: loudness and direction, whether the TV is on, where a camera sees him facing.
 
-**He can always teach her.** "THEA, I wasn't talking to you" lowers confidence
-on similar utterances; "you can chime in when I'm stuck on code" raises it for
-a context. These preferences are stored (`thea.config` / a preferences table),
-not hard-coded.
+The bar for step 6 moves. "I wasn't talking to you" raises it (and takes the turn back out of the conversation);
+having to repeat something with her name lowers it. Only counts are kept ([ADR 0028](decisions/0028-attentive.md)).
+"Only when I say her name" in Settings switches 3 to 6 off.
 
 ### Safeguards
 - A visible/audible **state**: the orb in the web app, an LED on the mic
@@ -77,8 +72,9 @@ not hard-coded.
 
 - **One far-field USB mic array per room** (ReSpeaker-class; beamforming, echo
   cancellation, an LED ring). Start with one room.
-- **Always-on cheap, expensive on demand:** VAD runs continuously; wake word and
-  relevance only on speech; STT only on a trigger.
+- **Always-on cheap, expensive on demand:** VAD runs continuously; only speech is
+  transcribed, on this machine, and her name is looked for in the words
+  ([ADR 0015](decisions/0015-hey-thea-from-transcripts.md)). The rest is dropped.
 - **No audio storage.** A few seconds in RAM so the words before the wake word
   aren't lost. Nothing is recorded to disk.
 - **Self-trigger suppression:** while THEA is speaking in a room, that room's
@@ -87,18 +83,19 @@ not hard-coded.
 
 ## Cameras
 
-- **IP cameras (RTSP)** on the LAN, or USB, read by `services/vision`. Frames
-  are processed in memory, never stored.
-- **Cheap gate:** motion / person detection (OpenCV + a small YOLO model).
-  This runs continuously and costs almost nothing.
-- **Expensive pass only when flagged:** a vision-language model describes the
-  scene ("a person put a package at the door").
-- **What she uses it for:** presence per room (so speech goes to the right
-  speakers), arrival/departure, package and visitor events, "where did I leave
-  my keys" (only if enabled), and the context cues above.
-- **Privacy defaults:** no cameras in bedrooms/bathrooms; per-camera
-  enable/disable; vision events carry labels and short summaries only; a
-  global "camera privacy" switch in the dashboard and by voice.
+The webcam on the PC, since 0.14.0 ([ADR 0035](decisions/0035-eyes-in-the-room.md)). Off until Zach says "open your eyes" or flips the
+switch in Settings.
+
+- **The PC watches** (`services/vision`): a small model finds people and everyday things twice a second. `scene.py` turns that into
+  labels: came, left, company, alone, changed, holding, moved.
+- **Claude glances** (`runtime/eyes.py`): on a change, one still of him alone. It says in a few words what he's doing, wearing, carrying
+  and how he seems, and whether it's worth a remark. At most 40 a day. The still is gone afterwards; the words stay a day.
+- **Someone else there:** no stills, no remarks out of the blue, nothing personal in answers.
+- **What it feeds:** conversation, remarks, catching him up when he walks in, "how do I look?".
+- **Closed** while she's private, asleep or off, and while hand control has the webcam. A blue eye on the orb and next to her status
+  means the camera is on.
+
+Not built: more than one camera, network cameras (RTSP), packages at the door, "where did I leave my keys".
 
 ## Presence model
 
@@ -138,8 +135,8 @@ entity ids (`home_assistant/entities.py`). Rooms are `environment.rooms`.
 Natural-language targets ("the lamp by the couch") resolve against these
 tables, so she never needs command syntax.
 
-Scenes and routines ("movie mode", "goodnight", "leaving") are defined as HA
-scenes/scripts and referenced by name from her tools. Adding one in HA makes it
+Scenes ("movie mode", "goodnight", "leaving") are defined in HA and called by
+name. Scripts and automations aren't offered: a name doesn't say what one does. Adding one in HA makes it
 voice-controllable with no code change.
 
 Two integration paths exist, and the plan starts with the simpler one:
@@ -149,6 +146,8 @@ Two integration paths exist, and the plan starts with the simpler one:
    non-HA devices (MQTT, Kasa). Introduced when path 1 isn't enough.
 
 ## Hardware shopping list (starter)
+
+What to buy for a studio, with prices, and the setup steps: [hardware.md](hardware.md). This is the whole-house list.
 
 | Item | Why |
 |---|---|

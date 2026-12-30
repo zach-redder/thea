@@ -8,11 +8,12 @@ flowchart LR
         web[apps/web<br/>dashboard + PWA]
         phone[Phone<br/>PWA / Shortcuts]
         desktop[apps/desktop<br/>Tauri]
+        browser[apps/browser<br/>extension]
     end
 
     subgraph perception[Perception]
         voice[services/voice<br/>wake word · VAD · STT · TTS]
-        vision[services/vision<br/>motion gate · scene pass]
+        vision[services/vision<br/>person finder · stills]
     end
 
     agent[services/agent<br/>agent runtime + API gateway]
@@ -23,10 +24,10 @@ flowchart LR
     voyage[Voyage AI<br/>embeddings]
     mcp[MCP servers<br/>Notion · Calendar · Spotify]
     accounts[Account APIs<br/>GitHub · Twitch · social · health]
-    bridge[Desktop bridge<br/>local MCP server]
 
     web & phone -->|REST + WebSocket| agent
-    desktop -->|REST + WebSocket| agent
+    desktop -->|REST + WebSocket,<br/>carries PC requests back| agent
+    browser -->|WebSocket, focus and reading| agent
     voice -->|POST /triggers| agent
     vision -->|POST /triggers| agent
     agent -->|SpeakCommand| voice
@@ -37,8 +38,6 @@ flowchart LR
     agent --> voyage
     agent --> mcp
     agent <--> accounts
-    agent -.->|MCP, while desktop is connected| bridge
-    desktop --- bridge
 ```
 
 ## Boundaries (the rules that keep this sane)
@@ -55,7 +54,7 @@ flowchart LR
 ## Repository layout
 
 ```
-apps/        things a person looks at        web (Next.js PWA), desktop (Tauri)
+apps/        things a person looks at        web (Next.js PWA), desktop (Tauri), browser (extension)
 services/    long-running processes          agent, voice, vision, home
 packages/    libraries services import       thea-db, thea-contracts
 infra/       deployment-only assets          migrate image, deploy notes
@@ -70,7 +69,7 @@ Why this shape: [ADR 0001](decisions/0001-monorepo-layout.md).
 |---|---|---|---|
 | `agent` | 8000 | `thea_agent` | Agent loop, context building, Claude, tool routing (native + MCP), memory extraction, proactive scheduler, and the public API every client uses |
 | `voice` | 8010 | `thea_voice` | Mic input: VAD → wake word / relevance → STT → speaker ID → trigger. Speaker output: TTS → Snapcast room routing |
-| `vision` | 8020 | `thea_vision` | Camera input: motion/person gate → (only if flagged) vision-language summary → trigger |
+| `vision` | 8020 | `thea_vision` | The webcam: finds people and things locally, sends labels, gives the agent one still on request |
 | `home` | 8030 | `thea_home` | Executes `DeviceCommand`s against Home Assistant / MQTT / Kasa |
 | `web` | 3000 | — | Talk screen, memory browser, logs, health. Installable on a phone as a PWA |
 | `desktop` | — | — | Native window for the web UI, a global push-to-talk shortcut, and the desktop bridge |
@@ -128,13 +127,13 @@ See [reference/hermes-agent.md](reference/hermes-agent.md).
 | Python tooling | `uv` workspace, ruff, mypy (strict), pytest |
 | API | FastAPI + Pydantic v2, uvicorn |
 | LLM | Anthropic Claude via the official SDK (prompt caching, tool use, MCP) |
-| Embeddings | Voyage AI, 1536 dimensions |
+| Embeddings | Voyage AI voyage-4, 1024 dimensions ([ADR 0012](decisions/0012-embeddings-voyage-4-1024.md)) |
 | Database | PostgreSQL 16 + pgvector, SQLAlchemy 2.0, psycopg 3 |
 | Session state | Redis 7 |
 | Scheduling | APScheduler |
 | Tools / integrations | MCP (Model Context Protocol) servers + native handlers |
-| Voice | Porcupine (wake word), Silero VAD, faster-whisper (STT), pyannote (speakers), ElevenLabs (TTS), Snapcast (multi-room) |
-| Vision | OpenCV + a small YOLO model as the gate; a vision-language model for the scene pass |
+| Voice | Silero VAD, "Hey THEA" from local transcripts, faster-whisper (STT), sherpa-onnx (whose voice), ElevenLabs (TTS), Snapcast (multi-room) |
+| Vision | OpenCV + YOLOX-s (ONNX, on the CPU) as the gate; Claude looks at a still, from the agent |
 | Home | Home Assistant REST/WebSocket, Mosquitto MQTT |
 | Web | Next.js 16 (App Router), React 19, Tailwind CSS 4, pnpm |
 | Desktop | Tauri 2 |

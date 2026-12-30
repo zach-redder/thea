@@ -1,6 +1,6 @@
 [project]
 name = "thea-agent"
-version = "0.1.0"
+version = "0.21.1"
 description = "THEA's agent runtime and API gateway: context assembly, Claude, tools, memory, scheduler, and the HTTP/WebSocket API every client uses."
 requires-python = ">=3.12"
 dependencies = [
@@ -8,12 +8,17 @@ dependencies = [
   "uvicorn[standard]>=0.32",
   "pydantic-settings>=2.6",
   "httpx>=0.27",
-  "anthropic>=0.40",
+  "anthropic>=0.40,<1",  # <1 sends anthropic-version 2023-06-01; 1.x hasn't been tried
   "mcp>=1.2",
   "voyageai>=0.3",
   "apscheduler>=3.11",
   "thea-db",
   "thea-contracts",
+  "jsonschema>=4.26",
+  "cryptography>=44",
+  "pywebpush>=2.5.0",
+  "certifi>=2025.1",
+  "psutil>=7.0",
 ]
 
 [project.scripts]
@@ -26,6 +31,12 @@ thea-contracts = { workspace = true }
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "types-jsonschema>=4.26.0.20261223",
+    "types-psutil>=7.2.2.20261223",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/thea_agent"]

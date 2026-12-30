@@ -92,7 +92,7 @@ class Goals(Base):
     status = Column(Text)
     target_date = Column(Date)
     progress_notes = Column(Text)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
     updated_at = Column(DateTime(timezone=True))
 
 
@@ -110,7 +110,7 @@ class Relationships(Base):
     location = Column(Text)
     last_interacted = Column(Date)
     notes = Column(Text)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
     updated_at = Column(DateTime(timezone=True))
 
 
@@ -130,7 +130,7 @@ class Projects(Base):
     notes = Column(Text)
     start_date = Column(Date)
     end_date = Column(Date)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
     updated_at = Column(DateTime(timezone=True))
 
 
@@ -144,7 +144,7 @@ class Skills(Base):
     proficiency_level = Column(Integer)
     related_projects = Column(ARRAY(Integer))
     notes = Column(Text)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
     updated_at = Column(DateTime(timezone=True))
 
 
@@ -159,7 +159,7 @@ class Interests(Base):
     description = Column(Text)
     examples = Column(ARRAY(Text))
     notes = Column(Text)
-    embedding = Column(Vector(1536))
+    embedding = Column(Vector(1024))
     updated_at = Column(DateTime(timezone=True))
 
 
@@ -209,3 +209,15 @@ class Health(Base):
     body_fat_percent = Column(Text)
     notes = Column(Text)
     updated_at = Column(DateTime(timezone=True))
+
+
+class HabitLogs(Base):
+    __tablename__ = "habit_logs"
+    __table_args__ = {"schema": "identity"}
+
+    id = Column(Integer, primary_key=True)
+    routine_id = Column(Integer, nullable=False)
+    day = Column(Date, nullable=False)
+    status = Column(Text, nullable=False)
+    notes = Column(Text)
+    logged_at = Column(DateTime(timezone=True), nullable=False)

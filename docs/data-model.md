@@ -60,11 +60,11 @@ See [`packages/thea-db/seed/README.md`](../packages/thea-db/seed/README.md).
 - **`thea.tools`** lists the callable tools. Each has a JSON `schema`, an
   `enabled` flag, an optional `integration_id`, and **`requires_confirm`**,
   which forces a human yes before the tool runs.
-- **`thea.memories`** stores episodic memories with a `vector(1536)` embedding,
+- **`thea.memories`** stores episodic memories with a `vector(1024)` embedding ([ADR 0012](decisions/0012-embeddings-voyage-4-1024.md)),
   `salience`, and an optional link (`related_table`, `related_id`) to the
   structured row a memory is about.
 
-Several `identity` and `environment` tables also carry `embedding vector(1536)`
+Several `identity` and `environment` tables also carry `embedding vector(1024)`
 columns, so semantic search works over goals, projects and so on, not just
 memories. Embeddings are produced by the agent (Voyage AI). The database only
 stores and searches them.
@@ -140,6 +140,23 @@ Rooms, devices, items, collections
 | `environment.locations` | Frequented places including coffee shops, gym, work and favourite spots | `id`, `name`, `category`, `address`, `neighborhood`, `city`, `visit_frequency`, `favorite`, `notes`, `embedding`, `updated_at` |
 | `environment.vehicles` | Car info, service history, oil changes, tire rotations and upcoming maintenance | `id`, `make`, `model`, `year`, `vin`, `license_plate`, `mileage`, `last_oil_change`, `last_tire_rotation`, `next_service_due`, `insurance_provider`, `insurance_policy`, `notes`, `updated_at` |
 
+## Tasks
+
+- `thea.tasks`: what Zach has to do, one-time and daily ([focus.md](focus.md)). Open while `closed_at` is empty; `done_on` is the local
+  day it was last checked off. `source` and `source_id` keep something found in an account from coming in twice.
+
+- `thea.focus_sessions`, `thea.focus_uses`, `thea.focus_rulings`: sessions, what they were spent in, and what he said belongs
+  ([focus.md](focus.md#whats-kept)). A session is on while `ended_at` is empty.
+
+## Notifications and reminders
+
+- `thea.push_subscriptions`: one row per browser or installed app that turned
+  notifications on. A device that's gone is deleted the next time a push to it
+  fails for good.
+- `thea.reminders`: `due_at` is when it's for; `notify_at` is when to next try
+  telling Zach, and empties once a device took it (or after an hour of trying);
+  `done_at` is set when it's ticked off or cancelled.
+
 ## Planned schema additions
 
 The [vision](vision.md) needs tables that aren't in `THEA DB.xlsx` yet. Add
@@ -156,9 +173,9 @@ proposed columns, in generator types.
 | `thea.tool_calls` | Phase 1 / 3 | `id`, `conversation_id`, `tool_id` (references thea.tools.id), `arguments` JSONB, `result` JSONB, `status` TEXT (`pending`/`approved`/`denied`/`done`/`error`), `approved_by` TEXT, `created_at` TIMESTAMPTZ |
 | `thea.integration_credentials` | Phase 3 | `id`, `integration_id` (references thea.integrations.id), `encrypted_token` TEXT, `expires_at` TIMESTAMPTZ, `scopes` TEXT[], `updated_at` TIMESTAMPTZ ([ADR 0009](decisions/0009-integration-credentials.md)) |
 | `thea.tools` + `autonomy` | Phase 8 | add `autonomy` INTEGER (0-4, see [agent-runtime.md](agent-runtime.md#autonomy-levels)) |
-| `thea.preferences` | Phase 8 | `id`, `key` TEXT, `value` JSONB, `context` TEXT, `source` TEXT, `updated_at` TIMESTAMPTZ (learned addressee thresholds, per-context behavior) |
-| `identity.habit_logs` | Phase 4 | `id`, `routine_id` (references identity.routines.id), `logged_at` TIMESTAMPTZ, `status` TEXT (`done`/`skipped`/`missed`), `notes` TEXT |
-| `stats` schema + `stats.metrics` | Phase 4 | `id`, `area` TEXT (sleep, steps, commits, ...), `name` TEXT, `value` NUMERIC, `unit` TEXT, `occurred_at` TIMESTAMPTZ, `source` TEXT |
+
+A `thea.preferences` table turned out not to be needed: protocols and small switches are `thea.prompts` rows (contexts `protocol` and
+`setting`), and what she learns is daily counts in `stats.metrics` (area `learned`), see [ADR 0028](decisions/0028-attentive.md).
 
 Notes for whoever adds these:
 - Follow the existing conventions: INTEGER identity keys, `TIMESTAMPTZ`,
@@ -168,7 +185,7 @@ Notes for whoever adds these:
   triggers and steps"). `habit_logs` adds the missing history; don't create a
   parallel `habits` table.
 - A new `stats` schema also needs a `schema_registry` row.
-- Embedding columns stay `vector(1536)`.
+- Embedding columns are `vector(1024)` (ADR 0012).
 
 ## Known schema issues
 

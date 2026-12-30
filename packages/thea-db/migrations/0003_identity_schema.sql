@@ -73,7 +73,7 @@ CREATE TABLE identity.goals (
     status TEXT,
     target_date DATE,
     progress_notes TEXT,
-    embedding VECTOR(1536),
+    embedding VECTOR(1024),
     updated_at TIMESTAMPTZ
 );
 
@@ -89,7 +89,7 @@ CREATE TABLE identity.relationships (
     location TEXT,
     last_interacted DATE,
     notes TEXT,
-    embedding VECTOR(1536),
+    embedding VECTOR(1024),
     updated_at TIMESTAMPTZ
 );
 
@@ -107,7 +107,7 @@ CREATE TABLE identity.projects (
     notes TEXT,
     start_date DATE,
     end_date DATE,
-    embedding VECTOR(1536),
+    embedding VECTOR(1024),
     updated_at TIMESTAMPTZ
 );
 
@@ -119,7 +119,7 @@ CREATE TABLE identity.skills (
     proficiency_level INTEGER,
     related_projects INTEGER[],
     notes TEXT,
-    embedding VECTOR(1536),
+    embedding VECTOR(1024),
     updated_at TIMESTAMPTZ
 );
 
@@ -132,7 +132,7 @@ CREATE TABLE identity.interests (
     description TEXT,
     examples TEXT[],
     notes TEXT,
-    embedding VECTOR(1536),
+    embedding VECTOR(1024),
     updated_at TIMESTAMPTZ
 );
 
@@ -176,4 +176,15 @@ CREATE TABLE identity.health (
     body_fat_percent TEXT,
     notes TEXT,
     updated_at TIMESTAMPTZ
+);
+
+-- Habit check-offs: at most one row per habit per local day
+CREATE TABLE identity.habit_logs (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    routine_id INTEGER NOT NULL,
+    day DATE NOT NULL,
+    status TEXT NOT NULL,
+    notes TEXT,
+    logged_at TIMESTAMPTZ NOT NULL,
+    FOREIGN KEY (routine_id) REFERENCES identity.routines(id)
 );

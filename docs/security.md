@@ -45,28 +45,45 @@ can act on all of them. Treat her like a password manager with arms.
 
 - `thea.tools.requires_confirm` marks tools that need a human yes. The agent
   pauses, asks over the originating channel (or pushes an approval), and waits
-  for `POST /api/v1/approvals/resolve`.
+  for `POST /api/v1/approvals/resolve`, or a yes or no in his own words
+  ([ADR 0025](decisions/0025-relaxed-and-a-spoken-yes.md)).
 - These should always require confirmation:
   - unlocking doors or disarming anything
   - spending or moving money
   - sending messages as you
-  - deleting data
-  - any desktop-bridge action ([desktop.md](desktop.md))
+  - deleting data for good
+  - on your PC: deleting for good, installing, uploading, publishing, and more once she
+    has read something that could steer her ([desktop.md](desktop.md#safety))
+- Harmless, reversible writes happen without a question, until text other people
+  wrote is read in that turn ([ADR 0017](decisions/0017-acting-without-asking.md)). With "Relaxed about permission" on,
+  not even then.
 - Only tools whose integration is configured and enabled are offered to the
   model at all (the registry's availability check).
 
 ## Privacy in the room
 
+- Zach's voice is kept as a list of numbers in one file on the computer with the microphone, and nowhere else. It
+  tells people apart but isn't proof of who's speaking ([ADR 0019](decisions/0019-knowing-his-voice.md)).
 - Raw audio and video stay in RAM inside the voice and vision services. Only
-  transcripts and labels go to the agent. Nothing is recorded to disk.
+  transcripts and labels go to the agent. No sound or picture is written to disk.
+- **One exception for pictures** ([ADR 0035](decisions/0035-eyes-in-the-room.md)): with "See me in the room" on, one still goes to
+  Claude when something changed or he asks. At most 40 unasked ones a day,
+  none while the camera service notices someone else (a person barely in the picture can be missed), and THEA keeps none. What she wrote down
+  lasts a day in memory and can be deleted in Settings.
+- **One exception for words:** a transcript you start yourself is saved as text on
+  the agent's machine. The status light shows it for as long as it runs. Private
+  mode refuses it ([modes-and-commands.md](modes-and-commands.md#transcripts)).
 - An unrecognized speaker (`speaker=None`) lets the agent apply `privacy_mode`:
   no personal details spoken aloud.
 - `do_not_disturb` and its window silence proactive speech. Direct requests
   still work.
 
+For hand control the webcam is a separate thing: it's on only while that is switched on, the picture stays in the
+hologram's window, and that window can reach nothing but THEA ([ADR 0027](decisions/0027-keys-a-wheel-and-hands.md)).
+
 ## Third parties
 
-Claude, Voyage AI and ElevenLabs receive the text needed for a turn. Keep
+Claude, Voyage AI and ElevenLabs receive the text needed for a turn (Claude also a still or a screenshot, see above). Keep
 that minimal: retrieve only the memories relevant to the turn, and never send
 whole tables. Plaid balances are fetched live and not persisted.
 

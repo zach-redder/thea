@@ -1,0 +1,72 @@
+/* The app's own two pages. Colours from apps/web/app/globals.css. */
+:root {
+  --ink: #050b16; --panel: #0b1628; --line: #1a2c47; --text: #e6f0ff; --muted: #7d93b5; --arc: #4fb3ff; --alert: #ff6b7a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: radial-gradient(120% 60% at 50% -10%, #10294a, transparent 70%), var(--ink);
+  color: var(--text); font: 15px/1.5 'Segoe UI Variable', 'Segoe UI', sans-serif;
+}
+main { display: flex; flex-direction: column; gap: 1rem; height: 100%; padding: 1.5rem; }
+h1 { margin: 0; font-size: 1.35rem; line-height: 1.25; }
+p { margin: 0; color: var(--muted); }
+pre {
+  flex: 1; min-height: 0; margin: 0; padding: 1rem; overflow: auto; border: 1px solid var(--line); border-radius: 0.75rem;
+  background: var(--panel); font: 14px/1.5 'Cascadia Mono', Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.buttons { display: flex; gap: 0.5rem; }
+button {
+  min-height: 2.75rem; padding: 0 1.25rem; border: 1px solid var(--line); border-radius: 99px; background: none;
+  color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+}
+button.yes { border-color: var(--arc); background: var(--arc); color: var(--ink); }
+button:disabled { opacity: 0.45; cursor: default; }
+:focus-visible { outline: 2px solid var(--arc); outline-offset: 2px; }
+form { display: flex; flex-direction: column; gap: 1rem; }
+label { display: flex; flex-direction: column; gap: 0.35rem; font-weight: 600; }
+input {
+  min-height: 2.75rem; padding: 0 0.9rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--panel);
+  color: var(--text); font: inherit; font-weight: 400;
+}
+[role='alert'] { color: var(--alert); min-height: 1.5rem; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent; border-radius: 99px;
+  background: linear-gradient(180deg, #4fb3ff40, #4fb3ffbf 50%, #4fb3ff40) padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--arc) padding-box; }
+
+/* The question window floats like the rest of the hologram (apps/web/app/hologram/hologram.css), but solid enough
+   that every word of what's being allowed can be read. */
+body.hologram { box-sizing: border-box; padding: 12px; overflow: hidden; background: none; user-select: none; }
+body.hologram main {
+  height: 100%; margin: 0; border: 1px solid #4fb3ff66; border-radius: 24px;
+  background:
+    repeating-linear-gradient(0deg, #4fb3ff14 0 1px, transparent 1px 4px),
+    radial-gradient(120% 90% at 100% 50%, #1d4f7c, transparent 70%), #0c2138f5;
+  box-shadow: 0 0 14px #4fb3ff80; animation: unfold 420ms cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+body.hologram h1 { cursor: grab; text-shadow: 0 0 14px #4fb3ffbf; }
+body.hologram p { color: #a9c0df; }
+body.hologram pre { border-color: #2b5480; background: #050b16b3; user-select: text; }
+body.hologram button:not(.yes) { border-color: #4fb3ff99; color: #a6e1ff; }
+@keyframes unfold { from { opacity: 0; transform: translateX(60px) scale(0.7); filter: brightness(2.4); } }
+@media (prefers-reduced-motion: reduce) { body.hologram main { animation: none; } }
+
+/* The keys. */
+main.long { height: auto; min-height: 100%; }
+.keys { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.keys li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 0.5rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+small { display: block; color: var(--muted); font-size: 0.85rem; font-weight: 400; }
+small.bad { color: var(--alert); }
+.keys button { display: flex; align-items: center; justify-content: center; gap: 0.3rem; min-width: 9rem; min-height: 2.5rem; padding: 0 0.7rem; border-radius: 0.75rem; }
+.keys button:hover { border-color: var(--arc); }
+.keys button.small { min-width: 0; border-color: transparent; color: var(--muted); font-weight: 400; }
+.keys button.listening { border-color: var(--arc); color: var(--arc); box-shadow: 0 0 16px #4fb3ff66; }
+kbd { padding: 0.1rem 0.5rem; border: 1px solid #2b5480; border-bottom-width: 2px; border-radius: 0.4rem; background: var(--panel); font: 600 13px/1.5 inherit; font-family: inherit; }
+label.switch { flex-direction: row; align-items: center; gap: 0.75rem; }
+label.switch input { width: 1.25rem; min-height: 1.25rem; accent-color: var(--arc); }

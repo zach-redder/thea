@@ -53,7 +53,7 @@ After a conversation goes quiet, the agent runs a cheap, fast-model pass:
 3. A **deduplication** step compares the candidate embedding to existing
    memories, so "I'm tired" a hundred times doesn't become a hundred rows
    (merge or bump salience instead).
-4. The **writer** embeds (Voyage, 1536-d) and inserts.
+4. The **writer** embeds (Voyage voyage-4, 1024-d; [ADR 0012](decisions/0012-embeddings-voyage-4-1024.md)) and inserts.
 
 Rules for what's worth remembering:
 - Decisions, commitments, preferences, corrections, life events, ongoing
@@ -84,13 +84,80 @@ score = similarity(query, memory.embedding)
 
 - **Consolidation (nightly):** merge near-duplicate memories, summarize old
   clusters ("March: trip planning" → one memory), decay salience of untouched
-  items, and refresh `identity.context` (the narrative layer).
+  items, and refresh `identity.context` (the narrative layer). The refresh
+  writes only the living fields (`current_headspace`, `current_focus`,
+  `current_challenges`, `energy_level`) and only on nights with new
+  memories; every other `identity.context` column is Zach's and is never
+  written by THEA.
 - **Forgetting:** supported and honored. "Forget that" marks the memory
   `superseded` and removes its embedding. The memory browser in the web app
   can delete anything. (Needs a `status` column; see schema additions in
   [data-model.md](data-model.md#planned-schema-additions).)
 - **Provenance:** every memory records `source` (channel, session) so it can
   be audited and explained ("I remember because you told me on Tuesday").
+
+## How it's built (Phase 2)
+
+The concrete shape of the design above. Code is in `thea_agent/memory/` and
+`thea_db/repositories/memory_repo.py`.
+
+**Rows.** `thea.memories`: `content` (one or two plain sentences, in the third
+person about Zach), `salience` 1-5, `occurred_at`, `source` =
+`conversation:<id>` (provenance), optional `related_table`/`related_id`
+linking to `identity.relationships`, `identity.projects` or `identity.goals`,
+`status` = `active` | `superseded` | `forgotten`, `superseded_by`,
+`last_recalled_at`.
+
+**When extraction runs.** A conversation closes when it's been idle for the
+continuity window (2 h; a scheduler sweep every 5 minutes) or on
+`POST /api/v1/sessions/end`. Closing runs one fast-model call with structured
+output over the transcript, the existing memories most related to it (with
+ids) and a short directory of people/projects/goals (with ids). It returns a
+one-line `summary` for `thea.conversations` and a list of operations:
+
+| op | fields | effect |
+|---|---|---|
+| `remember` | `content`, `salience`, optional `occurred_at`, `related_table`/`related_id` | dedupe, then insert |
+| `update_fact` | `memory_id`, `content`, `salience` | insert the corrected memory, mark the old one `superseded` → new id |
+| `forget` | `memory_id` | `status='forgotten'`, embedding cleared |
+| `link` | `memory_id`, `related_table`, `related_id` | attach an existing memory to an entity |
+
+Operations naming an unknown memory id, or a table outside the three entity
+tables, are dropped and logged. If the model is unreachable, the conversation
+stays open and the next sweep retries, at most three times. If privacy mode was
+on for any turn, the conversation is marked `private` (in the same transaction
+as the message) and closes without writing memories, even if privacy mode is off
+by then. ("Forget that" said mid-conversation is
+honored here: the extractor doesn't store what it refers to, and emits
+`forget` for an existing memory it names.) Corrections to the structured
+`identity.*` tables are out of scope for Phase 2; they arrive with tools.
+
+**Dedupe.** Before inserting, the candidate is compared with active memories:
+cosine similarity ≥ 0.90 (or identical normalized text without embeddings)
+merges into the existing row instead (salience = the higher, `occurred_at` =
+the later).
+
+**Recall, per turn.** Skipped for small talk ("hey", "thanks", "ok"). Otherwise
+semantic (pgvector, top 20) and keyword (full-text) candidates are gathered,
+plus memories linked to an entity named in the message, then scored:
+
+```
+score = relevance × (0.5 + 0.5 × 0.5^(age_days / 180)) × (0.6 + 0.1 × salience) + 0.15 if entity-linked
+```
+
+The top 6 above a floor go into the prompt **after the cache breakpoint**
+(`system[1]`, before "Right now"), oldest first, each with its date. The query
+embedding has a 400 ms budget; past it, recall uses keyword and entity
+matches only, so a slow embedding call never delays her by more than that.
+Recalled rows get `last_recalled_at`.
+
+**Decay** is computed when ranking (the recency term), not written back, so
+nothing erodes a memory's stored salience.
+
+**Nightly consolidation** (03:30 in `thea.config.timezone`) merges
+near-duplicate active memories that slipped past write-time dedupe (keeps the
+newer wording, the higher salience) and backfills missing embeddings once a
+key is configured.
 
 ## The durable conversation log
 
@@ -107,6 +174,19 @@ Information flowing in from GitHub, calendar, social and the phone isn't
 - Structured, queryable facts and time series → semantic + stats tables.
 - Notable events ("PR merged", "stream went live", "flight booked") →
   episodic memories with `source='integration:github'` and so on.
+  Built for GitHub (pull requests Zach merged) and the calendar: one memory
+  per account per finished day (`memory/events.py`). Only text Zach wrote goes
+  in, since a memory outlives the fence around tool results: calendar titles
+  from events they created themselves (no other guests, no recurring events,
+  none made from email), and pull request titles only from their own
+  repositories when nobody else has renamed them. Days when `privacy_mode` was
+  seen on are skipped. That is checked every 15 minutes and kept in Redis, so
+  a shorter spell, or losing Redis before the day is processed, can miss one;
+  the plan has the lasting fix.
+- Things shared from the phone (`source='phone:share'`) are other people's words.
+  When recalled they sit in their own `<saved>` block, apart from her notes, and
+  the nightly narrative never reads them. They never merge with her notes or get
+  rewritten after a conversation, so to delete one, use the Memory page.
 - She doesn't have to be asked to know these things, since they're already in
   her context when relevant.
 

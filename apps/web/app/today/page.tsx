@@ -1,11 +1,5 @@
-import { PlaceholderPage } from '@/components/placeholder-page'
+import { TodayBoard } from '@/components/today-board'
 
 export default function TodayPage() {
-  return (
-    <PlaceholderPage
-      title="Today"
-      description="The daily glance: your agenda, habits due, what changed overnight, and THEA's one-line read."
-      source="GET /api/v1/today"
-    />
-  )
+  return <TodayBoard />
 }

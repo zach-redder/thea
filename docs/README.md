@@ -23,6 +23,7 @@ Everything else is reference.
 | [voice-pipeline.md](voice-pipeline.md) | You're working on STT, TTS, ElevenLabs or room routing |
 | [integrations.md](integrations.md) | You're connecting an account (GitHub, Twitch, calendar, social) or the phone |
 | [stats-and-dashboard.md](stats-and-dashboard.md) | You're working on stats, habits or the dashboard screens |
+| [modes-and-commands.md](modes-and-commands.md) | You're working on modes, phrases, transcripts, or what she does without asking |
 | [desktop.md](desktop.md) | You're working on the desktop app or letting THEA use your PC |
 
 ## System reference
@@ -30,6 +31,7 @@ Everything else is reference.
 | Doc | Read it when |
 |---|---|
 | [architecture.md](architecture.md) | You need the system map: services, boundaries, data flow, stack |
+| [hardware.md](hardware.md) | A hub, microphone, camera or server arrived, or you want to know what's left |
 | [api.md](api.md) | You're building a client (web, phone, desktop, Shortcuts) or a service |
 | [data-model.md](data-model.md) | You need the database tables, or the planned additions |
 | [security.md](security.md) | You're touching auth, secrets, tool permissions or privacy |

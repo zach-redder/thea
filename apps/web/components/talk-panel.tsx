@@ -1,94 +1,79 @@
 'use client'
 
-import { useState } from 'react'
+import Link from 'next/link'
 
-import { Orb, type OrbState } from '@/components/orb'
-import { ApiError, theaApi } from '@/lib/api-client'
+import { Composer } from '@/components/composer'
+import { Orb } from '@/components/orb'
+import { Clock, Readouts } from '@/components/readouts'
+import { Transcript } from '@/components/transcript'
+import { resting, statusLine } from '@/lib/ears'
+import { conversation, useConversation } from '@/lib/conversation'
+import { useApiToken } from '@/lib/use-api-token'
 
-type Line = { from: 'you' | 'thea'; text: string }
-
-/**
- * Talk screen: push-to-talk + typed chat. Hold-to-talk only drives the orb for
- * now; streaming mic audio over the agent's WebSocket comes with the voice
- * pipeline (docs/voice-pipeline.md).
- */
+/** THEA, full screen: her on one side, the conversation on the other (stacked on a phone). */
 export function TalkPanel() {
-  const [orb, setOrb] = useState<OrbState>('idle')
-  const [draft, setDraft] = useState('')
-  const [lines, setLines] = useState<Line[]>([])
-  const [sessionId, setSessionId] = useState<string | undefined>()
-
-  async function send(event: React.FormEvent) {
-    event.preventDefault()
-    const message = draft.trim()
-    if (!message) return
-
-    setDraft('')
-    setLines((prev) => [...prev, { from: 'you', text: message }])
-    setOrb('thinking')
-    try {
-      const response = await theaApi.chat({ message, sessionId })
-      setSessionId(response.sessionId)
-      setLines((prev) => [...prev, { from: 'thea', text: response.reply }])
-      setOrb('speaking')
-      setTimeout(() => setOrb('idle'), 1500)
-    } catch (err) {
-      const text = err instanceof ApiError ? err.message : "I can't reach my agent right now."
-      setLines((prev) => [...prev, { from: 'thea', text }])
-      setOrb('idle')
-    }
-  }
+  const talk = useConversation()
+  const token = useApiToken()
+  const unpaired = token === null || talk.rejected
 
   return (
-    <section className="flex flex-1 flex-col items-center gap-8 pt-4 sm:pt-10">
-      <Orb state={orb} />
-
-      <button
-        type="button"
-        onPointerDown={() => setOrb('listening')}
-        onPointerUp={() => setOrb('idle')}
-        onPointerLeave={() => orb === 'listening' && setOrb('idle')}
-        className="min-h-14 rounded-full border border-line bg-panel px-8 text-sm font-semibold text-text transition-colors hover:border-tide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tide active:bg-tide/15"
-      >
-        Hold to talk
-      </button>
-
-      <ol className="flex w-full max-w-xl flex-col gap-3" aria-label="Conversation">
-        {lines.length === 0 && (
-          <li className="text-center text-sm text-muted">Say &ldquo;Hey THEA&rdquo;, hold the button, or type below.</li>
-        )}
-        {lines.map((line, i) => (
-          <li
-            key={i}
-            className={`max-w-[85%] rounded-[var(--radius-card)] px-4 py-3 text-[15px] leading-relaxed ${
-              line.from === 'you' ? 'self-end bg-ember/15' : 'self-start border border-line bg-panel'
-            }`}
+    <section className="grid h-[calc(100dvh-env(safe-area-inset-top)-var(--dock)-1.5rem)] min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-x-10 lg:grid-cols-[minmax(0,1.25fr)_minmax(24rem,1fr)] lg:grid-rows-1 lg:pt-6">
+      <h1 className="sr-only">Talk to THEA</h1>
+      <div className="flex min-h-0 flex-col items-center lg:items-stretch">
+        <div className="hidden lg:block">
+          <Clock />
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center">
+          <button
+            type="button"
+            disabled={unpaired}
+            onClick={() => conversation.tap()}
+            aria-label={
+              talk.orb === 'speaking'
+                ? 'Interrupt THEA'
+                : talk.mode === 'free'
+                  ? 'Stop listening'
+                  : resting(talk.her)
+                    ? 'Wake THEA'
+                    : 'Talk to THEA'
+            }
+            className="rounded-full focus-visible:outline-2 focus-visible:outline-arc"
           >
-            {line.text}
-          </li>
-        ))}
-      </ol>
+            <Orb
+              state={talk.orb}
+              className={`w-[min(30dvh,64vw)] transition-opacity duration-1000 lg:w-[min(62dvh,40vw)] ${
+                resting(talk.her) && talk.orb === 'idle' ? 'opacity-35' : ''
+              }`}
+            />
+          </button>
+          <p role="status" className="min-h-6 text-sm text-muted lg:text-base">
+            {!unpaired && statusLine(talk)}
+          </p>
+        </div>
+        <div className="hidden pt-4 lg:block">{!unpaired && <Readouts />}</div>
+      </div>
 
-      <form onSubmit={send} className="sticky bottom-24 mt-auto flex w-full max-w-xl gap-2 sm:bottom-6">
-        <label htmlFor="message" className="sr-only">
-          Message THEA
-        </label>
-        <input
-          id="message"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder="Ask THEA anything"
-          autoComplete="off"
-          className="min-h-12 flex-1 rounded-full border border-line bg-panel px-5 text-text placeholder:text-muted focus-visible:border-ember focus-visible:outline-none"
-        />
-        <button
-          type="submit"
-          disabled={orb === 'thinking'}
-          className="min-h-12 rounded-full bg-ember px-6 font-semibold text-ink transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember disabled:opacity-50"
-        >
-          Send
-        </button>
-      </form>
+      <div className="flex min-h-0 flex-col gap-3 lg:frame lg:pb-5">
+        {unpaired ? (
+          <p className="m-auto max-w-sm px-6 text-center text-muted" role="status">
+            This device isn&rsquo;t paired with THEA yet.{' '}
+            <Link href="/settings" className="font-semibold text-arc hover:underline">
+              Add your token in Settings
+            </Link>
+            .
+          </p>
+        ) : (
+          <Transcript talk={talk} />
+        )}
+        {talk.notice && (
+          <p role="alert" className="px-1 text-sm text-glint lg:px-6">
+            {talk.notice}
+          </p>
+        )}
+        <div className="lg:px-5">
+          <Composer talk={talk} disabled={unpaired} />
+        </div>
+      </div>
     </section>
   )
 }

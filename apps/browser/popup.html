@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>THEA</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <p id="status">…</p>
+    <form id="pair" hidden>
+      <label for="token"
+        >Open THEA on this PC once and it pairs by itself, or paste your token:</label
+      >
+      <input id="token" type="password" autocomplete="off" required />
+      <button class="main">Pair</button>
+    </form>
+    <button id="open">Open tasks</button>
+    <button id="end" class="quiet" hidden>End session</button>
+    <script src="popup.js"></script>
+  </body>
+</html>

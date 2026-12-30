@@ -1,16 +1,17 @@
 @import 'tailwindcss';
 
-/* THEA design tokens. Dark-first: she's meant to sit on a wall tablet or a
-   phone at night as comfortably as on a desktop. */
+/* THEA design tokens: blue, calm, a little futuristic (docs/vision.md: "feels like Jarvis").
+   Dark-first: she sits on a wall tablet or a phone at night as comfortably as on a desktop.
+   Contrast: dim on void ~6:1, arc on void ~8:1 (WCAG AA for body text). */
 @theme {
-  --color-ink: #0d0f12;
-  --color-panel: #161a20;
-  --color-line: #262c35;
-  --color-text: #e8e4dc;
-  --color-muted: #8b919a;
-  --color-ember: #ff8a3d; /* THEA's accent: warm, not neon */
-  --color-tide: #4fd1c5; /* listening / healthy */
-  --color-alert: #ff5d5d;
+  --color-ink: #050b16; /* void: blue-black, never grey-black */
+  --color-panel: #0b1628; /* hull */
+  --color-line: #1a2c47; /* seam */
+  --color-text: #e6f0ff; /* signal */
+  --color-muted: #7d93b5; /* dim */
+  --color-arc: #4fb3ff; /* THEA's accent: arc-reactor blue */
+  --color-glint: #a6e1ff; /* listening / live / healthy */
+  --color-alert: #ff6b7a;
 
   --font-sans: var(--font-grotesk), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, monospace;
@@ -18,13 +19,120 @@
   --radius-card: 1.25rem;
 }
 
+/* How much of the bottom the tab bar covers; nothing once it becomes a rail. */
+:root {
+  --dock: calc(4rem + env(safe-area-inset-bottom));
+}
+@media (width >= 64rem) {
+  :root {
+    --dock: 0rem;
+  }
+}
+
 html {
   color-scheme: dark;
 }
 
 body {
-  background: var(--color-ink);
+  /* A faint light source above the screen, so the surface has depth without decoration. */
+  background:
+    radial-gradient(
+        120% 60% at 50% -10%,
+        color-mix(in oklab, var(--color-arc) 14%, transparent),
+        transparent 70%
+      )
+      fixed,
+    var(--color-ink);
   color: var(--color-text);
+}
+
+/* A faint field of points behind everything, brightest where the light falls. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(
+      circle,
+      color-mix(in oklab, var(--color-arc) 26%, transparent) 1px,
+      transparent 1.5px
+    )
+    0 0 / 28px 28px;
+  mask-image: radial-gradient(90% 70% at 50% 0%, black, transparent 75%);
+  opacity: 0.45;
+}
+
+/* THEA's surfaces: dark glass with two lit corners, like an instrument set into the wall. */
+@utility frame {
+  position: relative;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: linear-gradient(
+    160deg,
+    color-mix(in oklab, var(--color-panel) 92%, var(--color-arc)),
+    color-mix(in oklab, var(--color-panel) 72%, transparent) 45%
+  );
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    width: 2.25rem;
+    height: 2.25rem;
+    border: 1px solid transparent;
+    pointer-events: none;
+  }
+  &::before {
+    top: -1px;
+    left: -1px;
+    border-top-color: var(--color-arc);
+    border-left-color: var(--color-arc);
+    border-top-left-radius: var(--radius-card);
+  }
+  &::after {
+    right: -1px;
+    bottom: -1px;
+    border-right-color: var(--color-arc);
+    border-bottom-color: var(--color-arc);
+    border-bottom-right-radius: var(--radius-card);
+  }
+}
+
+/* Scrollbars: a thin line of arc light in no visible track, brighter under the pointer. */
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  min-height: 3rem;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--color-arc) 25%, transparent),
+      color-mix(in oklab, var(--color-arc) 75%, transparent) 50%,
+      color-mix(in oklab, var(--color-arc) 25%, transparent)
+    )
+    padding-box;
+}
+*::-webkit-scrollbar-thumb:hover,
+*::-webkit-scrollbar-thumb:active {
+  border-width: 2px;
+  background: linear-gradient(180deg, var(--color-arc), var(--color-glint) 50%, var(--color-arc))
+    padding-box;
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--color-arc) 55%, transparent) transparent;
+  }
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-arc) 35%, transparent);
 }
 
 /* The orb's idle "breathing". Disabled for people who prefer reduced motion. */
@@ -48,6 +156,128 @@ body {
   to {
     transform: scale(1.8);
     opacity: 0;
+  }
+}
+
+/* A memory node settling in as the list arrives: one soft brighten, then still. */
+@keyframes kindle {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* An approval card arrives: slides up a few pixels while its glow comes on. */
+@keyframes approval-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.approval-in {
+  animation: approval-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Checking a habit off: the ring draws itself closed. pathLength=1 on the circle. */
+@keyframes ring-close {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.ring-close {
+  stroke-dasharray: 1;
+  animation: ring-close 420ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
+}
+
+/* A personal best: sparks thrown off the ring, once. Each spark sets its own --angle. */
+@keyframes spark {
+  from {
+    opacity: 1;
+    transform: rotate(var(--angle)) translateY(-1.1rem) scaleY(1);
+  }
+  to {
+    opacity: 0;
+    transform: rotate(var(--angle)) translateY(-2.4rem) scaleY(0.3);
+  }
+}
+
+.spark {
+  opacity: 0;
+  animation: spark 700ms cubic-bezier(0.1, 0.7, 0.3, 1);
+}
+
+/* The "working" shimmer under a running tool's label. */
+@keyframes scan {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.tool-scan {
+  background: linear-gradient(
+      90deg,
+      var(--color-muted) 30%,
+      var(--color-glint) 50%,
+      var(--color-muted) 70%
+    )
+    0 0 / 200% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: scan 1.6s linear infinite;
+}
+
+/* A background job's progress: one piece for each step, and light running through the one she's at. */
+.job-bar {
+  display: flex;
+  gap: 4px;
+}
+.job-bar > span {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-line);
+}
+.job-bar > span::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--color-arc);
+  transform: translateX(-101%);
+  transition: transform 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.job-bar > span[data-step='done']::before {
+  transform: none;
+}
+.job-bar > span[data-step='now']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, var(--color-glint), transparent);
+  animation: job-run 1.5s ease-in-out infinite;
+}
+@keyframes job-run {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(260%);
   }
 }
 
