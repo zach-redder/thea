@@ -3,9 +3,9 @@
 import type { Point, Screen } from '@/lib/hologram'
 
 const MIDDLE = 30 // let go in here and nothing happens
-export const INNER = 86
-export const OUTER = 170
-export const RIM = OUTER + 46 // with the text underneath
+export const INNER = 92
+export const OUTER = 184
+export const RIM = OUTER + 84 // with the text underneath
 const GAP = 5 // between two pieces, in pixels
 
 /** Which of `count` options lies that way: 0 is straight up, then with the clock. Null: none yet. */

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 
+import { SettingRow } from '@/components/setting'
 import { Switch } from '@/components/switch'
 import { theaApi } from '@/lib/api-client'
 import { useConversation } from '@/lib/conversation'
@@ -29,27 +30,24 @@ export function RemarksToggle() {
 
   if (state === 'unpaired') return null
   return (
-    <div className="flex items-center justify-between gap-6 frame px-5 py-4">
-      <div className="flex flex-col gap-1">
-        <span id="remarks-label" className="font-semibold">
-          Speaks up by herself
-        </span>
-        <span
-          aria-live="polite"
-          className={`text-sm ${failed || state === 'error' ? 'text-alert' : 'text-muted'}`}
-        >
-          {failed ||
-            (state === 'error' && error) ||
-            (data?.on && her && her !== 'active' && 'She keeps quiet until she’s awake again.') ||
-            'When to leave, what’s about to start, no run in days, a hello when the PC starts, and now and then a remark on what you’re doing.'}
-        </span>
-      </div>
-      <Switch
-        on={data?.on ?? false}
-        labelledBy="remarks-label"
-        disabled={!data}
-        onToggle={() => data && void flip(!data.on)}
-      />
-    </div>
+    <SettingRow
+      id="remarks-label"
+      title="Speaks up by herself"
+      hint={
+        failed ||
+        (state === 'error' && error) ||
+        (data?.on && her && her !== 'active' && 'She keeps quiet until she’s awake again.') ||
+        'When to leave, what’s about to start, and now and then a remark on what you’re doing.'
+      }
+      bad={Boolean(failed) || state === 'error'}
+      control={
+        <Switch
+          on={data?.on ?? false}
+          labelledBy="remarks-label"
+          disabled={!data}
+          onToggle={() => data && void flip(!data.on)}
+        />
+      }
+    />
   )
 }

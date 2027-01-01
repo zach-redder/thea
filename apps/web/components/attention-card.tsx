@@ -3,76 +3,71 @@
 import { useState } from 'react'
 
 import { LoadGate } from '@/components/load-gate'
+import { SettingRow } from '@/components/setting'
 import { Switch } from '@/components/switch'
 import { type Attention, theaApi } from '@/lib/api-client'
 import { kindName, often } from '@/lib/learned'
 import { play } from '@/lib/sound'
 import { errorText, useLoaded } from '@/lib/use-loaded'
 
-const SWITCHES: { key: keyof Attention; label: string; on: string; off: string }[] = [
-  {
-    key: 'nameOnly',
+const SWITCHES: Record<keyof Attention, { label: string; on: string; off: string }> = {
+  nameOnly: {
     label: 'Only when I say her name',
     on: 'In a room she waits for “THEA” every time.',
-    off: 'She works out whether you mean her. When it’s unclear, that one sentence goes to Claude to decide.',
+    off: 'She works out whether you mean her. When it’s unclear, that one sentence goes to Claude.',
   },
-  {
-    key: 'looks',
+  looks: {
     label: 'Sees what I’m doing',
-    on: 'Looks at the window you’re in now and then, and speaks up when something in it matters. Each look goes to Claude as a picture and isn’t kept. Banking, sign-in, private and game windows are left out.',
+    on: 'Looks at the window you’re in now and then. Each look goes to Claude as a picture and isn’t kept. Banking, sign-in, private and game windows are left out.',
     off: 'She only knows what your windows are called.',
   },
-  {
-    key: 'finds',
+  finds: {
     label: 'Finds my tasks',
-    on: 'Puts what you have to do on her list by herself: from Notion, GitHub, Gmail, Obsidian, and pages like your assignments. New mail and such pages go to Claude to be read.',
+    on: 'From Notion, GitHub, Gmail, Obsidian, and pages like your assignments. New mail and such pages go to Claude to be read.',
     off: 'Only what you add, or ask her to add, is on the list.',
   },
-  {
-    key: 'catchUp',
+  catchUp: {
     label: 'Catches me up',
-    on: 'When you’re back after an hour or more: the lights come up, and she tells you what you missed.',
+    on: 'Back after an hour or more, the lights come up and she tells you what you missed.',
     off: 'She waits until you ask.',
   },
-  {
-    key: 'routines',
+  routines: {
     label: 'Learns my routines',
-    on: 'Asks for what you usually do about now, once you’ve done it on three days in two weeks. Never without a yes.',
+    on: 'Asks for what you usually do about now. Never without a yes.',
     off: 'She doesn’t bring up what you usually do.',
   },
-  {
-    key: 'bookends',
+  bookends: {
     label: 'Starts and ends the day',
-    on: 'A word about the day when you sit down in the morning, and a short wrap-up in the evening.',
+    on: 'A word about the day in the morning, a short wrap-up in the evening.',
     off: 'She lets the day begin and end by itself.',
   },
-  {
-    key: 'offers',
+  offers: {
     label: 'Offers a protocol',
-    on: 'Asks when one goes with what you’re doing, like game time when a game starts. Once a day each, and she stops after three you didn’t take.',
+    on: 'When one goes with what you’re doing. Once a day each, and she stops after three you didn’t take.',
     off: 'Protocols only start when you ask.',
   },
-  {
-    key: 'prepares',
+  prepares: {
     label: 'Gets things ready',
-    on: 'Opens your files before something on your calendar and what a focus session needs, and leaves replies in your Gmail drafts. She never sends one.',
+    on: 'Opens files before something on your calendar or a focus session, and leaves replies in your Gmail drafts. She never sends one.',
     off: 'She waits until you ask.',
   },
-]
+}
 
-/** When she may act without being asked by name. */
-export function AttentionCard() {
+/** One way she may act without being asked. */
+export function AttentionRow({ what }: { what: keyof Attention }) {
   const { data, setData, state, error } = useLoaded(theaApi.attention)
   const [failed, setFailed] = useState('')
+  const { label, on, off } = SWITCHES[what]
 
-  async function flip(key: keyof Attention) {
+  async function flip() {
     if (!data) return
-    const to = { ...data, [key]: !data[key] }
+    const to = !data[what]
     setFailed('')
-    setData(to)
+    setData({ ...data, [what]: to })
     try {
-      await theaApi.setAttention(to)
-      play(to[key] ? 'confirm' : 'dismiss')
+      // They're saved together, and another row may have been switched since this one looked.
+      await theaApi.setAttention({ ...(await theaApi.attention()), [what]: to })
+      play(to ? 'confirm' : 'dismiss')
     } catch (err) {
       setData(data)
       setFailed(errorText(err))
@@ -82,29 +77,20 @@ export function AttentionCard() {
   if (state === 'unpaired') return null
   const problem = failed || (state === 'error' && error)
   return (
-    <div className="flex flex-col divide-y divide-line frame px-5">
-      {SWITCHES.map(({ key, label, on, off }) => (
-        <div key={key} className="flex items-center justify-between gap-6 py-4">
-          <div className="flex flex-col gap-1">
-            <span id={`${key}-label`} className="font-semibold">
-              {label}
-            </span>
-            <span className="text-sm text-muted">{data?.[key] ? on : off}</span>
-          </div>
-          <Switch
-            on={data?.[key] ?? false}
-            labelledBy={`${key}-label`}
-            disabled={!data}
-            onToggle={() => void flip(key)}
-          />
-        </div>
-      ))}
-      {problem && (
-        <p role="alert" className="py-3 text-sm text-alert">
-          {problem}
-        </p>
-      )}
-    </div>
+    <SettingRow
+      id={`${what}-label`}
+      title={label}
+      hint={problem || (data?.[what] ? on : off)}
+      bad={Boolean(problem)}
+      control={
+        <Switch
+          on={data?.[what] ?? false}
+          labelledBy={`${what}-label`}
+          disabled={!data}
+          onToggle={() => void flip()}
+        />
+      }
+    />
   )
 }
 
@@ -131,10 +117,10 @@ export function LearnedCard() {
   if (state === 'unpaired') return null
   const nothing = data && !data.remarks.length && !data.wrong && !data.missed && !data.jokes.length
   return (
-    <section aria-labelledby="learned" className="flex flex-col gap-4 frame p-5">
+    <section aria-labelledby="learned" className="flex flex-col gap-4 frame p-6">
       <div className="flex flex-col gap-1">
-        <h2 id="learned" className="font-semibold">
-          What she has learned about speaking up and joking
+        <h2 id="learned" className="text-lg font-semibold">
+          What she has learned
         </h2>
         <p className="text-sm text-muted">
           Remarks you answer come more often, ones you ignore less. “Not now” buys you an hour of

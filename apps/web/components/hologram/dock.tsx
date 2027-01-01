@@ -34,6 +34,7 @@ export function Dock({
   jobs,
   asking,
   protocol,
+  focus,
   needs,
   told,
   open,
@@ -61,6 +62,8 @@ export function Dock({
   asking: boolean
   /** Movie night, focus: what's on until he ends it. */
   protocol: string | null
+  /** The session he's in and the time it has left. */
+  focus: string | null
   /** Why she only answers to her name now. */
   needs: string | null
   /** That has just changed, so say it without being asked. */
@@ -132,7 +135,8 @@ export function Dock({
   const spread = Math.min(SPREAD, (Math.PI + 2 * LOWEST) / Math.max(1, all.length - 1))
   const whole = spread * (all.length - 1)
   const first = Math.max(-Math.PI - LOWEST, Math.min(LOWEST - whole, towards - whole / 2))
-  const mark = protocol && !open && !away
+  const engaged = focus ?? (protocol && capital(protocol))
+  const mark = engaged && !open && !away
   const says =
     (open && label) ||
     line ||
@@ -196,7 +200,7 @@ export function Dock({
             <span className="absolute top-0 left-1/2 size-2.5 rounded-full bg-glint shadow-[0_0_14px_3px_var(--color-arc)]" />
           </span>
         ))}
-        {protocol && <Engaged key={protocol} />}
+        {engaged && <Engaged key={focus ? 'focus' : protocol} />}
         {(camera || eyes) && (
           <span className="absolute bottom-3 left-3 grid size-7 place-items-center rounded-full bg-arc text-ink shadow-[0_0_16px_var(--color-arc)]">
             <Icon name={camera ? 'hand' : 'eye'} className="size-4" />
@@ -245,7 +249,7 @@ export function Dock({
         <p
           className={`pointer-events-none absolute w-max -translate-x-1/2 text-sm font-medium text-glint/90 [animation:appear_600ms_ease-out_both] ${down === 1 ? 'top-22' : 'bottom-22'}`}
         >
-          {capital(protocol)}
+          {engaged}
         </p>
       )}
       {says && away !== 'there' && (

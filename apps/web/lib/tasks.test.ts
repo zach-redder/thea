@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import type { Task } from './api-client.ts'
-import { focusWith, grouped, sessionTime, whenText } from './tasks.ts'
+import { focusWith, kindOf, sessionTime, split, whenFor, whenText } from './tasks.ts'
 
 const TODAY = '2026-12-28'
 const task = (over: Partial<Task>): Task => ({
@@ -33,23 +33,41 @@ test('says when a task is for, in words', () => {
   assert.equal(whenText(task({ repeats: 'mon, wed' }), TODAY), 'Every mon, wed')
 })
 
-test('what is for today, what is coming, and what can wait', () => {
-  const today = task({ id: 1, pressing: true, dueOn: TODAY })
+test('the day by itself, and everything saved for later in its own groups', () => {
+  const now = task({ id: 1, pressing: true, dueOn: TODAY })
   const coming = task({ id: 2, dueOn: '2027-01-02' })
   const some = task({ id: 3 })
-  const groups = grouped([today, some, coming])
+  const resting = task({ id: 4, repeats: 'sat, sun' })
+  const found = split({ today: TODAY, items: [now, some, coming], resting: [resting], done: [] })
   assert.deepEqual(
-    groups.map((g) => [g.title, g.tasks.map((t) => t.id)]),
+    found.today.map((t) => t.id),
+    [1],
+  )
+  assert.deepEqual(
+    found.later.map((g) => [g.title, g.tasks.map((t) => t.id)]),
     [
-      ['For today', [1]],
-      ['Coming up', [2]],
-      ['Whenever', [3]],
+      ['On a day', [2]],
+      ['No day yet', [3]],
+      ['Comes back by itself', [4]],
     ],
   )
-  assert.deepEqual(
-    grouped([some]).map((g) => g.title),
-    ['Whenever'],
-  )
+})
+
+test('no empty groups', () => {
+  const found = split({ today: TODAY, items: [], resting: [], done: [] })
+  assert.deepEqual(found, { today: [], later: [] })
+})
+
+test('a new task is for today unless something else is picked', () => {
+  assert.deepEqual(whenFor('today', TODAY), { dueOn: TODAY, repeats: null })
+  assert.deepEqual(whenFor('tomorrow', TODAY), { dueOn: '2026-12-29', repeats: null })
+  assert.deepEqual(whenFor('daily', TODAY), { dueOn: null, repeats: 'daily' })
+  assert.deepEqual(whenFor('none', TODAY), { dueOn: null, repeats: null })
+  assert.equal(kindOf({ dueOn: TODAY, repeats: null }, TODAY), 'today')
+  assert.equal(kindOf({ dueOn: '2026-12-29', repeats: null }, TODAY), 'tomorrow')
+  assert.equal(kindOf({ dueOn: '2027-02-01', repeats: null }, TODAY), 'day')
+  assert.equal(kindOf({ dueOn: null, repeats: 'mon, wed' }, TODAY), 'days')
+  assert.equal(kindOf({ dueOn: null, repeats: null }, TODAY), 'none')
 })
 
 test('one more task joins the session and keeps its end', () => {

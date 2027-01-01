@@ -2,9 +2,13 @@
 
 import { type FormEvent, useState } from 'react'
 
+import { Columns } from '@/components/columns'
+import { DateField } from '@/components/date-field'
 import { LoadGate } from '@/components/load-gate'
+import { Select } from '@/components/select'
 import { ABOUT, changes, label, shown, summary, type Draft } from '@/lib/about'
 import { type RecordGroup, type RecordItem, theaApi } from '@/lib/api-client'
+import { plainDay } from '@/lib/calendar'
 import { play } from '@/lib/sound'
 import { errorText, useLoaded } from '@/lib/use-loaded'
 
@@ -12,19 +16,41 @@ const FIELD =
   'w-full min-h-11 rounded-xl border border-line bg-ink/60 px-4 py-2.5 text-[15px] text-text focus:border-arc focus:shadow-[0_0_0_4px_color-mix(in_oklab,var(--color-arc)_15%,transparent)] focus:outline-none'
 const LINK =
   'min-h-11 text-sm font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-arc disabled:opacity-40'
+const LINE = 70 // letters
 const LONG = ['notes', 'description', 'progress_notes']
+
+const YES_NO = [
+  { value: '', label: 'Not set' },
+  { value: 'yes', label: 'Yes' },
+  { value: 'no', label: 'No' },
+]
+
+/** Roughly, in lines: the heading, then each item with what's known about it. */
+function height({ single, fields, items }: RecordGroup): number {
+  const name = single ? '' : fields[0].name
+  const lines = items.map((i) => 1.5 + summary(i.values, name).length / LINE)
+  return lines.reduce((sum, n) => sum + n, 4)
+}
 
 /** Everything she has on record about Zach, to fill in and correct. */
 export function AboutBoard() {
   const { data, state, error, reload } = useLoaded(theaApi.records)
   if (!data) return <LoadGate state={state} error={error} onRetry={reload} rows={5} />
   return (
-    <div className="grid items-start gap-4 xl:grid-cols-2">
-      {ABOUT.map((about) => {
+    <Columns
+      width={480}
+      items={ABOUT.flatMap((about) => {
         const group = data.groups.find((g) => g.kind === about.kind)
-        return group && <Section key={about.kind} {...about} group={group} onChange={reload} />
+        if (!group) return []
+        return [
+          {
+            key: about.kind,
+            tall: height(group),
+            card: <Section {...about} group={group} onChange={reload} />,
+          },
+        ]
       })}
-    </div>
+    />
   )
 }
 
@@ -146,6 +172,7 @@ function RecordForm({
     ),
   )
   const [now, setNow] = useState(before)
+  const [today] = useState(() => plainDay(new Date()))
   const [busy, setBusy] = useState(false)
   const [sure, setSure] = useState(false)
   const [failed, setFailed] = useState('')
@@ -171,14 +198,14 @@ function RecordForm({
       className="grid gap-3 rounded-xl border border-arc/40 bg-panel/80 p-4 sm:grid-cols-2"
     >
       {fields.map(({ name, type }, i) => {
+        const put = (value: string) => setNow((was) => ({ ...was, [name]: value }))
         const common = {
           value: now[name],
           autoFocus: i === 0,
           required: i === 0 && !group.single,
           className: FIELD,
-          onChange: (
-            e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>,
-          ) => setNow({ ...now, [name]: e.target.value }),
+          onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+            put(e.target.value),
         }
         const long = LONG.includes(name)
         return (
@@ -190,19 +217,19 @@ function RecordForm({
             {type === 'words' && ' (separate with commas)'}
             {name === 'closeness' && ' (1 to 5)'}
             {type === 'yes_no' ? (
-              <select {...common}>
-                <option value="">Not set</option>
-                <option value="yes">Yes</option>
-                <option value="no">No</option>
-              </select>
+              <Select label={label(name)} value={now[name]} options={YES_NO} onChange={put} />
+            ) : type === 'date' ? (
+              <DateField
+                label={label(name)}
+                value={now[name]}
+                today={today}
+                onChange={put}
+                clearable
+              />
             ) : long ? (
               <textarea {...common} rows={2} maxLength={2000} />
             ) : (
-              <input
-                {...common}
-                type={type === 'date' ? 'date' : type === 'number' ? 'number' : 'text'}
-                maxLength={2000}
-              />
+              <input {...common} type={type === 'number' ? 'number' : 'text'} maxLength={2000} />
             )}
           </label>
         )

@@ -108,9 +108,9 @@ export function Protocols({ brief = false }: { brief?: boolean }) {
 
 export function ProtocolsCard() {
   return (
-    <section aria-labelledby="protocols" className="flex flex-col gap-4 frame p-5">
+    <section aria-labelledby="protocols" className="flex flex-col gap-4 frame p-6">
       <div className="flex flex-col gap-1">
-        <h2 id="protocols" className="font-semibold">
+        <h2 id="protocols" className="text-lg font-semibold">
           Protocols
         </h2>
         <p className="text-sm text-muted">

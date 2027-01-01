@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
+import { SettingRow } from '@/components/setting'
 import { Switch } from '@/components/switch'
 import { theaApi } from '@/lib/api-client'
 import { pushState, turnOffPush, turnOnPush, type PushState } from '@/lib/push'
@@ -78,29 +79,25 @@ export function PushToggle() {
 
   if (!token) return null
   return (
-    <div className="flex flex-col gap-2 frame px-5 py-4">
-      <div className="flex items-center justify-between gap-6">
-        <div className="flex flex-col gap-1">
-          <span id="push-label" className="font-semibold">
-            Notifications
-          </span>
-          <span className="text-sm text-muted" aria-live="polite">
-            {turningOn ? 'Turning on. This can take a few seconds.' : HINTS[state ?? 'off']}
-          </span>
-        </div>
+    <SettingRow
+      id="push-label"
+      title="Notifications"
+      hint={turningOn ? 'Turning on. This can take a few seconds.' : HINTS[state ?? 'off']}
+      control={
         <Switch
           on={state === 'on'}
           labelledBy="push-label"
           disabled={busy || (state !== 'on' && state !== 'off')}
           onToggle={() => void toggle()}
         />
-      </div>
+      }
+    >
       {state === 'on' && (
         <button
           type="button"
           onClick={() => void test()}
           disabled={busy}
-          className="min-h-11 self-start text-sm font-semibold text-arc hover:underline focus-visible:outline-2 focus-visible:outline-arc disabled:opacity-40"
+          className="-my-2 min-h-11 self-start text-sm font-semibold text-arc hover:underline focus-visible:outline-2 focus-visible:outline-arc disabled:opacity-40"
         >
           Send a test
         </button>
@@ -110,6 +107,6 @@ export function PushToggle() {
           {message.text}
         </p>
       )}
-    </div>
+    </SettingRow>
   )
 }

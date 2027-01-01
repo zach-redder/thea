@@ -38,9 +38,9 @@ export function PreferenceList() {
 
   if (state === 'unpaired') return null
   return (
-    <section aria-labelledby="preferences" className="flex flex-col gap-4 frame p-5">
+    <section aria-labelledby="preferences" className="flex flex-col gap-4 frame p-6">
       <div className="flex flex-col gap-1">
-        <h2 id="preferences" className="font-semibold">
+        <h2 id="preferences" className="text-lg font-semibold">
           How she should be
         </h2>
         <p className="text-sm text-muted">

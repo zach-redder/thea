@@ -37,6 +37,12 @@ const PATHS = {
   workshop: 'M4 4.5h6.5V10H4zM14 3.5h6v8h-6zM3.5 13.5h7v7h-7zM14 15h6.5v5H14z',
   jobs: 'M12 3.5a8.5 8.5 0 1 1-7.4 4.3M12 7.5V12l3 2.5M4 3.5v4.5h4.5',
   down: 'M12 5v14M5.5 12.5 12 19l6.5-6.5',
+  chevron: 'M6 9.5l6 6 6-6',
+  calendar: 'M4 6.5h16V20H4zM4 10.5h16M8.5 3.5v5M15.5 3.5v5',
+  focus: 'M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12M12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5M12 12h.01',
+  account:
+    'M9.5 14.5l5-5M8 11l-2.5 2.5a3.5 3.5 0 0 0 5 5L13 16M11 8l2.5-2.5a3.5 3.5 0 0 1 5 5L16 13',
+  device: 'M4 5h16v11H4zM9 20h6M12 16v4',
 } as const
 
 export type IconName = keyof typeof PATHS

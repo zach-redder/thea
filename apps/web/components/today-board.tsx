@@ -173,7 +173,7 @@ function Agenda({ agenda }: { agenda: Today['agenda'] }) {
   if (agenda.state === 'not_connected')
     return (
       <p className="text-muted">
-        <Link href="/settings" className={LINK}>
+        <Link href="/settings#accounts" className={LINK}>
           Connect Google Calendar
         </Link>{' '}
         to see your day here.

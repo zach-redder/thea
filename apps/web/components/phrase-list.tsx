@@ -48,9 +48,9 @@ export function PhraseList() {
 
   if (state === 'unpaired') return null
   return (
-    <section aria-labelledby="phrases" className="flex flex-col gap-4 frame p-5">
+    <section aria-labelledby="phrases" className="flex flex-col gap-4 frame p-6">
       <div className="flex flex-col gap-1">
-        <h2 id="phrases" className="font-semibold">
+        <h2 id="phrases" className="text-lg font-semibold">
           Phrases
         </h2>
         <p className="text-sm text-muted">

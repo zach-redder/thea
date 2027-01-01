@@ -58,7 +58,10 @@ import { play } from '@/lib/sound'
 import { useApiToken } from '@/lib/use-api-token'
 import { useEyes } from '@/lib/use-eyes'
 import { useJobs } from '@/lib/use-jobs'
-import { errorText } from '@/lib/use-loaded'
+import { errorText, useLoaded } from '@/lib/use-loaded'
+import { useNow } from '@/lib/use-now'
+import { sessionTime } from '@/lib/tasks'
+import { formatTime } from '@/lib/dates'
 import { useHerState } from '@/lib/use-her-state'
 import { aimed, wheelAt } from '@/lib/wheel'
 
@@ -76,7 +79,8 @@ const WAKE_MS = 1_700
 const BACK_MS = 1_100
 const WHEEL_FOLD_MS = 260
 const FLY_MS = 420
-const PROTOCOL_EVERY_MS = 60_000
+const MINUTE_MS = 60_000
+const PROTOCOL_EVERY_MS = MINUTE_MS
 const NEEDS_EVERY_MS = 10_000
 const TOLD_MS = 8_000
 const LOOK = 'Take a look at my screen. What stands out?'
@@ -126,6 +130,9 @@ export function Hologram() {
   const [doing, setDoing] = useState<string | null>(null)
   const [bench, setBench] = useState<WorkshopView | null>(null)
   const jobs = useJobs()
+  const now = useNow(MINUTE_MS / 2)
+  const { data: day, reload: reloadDay } = useLoaded(theaApi.today)
+  const { data: focus, reload: reloadFocus } = useLoaded(theaApi.focus)
   const eyes = useEyes()
   const [protocol, setProtocol] = useState<string | null>(null)
   const [needs, setNeeds] = useState<string | null>(null)
@@ -414,6 +421,8 @@ export function Hologram() {
     setBench(null)
   }
   const asleep = resting(talk.her)
+  const session = focus?.session ?? null
+  const focusing = session && now && sessionTime(session, now)
   const acts: Record<string, () => void> = {
     talk: () => conversation.tap(),
     stop: () => {
@@ -432,6 +441,8 @@ export function Hologram() {
     what: () => conversation.sendTyped(WHAT),
     day: () => unfold({ kind: 'instrument', name: 'day' }),
     pc: () => unfold({ kind: 'instrument', name: 'pc' }),
+    tasks: () => unfold({ kind: 'instrument', name: 'tasks' }),
+    focus: () => unfold({ kind: 'instrument', name: 'focus' }),
     protocols: () => unfold({ kind: 'protocols' }),
     normal: () => {
       theaApi
@@ -460,31 +471,52 @@ export function Hologram() {
     },
     dashboard: openDashboard,
   }
+  // Every option keeps its direction, like the hours of a clock, so a hand learns where they are.
+  const next = day?.agenda.items.find((i) => !i.allDay && Date.parse(i.end) > (now?.getTime() ?? 0))
+  const left = day?.tasks.length ?? 0
   const options: Option[] = [
     working
       ? { icon: 'stop', label: 'Stop', run: acts.stop }
       : { icon: 'talk', label: asleep ? 'Wake her and talk' : 'Talk', run: acts.talk },
-    { icon: 'type', label: chat ? 'Close the chat' : 'Type', lit: chat, run: acts.type },
     { icon: 'eye', label: 'Look at my screen', run: acts.look },
-    { icon: 'today', label: 'Your day', run: acts.day },
+    {
+      icon: 'today',
+      label: 'Your day',
+      hint: next && `${formatTime(next.start)} ${next.title}`,
+      run: acts.day,
+    },
+    {
+      icon: 'tasks',
+      label: 'Tasks',
+      count: left,
+      hint: day ? (left ? `${left} left for today` : 'Nothing left for today') : undefined,
+      run: acts.tasks,
+    },
+    {
+      icon: 'focus',
+      label: session ? (session.hardcore ? 'Locked in' : 'In focus') : 'Focus',
+      hint: focusing ?? 'Pick a task and begin',
+      lit: session !== null,
+      run: acts.focus,
+    },
     protocol
       ? { icon: 'protocol', label: `End ${protocol}`, lit: true, run: acts.normal }
       : { icon: 'protocol', label: 'Protocols', run: acts.protocols },
+    { icon: 'clear', label: 'Clear the screen', run: acts.clear },
     {
       icon: 'workshop',
       label: bench ? 'Put the workshop away' : 'Workshop',
       lit: bench !== null,
       run: acts.workshop,
     },
-    ...(jobs.length ? [{ icon: 'jobs', label: 'Jobs', run: acts.jobs } as const] : []),
-    { icon: 'open', label: 'Dashboard', run: acts.dashboard },
-    { icon: 'clear', label: 'Clear the screen', run: acts.clear },
     {
       icon: 'hand',
       label: byHand ? 'Stop using hands' : 'Use my hands',
       lit: byHand,
       run: acts.hands,
     },
+    { icon: 'open', label: 'Dashboard', run: acts.dashboard },
+    { icon: 'type', label: chat ? 'Close the chat' : 'Type', lit: chat, run: acts.type },
     {
       icon: talk.ears ? 'mic' : 'micOff',
       label: talk.ears ? 'Mute the microphone' : 'Microphone on',
@@ -498,6 +530,8 @@ export function Hologram() {
       setAim(null)
       setPicked(undefined)
       setFlying(true)
+      reloadDay()
+      reloadFocus()
       return setWheel({ press: to, at: wheelAt(to, screenAt(to, screens)) })
     }
     if (!wheel || picked !== undefined) return
@@ -547,6 +581,9 @@ export function Hologram() {
       lit: byHand,
       press: acts.hands,
     },
+    ...(jobs.length
+      ? [{ icon: 'jobs', label: 'What she’s working on', press: acts.jobs } as const]
+      : []),
     { icon: 'open', label: 'Open the dashboard', press: openDashboard },
     { icon: 'hide', label: 'Hide. The tray icon brings her back', press: hide },
   ]
@@ -831,6 +868,7 @@ export function Hologram() {
           talk.approvals.length > 0 || items.some((i) => i.shape.kind === 'alert' && i.shape.urgent)
         }
         protocol={protocol}
+        focus={focusing && `${session.hardcore ? 'Locked in' : 'In focus'}, ${focusing}`}
         needs={needs}
         told={told && !resting(talk.her)}
         open={open && !wheel}

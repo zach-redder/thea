@@ -159,6 +159,17 @@ async def test_her_tools(tools: dict[str, ToolSpec], book: TaskBook) -> None:
         await tools["task_add"].handler({"title": "x", "due": "2026-02-31"}, CONTEXT)
 
 
+async def test_what_she_adds_is_for_today_unless_told_otherwise(tools: dict[str, ToolSpec], book: TaskBook) -> None:
+    add = tools["task_add"].handler
+    await add({"title": "Call the bank"}, CONTEXT)
+    await add({"title": "Learn the cello", "due": "none"}, CONTEXT)
+    await add({"title": "Stretch", "repeats": "daily"}, CONTEXT)
+    found = {t.title: t for t in await book.open(CONTEXT.now)}
+    assert found["Call the bank"].pressing and not found["Call the bank"].late
+    assert found["Learn the cello"].due_on is None and not found["Learn the cello"].pressing
+    assert found["Stretch"].repeats and found["Stretch"].due_on is None
+
+
 def test_she_never_asks_before_using_them(tools_only: dict[str, ToolSpec]) -> None:
     assert all(t.act_then_tell for t in tools_only.values() if t.writes)
 

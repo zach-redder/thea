@@ -17,7 +17,7 @@ export default async function SignInPage({ params }: { params: Promise<{ provide
       <h1 className="text-3xl font-bold tracking-tight">{PROVIDERS[provider]?.label}</h1>
       <SignInResult provider={provider} />
       <Link
-        href="/settings"
+        href="/settings#accounts"
         className="inline-flex min-h-11 items-center rounded-full border border-line px-5 text-sm font-semibold text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-arc"
       >
         Back to Settings

@@ -112,8 +112,10 @@ tables. Add them to the workbook's registry tabs and run `just gen-schema`.
 
 ## Charts and tech
 
-- Recharts or Visx for charts. Keep them small, accessible (labelled,
-  patterned, not color-only) and theme-aware.
+- One chart for everything (`components/stat-scope.tsx`), drawn by hand: up to five readings at a time, lines or bars, in fixed colours.
+  Readings with the same unit share an axis. Different ones are drawn against their own usual day, or apart, each with its own axis;
+  never two axes on one chart. Over 30 days, a point is a week.
+- The colours are `--color-series-1` to `5`, checked for colour blindness on the panel colour. There's always a table too.
 - Server Components fetch aggregates; interactive widgets are client
   components.
 - Live updates (orb state, approvals, new events) arrive over the existing

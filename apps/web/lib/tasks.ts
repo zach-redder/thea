@@ -1,4 +1,5 @@
-import type { FocusSession, Task } from './api-client.ts'
+import type { FocusSession, Task, TaskList } from './api-client.ts'
+import { addDays } from './calendar.ts'
 import { formatDay, localDay } from './dates.ts'
 
 const DAY_MS = 86_400_000
@@ -21,13 +22,49 @@ export function whenText(task: Pick<Task, 'dueOn' | 'repeats'>, today: string): 
   return formatDay(task.dueOn, { weekday: 'short', day: 'numeric', month: 'short' })
 }
 
-/** The open ones under a heading each, in the order they came. */
-export function grouped(tasks: Task[]): { title: string; tasks: Task[] }[] {
-  return [
-    { title: 'For today', tasks: tasks.filter((t) => t.pressing) },
-    { title: 'Coming up', tasks: tasks.filter((t) => !t.pressing && t.dueOn) },
-    { title: 'Whenever', tasks: tasks.filter((t) => !t.pressing && !t.dueOn) },
-  ].filter((g) => g.tasks.length > 0)
+/** Today's, and everything kept for later under a heading each, in the order they came. */
+export function split({ items, resting }: TaskList): {
+  today: Task[]
+  later: { title: string; tasks: Task[] }[]
+} {
+  const waiting = items.filter((t) => !t.pressing)
+  return {
+    today: items.filter((t) => t.pressing),
+    later: [
+      { title: 'On a day', tasks: waiting.filter((t) => t.dueOn) },
+      { title: 'No day yet', tasks: waiting.filter((t) => !t.dueOn) },
+      { title: 'Comes back by itself', tasks: resting },
+    ].filter((g) => g.tasks.length > 0),
+  }
+}
+
+export type When = Pick<Task, 'dueOn' | 'repeats'>
+
+/** When a task can be for, the usual first. */
+export const WHEN = [
+  { value: 'today', label: 'Today' },
+  { value: 'daily', label: 'Every day' },
+  { value: 'tomorrow', label: 'Tomorrow' },
+  { value: 'day', label: 'On a day' },
+  { value: 'weekdays', label: 'Weekdays' },
+  { value: 'weekends', label: 'Weekends' },
+  { value: 'days', label: 'Certain days' },
+  { value: 'none', label: 'Some day' },
+] as const
+export type WhenKind = (typeof WHEN)[number]['value']
+
+export function whenFor(kind: WhenKind, today: string): When {
+  if (kind === 'none') return { dueOn: null, repeats: null }
+  if (kind === 'today') return { dueOn: today, repeats: null }
+  if (kind === 'tomorrow' || kind === 'day') return { dueOn: addDays(today, 1), repeats: null }
+  return { dueOn: null, repeats: kind === 'days' ? 'mon' : kind }
+}
+
+export function kindOf({ dueOn, repeats }: When, today: string): WhenKind {
+  if (repeats) return repeats in REPEATS ? (repeats as WhenKind) : 'days'
+  if (!dueOn) return 'none'
+  if (dueOn === today) return 'today'
+  return dueOn === addDays(today, 1) ? 'tomorrow' : 'day'
 }
 
 /** How long a session can be from the page, in minutes. */

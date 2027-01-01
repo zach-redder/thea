@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
+import { SettingRow } from '@/components/setting'
 import { Switch } from '@/components/switch'
 import { type EyesState, theaApi } from '@/lib/api-client'
 import { formatTime } from '@/lib/dates'
@@ -23,7 +24,7 @@ function hint({ on, watching, problem, present, company }: EyesState): string {
 }
 
 /** The camera in the room: its switch, what happens with pictures, and what she wrote down. */
-export function EyesCard() {
+export function EyesRow() {
   const token = useApiToken()
   const { data, setData, error, state, reload } = useLoaded(theaApi.eyes, token ?? '')
   const live = useEyes()
@@ -66,29 +67,31 @@ export function EyesCard() {
 
   const wrong = failed || (state === 'error' && error) || (data?.on && data.problem)
   return (
-    <section aria-labelledby="eyes-label" className="flex flex-col gap-4 frame px-5 py-4">
-      <div className="flex items-center justify-between gap-6">
-        <div className="flex flex-col gap-1">
-          <h2 id="eyes-label" className="font-semibold">
-            See me in the room
-          </h2>
-          <p aria-live="polite" className={`text-sm ${wrong ? 'text-alert' : 'text-muted'}`}>
-            {failed || (data ? hint(data) : error || 'Checking the camera.')}
-          </p>
-        </div>
+    <SettingRow
+      id="eyes-label"
+      title="See me in the room"
+      hint={failed || (data ? hint(data) : error || 'Checking the camera.')}
+      bad={Boolean(wrong)}
+      control={
         <Switch
           on={data?.on ?? false}
           labelledBy="eyes-label"
           disabled={!data || busy}
           onToggle={() => void toggle()}
         />
-      </div>
-      <p className="text-sm text-muted">
-        This computer watches the webcam itself. Only when something changes does one picture of you
-        go to Claude, at most 40 a day plus the times you ask. While it notices someone else, none
-        do; a person barely in the picture can be missed. No picture is kept, just a few words for a
-        day. You can also say “close your eyes”.
-      </p>
+      }
+    >
+      <details className="text-sm text-muted">
+        <summary className="flex min-h-11 w-fit cursor-pointer items-center font-semibold hover:text-text focus-visible:outline-2 focus-visible:outline-arc">
+          What happens with the pictures
+        </summary>
+        <p className="pb-1">
+          This computer watches the webcam itself. Only when something changes does one picture of
+          you go to Claude, at most 40 a day plus the times you ask. While it notices someone else,
+          none do; a person barely in the picture can be missed. No picture is kept, just a few
+          words for a day. You can also say “close your eyes”.
+        </p>
+      </details>
       {data && data.seen.length > 0 && (
         <>
           <ul className="flex max-h-56 flex-col gap-1.5 overflow-y-auto text-sm">
@@ -111,6 +114,6 @@ export function EyesCard() {
           </button>
         </>
       )}
-    </section>
+    </SettingRow>
   )
 }

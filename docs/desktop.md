@@ -69,7 +69,7 @@ address, may call those few commands.
 ### Jobs
 
 When she takes on something long, a panel shows her plan as steps with a progress bar, what she's doing right now and what she
-has found. It folds away after a while; an arc around the orb keeps filling. The wheel's **Jobs** brings it back, and the
+has found. It folds away after a while; an arc around the orb keeps filling. **What she's working on**, beside the orb, brings it back, and the
 Today page has them all. **Stop** keeps what there is, **Continue** goes on from there.
 
 ### The workshop
@@ -115,8 +115,24 @@ keyboard only Stop works.
 
 ### The wheel
 
-Hold the middle mouse button anywhere and the orb comes to the pointer with its options around it: talk, type, look at the
-screen, your day, protocols, workshop, jobs (when there are any), dashboard, clear, hands, microphone. Move towards one and let go. Letting go in the middle closes it.
+Hold the middle mouse button anywhere and the orb comes to the pointer with its options around it. Move towards one and let go. Letting go in the
+middle closes it. Every option keeps its direction, like the hours of a clock, so a hand learns them:
+
+| | |
+|---|---|
+| 12 | Talk, or stop her |
+| 1 | Look at my screen |
+| 2 | Your day; says what's next |
+| 3 | Tasks; says how many are left for today |
+| 4 | Focus: pick a task and a length, and it starts. During a session it says how long is left |
+| 5 | Protocols, or end the one that's on |
+| 6 | Clear the screen |
+| 7 | Workshop |
+| 8 | Hands |
+| 9 | Dashboard |
+| 10 | Type |
+| 11 | Microphone |
+
 Clicking and dragging with the middle button work as always. It can be switched off where the keys are.
 
 ### Hands

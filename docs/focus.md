@@ -16,6 +16,8 @@ Why it's built this way: [ADR 0037](decisions/0037-tasks-and-focus.md).
 
 `thea.tasks`, and nothing else: she needs no connected app for them.
 
+- A new task is for today unless Zach says another day, that it comes back, or that it can wait. Both in the app and when told.
+  The page shows today first; everything else is under "Saved for later", one press from today.
 - A task has a title, and maybe notes, a day it's due, a project, a guess of the minutes, and whether it matters more than others.
 - **Daily tasks** repeat on days of the week (`daily`, `weekdays`, `weekends`, `mon, wed`). Checked off, one is back on its next day.
   A day that was missed doesn't pile up. Something to keep a streak of is a habit ([stats-and-dashboard.md](stats-and-dashboard.md)).

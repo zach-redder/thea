@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
+import { Columns } from '@/components/columns'
 import { type Account, ACCOUNT_GROUPS, accountLabel, PROVIDERS } from '@/lib/accounts'
 import { ApiError, apiToken, type Integration, type Revocation, theaApi } from '@/lib/api-client'
 import { play } from '@/lib/sound'
@@ -77,36 +78,37 @@ export function ConnectedAccounts() {
     }
   }
 
+  const connected = accounts?.filter((a) => a.status === 'connected').length
   return (
-    <section className="flex flex-col gap-6 frame p-6" aria-labelledby="accounts">
-      <h2 id="accounts" className="text-lg font-semibold">
-        Connected accounts
-      </h2>
-      <p
-        role="status"
-        className={`text-sm empty:hidden ${note?.bad ? 'text-alert' : 'text-muted'}`}
-      >
-        {note?.text}
+    <div className="flex flex-col gap-4">
+      <p role="status" className={`text-sm ${note?.bad ? 'text-alert' : 'text-muted'}`}>
+        {note?.text ?? (connected === undefined ? 'Checking.' : `${connected} connected.`)}
       </p>
-      {ACCOUNT_GROUPS.map((group) => (
-        <div key={group.title} className="flex flex-col gap-3">
-          <h3 className="text-sm font-semibold text-glint">{group.title}</h3>
-          <ul className="flex flex-col divide-y divide-line" aria-busy={accounts === null}>
-            {group.accounts.map((account) => (
-              <AccountRow
-                key={account.name}
-                account={account}
-                state={accounts?.find((a) => a.name === account.name)}
-                loading={accounts === null}
-                busy={busy}
-                onConnect={() => connect(account)}
-                onDisconnect={() => disconnect(account)}
-              />
-            ))}
-          </ul>
-        </div>
-      ))}
-    </section>
+      <Columns
+        items={ACCOUNT_GROUPS.map((group) => ({
+          key: group.title,
+          tall: group.accounts.length + 1,
+          card: (
+            <section className="frame px-6 pt-5 pb-2">
+              <h2 className="pb-1 text-lg font-semibold">{group.title}</h2>
+              <ul className="flex flex-col divide-y divide-line" aria-busy={accounts === null}>
+                {group.accounts.map((account) => (
+                  <AccountRow
+                    key={account.name}
+                    account={account}
+                    state={accounts?.find((a) => a.name === account.name)}
+                    loading={accounts === null}
+                    busy={busy}
+                    onConnect={() => connect(account)}
+                    onDisconnect={() => disconnect(account)}
+                  />
+                ))}
+              </ul>
+            </section>
+          ),
+        }))}
+      />
+    </div>
   )
 }
 
@@ -138,9 +140,9 @@ function AccountRow({
   else if (connected || state?.canConnect) detail = about
 
   return (
-    <li className="flex items-center justify-between gap-4 py-4 first:pt-0 last:pb-0">
+    <li className="flex items-center justify-between gap-4 py-3.5">
       <div className="flex min-w-0 flex-col gap-1">
-        <span className="flex items-center gap-2 font-semibold">
+        <span className="flex items-center gap-2 font-medium">
           <span
             aria-hidden
             className={`size-2 rounded-full transition-colors duration-500 ${
@@ -161,10 +163,10 @@ function AccountRow({
           disabled={busy}
           onClick={connected ? onDisconnect : onConnect}
           aria-label={`${connected ? 'Disconnect' : 'Connect'} ${label}`}
-          className={`min-h-11 shrink-0 rounded-full px-5 text-sm font-semibold transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-arc disabled:opacity-50 ${
+          className={`min-h-11 shrink-0 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-arc disabled:opacity-50 ${
             connected
-              ? 'border border-line text-muted hover:text-text'
-              : 'bg-arc text-ink hover:opacity-90'
+              ? 'text-muted hover:text-alert'
+              : 'rounded-full border border-arc bg-arc/20 px-5 text-glint hover:bg-arc/30'
           }`}
         >
           {connected ? 'Disconnect' : 'Connect'}

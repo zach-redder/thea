@@ -2,15 +2,30 @@
 
 import { useState } from 'react'
 
+import { Select } from '@/components/select'
+import { SettingRow } from '@/components/setting'
 import { Switch } from '@/components/switch'
 import { theaApi } from '@/lib/api-client'
 import { play } from '@/lib/sound'
 import { errorText, useLoaded } from '@/lib/use-loaded'
 
 const USUAL = '07:30'
+const EVERY_MINUTES = 15
+const DAY_MINUTES = 24 * 60
+
+const two = (n: number) => String(n).padStart(2, '0')
+const TIMES = Array.from({ length: DAY_MINUTES / EVERY_MINUTES }, (_, i) => {
+  const minutes = i * EVERY_MINUTES
+  return `${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`
+})
+
+const clock = (time: string) =>
+  new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(
+    new Date(`2000-01-01T${time}`),
+  )
 
 /** When the morning brief arrives, if at all. */
-export function BriefCard() {
+export function BriefRow() {
   const { data, setData, state, error } = useLoaded(theaApi.brief)
   const [failed, setFailed] = useState('')
   const at = data?.at ?? null
@@ -30,41 +45,38 @@ export function BriefCard() {
   }
 
   if (state === 'unpaired') return null
+  // One set earlier, by voice say, may lie between the quarters.
+  const times = at && !TIMES.includes(at) ? [...TIMES, at].sort() : TIMES
   return (
-    <div className="flex flex-col gap-3 frame px-5 py-4">
-      <div className="flex items-center justify-between gap-6">
-        <div className="flex flex-col gap-1">
-          <span id="brief-label" className="font-semibold">
-            Morning brief
-          </span>
-          <span
-            aria-live="polite"
-            className={`text-sm ${failed || state === 'error' ? 'text-alert' : 'text-muted'}`}
-          >
-            {failed ||
-              (state === 'error' && error) ||
-              'One notification with your plans, reminders and habits for the day.'}
-          </span>
-        </div>
+    <SettingRow
+      id="brief-label"
+      title="Morning brief"
+      hint={
+        failed ||
+        (state === 'error' && error) ||
+        'One notification with your plans, tasks, reminders and habits for the day.'
+      }
+      bad={Boolean(failed) || state === 'error'}
+      control={
         <Switch
           on={at !== null}
           labelledBy="brief-label"
           disabled={!data}
           onToggle={() => void save(at ? null : USUAL)}
         />
-      </div>
+      }
+    >
       {at && (
-        <label className="flex items-center gap-3 text-sm text-muted">
+        <div className="flex items-center gap-3 text-sm text-muted">
           Every day at
-          <input
-            key={at}
-            type="time"
-            defaultValue={at}
-            onBlur={(e) => e.target.value && void save(e.target.value)}
-            className="min-h-11 rounded-full border border-line bg-ink px-4 text-text tabular-nums focus:border-arc focus:outline-none"
+          <Select
+            label="Morning brief at"
+            value={at}
+            options={times.map((t) => ({ value: t, label: clock(t) }))}
+            onChange={(next) => void save(next)}
           />
-        </label>
+        </div>
       )}
-    </div>
+    </SettingRow>
   )
 }

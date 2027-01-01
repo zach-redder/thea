@@ -4,19 +4,22 @@ import { useEffect, useState } from 'react'
 
 import { DayDial } from '@/components/day-dial'
 import { HabitRing } from '@/components/habit-ring'
+import { FocusHow, type How } from '@/components/focus-how'
 import { FocusNow } from '@/components/focus-now'
 import { TaskRow } from '@/components/task-row'
 import { ComputerModel, Model } from '@/components/hologram/model'
 import { Icon } from '@/components/icons'
 import { JobCard } from '@/components/job-card'
 import { Protocols } from '@/components/protocols'
-import { theaApi } from '@/lib/api-client'
+import { theaApi, type Focus as FocusState } from '@/lib/api-client'
 import { formatDay, formatTime } from '@/lib/dates'
 import type { Shape, View } from '@/lib/hologram'
+import { play } from '@/lib/sound'
+import { split } from '@/lib/tasks'
 import { useHabitLog } from '@/lib/use-habit-log'
 import { useTasks } from '@/lib/use-tasks'
 import { useJobs } from '@/lib/use-jobs'
-import { useLoaded } from '@/lib/use-loaded'
+import { errorText, useLoaded } from '@/lib/use-loaded'
 import { useNow } from '@/lib/use-now'
 import { useTold } from '@/lib/use-told'
 
@@ -325,17 +328,27 @@ function Tasks() {
   const { data, setData, error } = useLoaded(theaApi.tasks)
   const { settle, notice } = useTasks(setData)
   if (!data) return <Waiting failed={error} />
-  const shown = data.items.slice(0, 7)
-  const more = data.items.length - shown.length
+  const { today, later } = split(data)
+  const shown = today.slice(0, 7)
+  const more = today.length - shown.length
+  const waiting = later.reduce((sum, g) => sum + g.tasks.length, 0)
+  const all = today.length + data.done.length
   return (
-    <section className="w-72">
-      <Heading>{shown.length ? 'To do' : 'Nothing left to do'}</Heading>
+    <section className="w-76">
+      <Heading>
+        {today.length ? `Today, ${data.done.length} of ${all} done` : 'Nothing left for today'}
+      </Heading>
       <ul className="flex flex-col gap-1">
         {shown.map((t) => (
           <TaskRow key={t.id} task={t} today={data.today} onSettle={settle} />
         ))}
       </ul>
-      {more > 0 && <p className="text-sm text-muted">And {more} more</p>}
+      {(more > 0 || waiting > 0) && (
+        <p className="mt-2 text-sm text-muted">
+          {more > 0 && `And ${more} more. `}
+          {waiting > 0 && `${waiting} saved for later.`}
+        </p>
+      )}
       <p role="status" className="text-sm text-alert">
         {notice}
       </p>
@@ -347,13 +360,58 @@ function Focus() {
   const { data, setData, error } = useLoaded(theaApi.focus)
   if (!data) return <Waiting failed={error} />
   return (
-    <section className="w-72">
+    <section className="w-80">
       {data.session ? (
         <FocusNow session={data.session} onChange={setData} />
       ) : (
-        <Heading>No session on</Heading>
+        <FocusStart onStart={setData} />
       )}
     </section>
+  )
+}
+
+/** Pick a task for today and the session begins. */
+function FocusStart({ onStart }: { onStart: (focus: FocusState) => void }) {
+  const { data, error } = useLoaded(theaApi.tasks)
+  const [how, setHow] = useState<How>({ minutes: null, hardcore: false })
+  const [refused, setRefused] = useState('')
+  if (!data) return <Waiting failed={error} />
+  const { today, later } = split(data)
+  const offered = (today.length ? today : later.flatMap((g) => g.tasks)).slice(0, 5)
+
+  async function start(id: number) {
+    setRefused('')
+    try {
+      onStart(await theaApi.startFocus([id], how.minutes, how.hardcore))
+      play('triumph')
+    } catch (err) {
+      setRefused(errorText(err))
+    }
+  }
+
+  if (!offered.length) return <Heading>Add a task first, then focus on it</Heading>
+  return (
+    <div className="flex flex-col gap-3 [&_[role=radio]]:px-2.5">
+      <Heading>{how.hardcore ? 'Lock in on' : 'Focus on'}</Heading>
+      <ul className="-mt-2 flex flex-col gap-1.5">
+        {offered.map((t) => (
+          <li key={t.id}>
+            <button
+              type="button"
+              onClick={() => void start(t.id)}
+              className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-arc/30 px-3 py-1.5 text-left transition-colors hover:border-arc hover:bg-arc/15 focus-visible:outline-2 focus-visible:outline-arc"
+            >
+              <Icon name="focus" className="size-5 shrink-0 text-arc" />
+              <span className="line-clamp-2 min-w-0">{t.title}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <FocusHow how={how} onChange={setHow} />
+      <p role="alert" className="text-sm text-alert empty:hidden">
+        {refused}
+      </p>
+    </div>
   )
 }
 

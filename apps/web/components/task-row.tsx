@@ -14,6 +14,7 @@ export function TaskRow({
   children,
 }: {
   task: Task
+  /** Empty: when it's for doesn't matter here. */
   today: string
   onSettle: (task: Task, state: TaskState) => void
   onOpen?: () => void
@@ -28,7 +29,7 @@ export function TaskRow({
     task.project,
     task.source !== 'zach' && task.source !== 'thea' && `from ${task.source}`,
   ].filter(Boolean)
-  const when = whenText(task, today)
+  const when = today && whenText(task, today)
   const words = (
     <>
       <span className={`break-words ${done ? 'text-muted line-through decoration-line' : ''}`}>

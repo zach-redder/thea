@@ -19,6 +19,16 @@
   --radius-card: 1.25rem;
 }
 
+/* Chart lines and bars, in this order. Told apart by colour-blind eyes too, and 3:1 on a panel (checked with the
+   dataviz validator): change one and check all five again. */
+:root {
+  --color-series-1: #2f8fe0;
+  --color-series-2: #d9642f;
+  --color-series-3: #12a594;
+  --color-series-4: #c58a00;
+  --color-series-5: #9b7cf0;
+}
+
 /* How much of the bottom the tab bar covers; nothing once it becomes a rail. */
 :root {
   --dock: calc(4rem + env(safe-area-inset-bottom));
@@ -95,6 +105,129 @@ body::before {
     border-bottom-color: var(--color-arc);
     border-bottom-right-radius: var(--radius-card);
   }
+}
+
+/* A control that holds a value and opens something: a list, a month. */
+@utility control-box {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  padding-inline: 1rem 0.875rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.875rem;
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--color-arc) 9%, transparent),
+    color-mix(in oklab, var(--color-ink) 70%, transparent)
+  );
+  color: var(--color-text);
+  text-align: left;
+  transition:
+    border-color 200ms,
+    box-shadow 200ms;
+  &:hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--color-arc) 60%, transparent);
+  }
+  &:focus-visible,
+  &[aria-expanded='true'] {
+    border-color: var(--color-arc);
+    outline: none;
+    box-shadow:
+      0 0 0 3px color-mix(in oklab, var(--color-arc) 18%, transparent),
+      0 0 22px -6px var(--color-arc);
+  }
+  &:disabled {
+    opacity: 0.4;
+  }
+}
+
+/* What it opens: lit glass that unfolds from the control's edge. */
+.popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid color-mix(in oklab, var(--color-arc) 55%, transparent);
+  border-radius: 1rem;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--color-arc) 14%, transparent),
+      transparent 5rem
+    ),
+    color-mix(in oklab, var(--color-panel) 94%, transparent);
+  color: var(--color-text);
+  box-shadow:
+    0 18px 50px -12px var(--color-ink),
+    0 0 34px -10px var(--color-arc);
+  backdrop-filter: blur(14px);
+  transform-origin: top;
+  animation: unfold 170ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+.popup[data-up='true'] {
+  transform-origin: bottom;
+}
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: scaleY(0.82);
+  }
+}
+.popup-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  min-height: 2.5rem;
+  padding: 0.25rem 0.75rem 0.25rem 1rem;
+  border-radius: 0.625rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .popup-option {
+    min-height: 2.75rem;
+  }
+}
+.popup-option[aria-selected='true'] {
+  color: var(--color-glint);
+}
+.popup-option[data-aim] {
+  background: color-mix(in oklab, var(--color-arc) 18%, transparent);
+}
+.popup-option[data-aim]::before {
+  content: '';
+  position: absolute;
+  inset: 0.6rem auto 0.6rem 0.25rem;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--color-arc);
+  box-shadow: 0 0 10px var(--color-arc);
+}
+
+/* A number is typed; the browser's grey arrows in the field aren't ours. */
+input[type='number'] {
+  appearance: textfield;
+}
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  appearance: none;
+}
+
+/* A chart is drawn from the left when what's on it changes. */
+@keyframes sweep {
+  from {
+    clip-path: inset(-10px 100% -10px 0);
+  }
+  to {
+    clip-path: inset(-10px -10px -10px 0);
+  }
+}
+.sweep {
+  animation: sweep 620ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
 }
 
 /* Scrollbars: a thin line of arc light in no visible track, brighter under the pointer. */

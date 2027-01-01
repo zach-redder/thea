@@ -433,7 +433,7 @@ html:has([data-layer]) body::before {
 }
 .wheel-shade {
   position: absolute;
-  inset: -15rem;
+  inset: -17rem;
   border-radius: 999px;
   background: radial-gradient(
     closest-side,
@@ -484,15 +484,47 @@ html:has([data-layer]) body::before {
 }
 .wheel-name {
   position: absolute;
-  top: 11.9rem;
+  top: 13.4rem;
   left: 0;
   width: max-content;
-  padding: 0.2rem 0.9rem;
-  border-radius: 999px;
+  max-width: 24rem;
+  padding: 0.3rem 1.1rem;
+  border-radius: 1.1rem;
+  text-align: center;
   background: color-mix(in oklab, var(--deep) 85%, transparent);
   color: var(--color-glint);
   font-weight: 600;
   translate: -50% 0;
+}
+.wheel-hint {
+  display: block;
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: 0.875rem;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Outside the ring, where it points. */
+.beacon {
+  fill: var(--color-glint);
+  filter: drop-shadow(0 0 7px var(--color-arc));
+  animation: appear 140ms ease-out both;
+}
+.option-count {
+  position: absolute;
+  top: -0.1rem;
+  right: -0.25rem;
+  display: grid;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding-inline: 0.25rem;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--color-glint);
+  color: var(--color-ink);
+  font-size: 0.7rem;
+  font-weight: 700;
 }
 .wheel[data-done] {
   opacity: 0;

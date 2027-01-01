@@ -4,6 +4,7 @@ import { useId, useState, type FormEvent } from 'react'
 
 import { HabitRing, streakText } from '@/components/habit-ring'
 import { LoadGate } from '@/components/load-gate'
+import { Select } from '@/components/select'
 import { theaApi, type Habit } from '@/lib/api-client'
 import { formatDay } from '@/lib/dates'
 import { play } from '@/lib/sound'
@@ -229,18 +230,13 @@ function AddHabit({ first, onAdded }: { first: boolean; onAdded: (habit: Habit) 
           <label htmlFor={`${id}-often`} className="text-sm text-muted">
             How often
           </label>
-          <select
+          <Select
             id={`${id}-often`}
             value={frequency}
-            onChange={(e) => setFrequency(e.target.value)}
-            className={field}
-          >
-            {FREQUENCIES.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+            options={FREQUENCIES.map(([value, label]) => ({ value: value as string, label }))}
+            onChange={setFrequency}
+            className="sm:min-w-48"
+          />
         </div>
       </div>
       {frequency === SOME_DAYS && (

@@ -367,10 +367,12 @@ def task_tools(book: TaskBook) -> list[ToolSpec]:
         return "\n".join(lines)
 
     async def add(args: dict[str, Any], ctx: ToolContext) -> str:
+        # His list is about the day: what he puts on it is for today unless he says otherwise.
+        said = "due" in args or args.get("repeats")
         task = await book.add(
             str(args["title"]),
             ctx.now,
-            due_on=_day(args.get("due")),
+            due_on=_day(args.get("due")) if said else today(ctx),
             repeats=args.get("repeats"),
             notes=args.get("notes"),
             project=args.get("project"),
@@ -427,14 +429,15 @@ def task_tools(book: TaskBook) -> list[ToolSpec]:
             name="task_add",
             group=GROUP,
             description=(
-                "Put something on Zach's task list: something to get done, by a day or whenever. One call for each. "
+                "Put something on Zach's task list. It's for today unless he says another day, or that it can wait. "
+                "One call for each. "
                 "To be told at a set time there's reminder_set; to keep a streak, habit_add."
             ),
             input_schema={
                 "type": "object",
                 "properties": {
                     "title": {**text, "maxLength": MAX_TITLE, "description": "Short: 'Write the intro'."},
-                    "due": {**due, "description": "Zach's local date, YYYY-MM-DD."},
+                    "due": {**due, "description": "His local date, YYYY-MM-DD; none: some day. Left out: today."},
                     "repeats": {**text, "maxLength": 60, "description": f"For a daily task: {REPEATS}."},
                     **details,
                 },

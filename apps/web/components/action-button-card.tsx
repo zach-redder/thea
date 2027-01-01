@@ -26,9 +26,9 @@ export function ActionButtonCard() {
 
   if (!token) return null
   return (
-    <section aria-labelledby="action-button" className="flex flex-col gap-4 frame p-5">
+    <section aria-labelledby="action-button" className="flex flex-col gap-4 frame p-6">
       <div className="flex flex-col gap-1">
-        <h2 id="action-button" className="font-semibold">
+        <h2 id="action-button" className="text-lg font-semibold">
           iPhone Action button
         </h2>
         <p className="text-sm text-muted">

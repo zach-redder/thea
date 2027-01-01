@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
+import { SettingRow } from '@/components/setting'
 import { theaApi, type VoicePrint } from '@/lib/api-client'
 import { play } from '@/lib/sound'
 import { errorText, useLoaded } from '@/lib/use-loaded'
@@ -32,7 +33,7 @@ function hint({ available, known, learning, problem }: VoicePrint): string {
 }
 
 /** Teaches her Zach's voice through the room microphone, or makes her forget it. */
-export function VoiceCard() {
+export function VoiceRow() {
   const { data, setData, state, error, reload } = useLoaded(theaApi.voicePrint)
   const [failed, setFailed] = useState('')
   const learning = data?.learning ?? false
@@ -56,19 +57,12 @@ export function VoiceCard() {
   if (state === 'unpaired') return null
   const wrong = failed || (state === 'error' && error) || ''
   return (
-    <section aria-labelledby="voice-label" className="flex flex-col gap-4 frame px-5 py-4">
-      <div className="flex flex-col gap-1">
-        <h2 id="voice-label" className="font-semibold">
-          Knows your voice
-        </h2>
-        <p
-          aria-live="polite"
-          className={`text-sm ${wrong || data?.problem ? 'text-alert' : 'text-muted'}`}
-        >
-          {wrong || (data ? hint(data) : 'Checking.')}
-        </p>
-      </div>
-
+    <SettingRow
+      id="voice-label"
+      title="Knows your voice"
+      hint={wrong || (data ? hint(data) : 'Checking.')}
+      bad={Boolean(wrong || data?.problem)}
+    >
       {data && learning && (
         <>
           <div className="flex flex-col gap-2 leading-relaxed">
@@ -110,6 +104,6 @@ export function VoiceCard() {
           )}
         </div>
       )}
-    </section>
+    </SettingRow>
   )
 }

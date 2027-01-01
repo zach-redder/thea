@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
+import { SettingRow } from '@/components/setting'
 import { Switch } from '@/components/switch'
 import { type Mode, type RoomListening, theaApi } from '@/lib/api-client'
 import { useConversation } from '@/lib/conversation'
@@ -55,24 +56,19 @@ export function ListeningToggle() {
   }
 
   return (
-    <div className="flex items-center justify-between gap-6 frame px-5 py-4">
-      <div className="flex flex-col gap-1">
-        <span id="listening-label" className="font-semibold">
-          Listen in the room
-        </span>
-        <span
-          aria-live="polite"
-          className={`text-sm ${failed || data?.problem || state === 'error' ? 'text-alert' : 'text-muted'}`}
-        >
-          {failed || (data ? hint(data, her) : error || 'Checking the microphone.')}
-        </span>
-      </div>
-      <Switch
-        on={data?.on ?? false}
-        labelledBy="listening-label"
-        disabled={!data}
-        onToggle={() => void toggle()}
-      />
-    </div>
+    <SettingRow
+      id="listening-label"
+      title="Listen in the room"
+      hint={failed || (data ? hint(data, her) : error || 'Checking the microphone.')}
+      bad={Boolean(failed || data?.problem || state === 'error')}
+      control={
+        <Switch
+          on={data?.on ?? false}
+          labelledBy="listening-label"
+          disabled={!data}
+          onToggle={() => void toggle()}
+        />
+      }
+    />
   )
 }

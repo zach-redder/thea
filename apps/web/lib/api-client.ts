@@ -272,7 +272,7 @@ export type Machine = {
   disks: { name: string; free: number; size: number }[]
 }
 
-export type StatRange = '7d' | '30d' | '90d'
+export type StatRange = '7d' | '30d' | '90d' | '365d'
 
 export type StatSeries = {
   area: string

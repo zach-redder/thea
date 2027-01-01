@@ -5,6 +5,8 @@ import Link from 'next/link'
 import { Icon, type IconName } from '@/components/icons'
 import { theaApi } from '@/lib/api-client'
 import { formatTime } from '@/lib/dates'
+import { matters } from '@/lib/matters'
+import { useJobs } from '@/lib/use-jobs'
 import { useLoaded } from '@/lib/use-loaded'
 import { useNow } from '@/lib/use-now'
 
@@ -29,10 +31,12 @@ export function Clock() {
   )
 }
 
-/** What she's keeping an eye on: the next thing on, reminders, habits and projects, live. */
+/** What matters now: the next thing on, what he's focused on, reminders, tasks and habits, live. */
 export function Readouts() {
   const today = useLoaded(theaApi.today)
   const projects = useLoaded(theaApi.projects)
+  const focus = useLoaded(theaApi.focus)
+  const jobs = useJobs()
   const now = useNow(30_000)
   const day = today.data
   if (!day || today.state === 'unpaired') return null
@@ -43,11 +47,19 @@ export function Readouts() {
   const reminder = day.reminders[0]
   const due = day.habits.filter((h) => h.due || h.today === 'done')
   const done = due.filter((h) => h.today === 'done').length
-  const tiles = projects.data?.items ?? []
-  const broken = tiles.filter((p) => p.health === 'problem')
+  const matter =
+    now &&
+    matters({
+      session: focus.data?.session ?? null,
+      jobs,
+      projects: projects.data?.items ?? [],
+      tasks: day.tasks,
+      now,
+    })
 
   return (
     <ul className="grid grid-cols-2 gap-3 2xl:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
+      {matter && <Readout {...matter} />}
       <Readout
         href="/today"
         icon="today"
@@ -95,21 +107,6 @@ export function Readouts() {
           </span>
         )}
       </Readout>
-      <Readout
-        href="/stats"
-        icon="health"
-        label="Projects"
-        value={
-          broken.length
-            ? `${broken[0].name} needs a look`
-            : tiles.length
-              ? `All ${tiles.length} fine`
-              : projects.state === 'loading'
-                ? 'Checking'
-                : 'None connected'
-        }
-        alert={broken.length > 0}
-      />
     </ul>
   )
 }

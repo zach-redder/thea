@@ -2,6 +2,7 @@
 
 import { type FormEvent, useState } from 'react'
 
+import { Select } from '@/components/select'
 import type { MemoryDraft } from '@/lib/api-client'
 import { errorText } from '@/lib/use-loaded'
 
@@ -55,20 +56,15 @@ export function MemoryForm({
         />
       </label>
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-sm text-muted">
+        <div className="flex items-center gap-2 text-sm text-muted">
           Importance
-          <select
-            value={salience}
-            onChange={(e) => setSalience(Number(e.target.value))}
-            className="min-h-11 rounded-full border border-line bg-ink px-4 text-text focus:border-arc focus:outline-none"
-          >
-            {IMPORTANCE.map((word, i) => (
-              <option key={word} value={i + 1}>
-                {word}
-              </option>
-            ))}
-          </select>
-        </label>
+          <Select
+            label="Importance"
+            value={String(salience)}
+            options={IMPORTANCE.map((word, i) => ({ value: String(i + 1), label: word }))}
+            onChange={(value) => setSalience(Number(value))}
+          />
+        </div>
         <span className="ml-auto flex gap-2">
           <button
             type="button"

@@ -6,6 +6,18 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.22.0 (2027-01-01)
+
+- **Stats is one dashboard.** A single chart with up to five readings in their own colours, together or apart, as lines or bars, for a week up to a
+  year. The list beside it filters by area, sorts by what changed most, and puts a reading on the chart when you press it.
+- **Settings in five parts:** hearing and sight, what she does on her own, your way, accounts, this device.
+- No more gaps between cards in Settings and About you: every column stacks by itself.
+- **Tasks are for today** unless you say otherwise, in the app and when you tell her. The rest waits under "Saved for later", one press from today.
+- **The wheel** has Tasks and Focus, and every option keeps its direction. It says what's going on before you pick: what's next, how many tasks are
+  left, how long the session still runs. Focus starts a session right there.
+- Talk shows what matters now where the projects were: your session, a job she's on, a deploy that failed, or the task to begin with.
+- Lists to choose from, dates, tick boxes and switches look like the rest of her.
+
 ## 0.21.1 (2026-12-29)
 
 - In a hardcore session she no longer reads the page you're on when "sees what I'm doing" is off. Switching that off, or private mode on, also makes
