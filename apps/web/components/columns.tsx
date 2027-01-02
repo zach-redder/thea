@@ -48,7 +48,15 @@ export function Columns({
     <div ref={box} className="flex items-start gap-5">
       {places.dealt.map((column, n) => (
         <div key={n} className="flex min-w-0 flex-1 flex-col gap-5">
-          {column.map((i) => items[i] && <div key={items[i].key}>{items[i].card}</div>)}
+          {column.map(
+            (i) =>
+              items[i] && (
+                // One that has nothing to show leaves no gap behind.
+                <div key={items[i].key} className="empty:hidden">
+                  {items[i].card}
+                </div>
+              ),
+          )}
         </div>
       ))}
     </div>

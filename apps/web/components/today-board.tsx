@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
+import { Columns } from '@/components/columns'
 import { DayDial } from '@/components/day-dial'
 import { HabitRing, streakText } from '@/components/habit-ring'
 import { JobCard } from '@/components/job-card'
@@ -27,13 +28,17 @@ function JobList() {
       <h2 id="jobs" className="text-lg font-semibold">
         In the background
       </h2>
-      <ul className="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
-        {jobs.map((job) => (
-          <li key={job.id} className="frame p-6">
-            <JobCard job={job} />
-          </li>
-        ))}
-      </ul>
+      <Columns
+        items={jobs.map((job) => ({
+          key: job.id,
+          tall: 1,
+          card: (
+            <div className="frame p-6">
+              <JobCard job={job} />
+            </div>
+          ),
+        }))}
+      />
     </section>
   )
 }
@@ -63,88 +68,117 @@ export function TodayBoard() {
         <LoadGate state={state} error={error} onRetry={reload} rows={4} />
       )}
       {data && state !== 'unpaired' && (
-        <div className="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-[minmax(20rem,1fr)_minmax(0,1.4fr)_minmax(20rem,1fr)]">
-          <div className="frame p-6">
-            <DayDial items={data.agenda.items} reminders={data.reminders} />
-          </div>
-          <div className="flex min-w-0 flex-col gap-5 xl:row-span-2">
-            <section aria-labelledby="agenda" className="frame flex flex-col gap-4 p-6">
-              <h2 id="agenda" className="text-lg font-semibold">
-                Agenda
-              </h2>
-              <Agenda agenda={data.agenda} />
-            </section>
-            {data.news.length > 0 && (
-              <section aria-labelledby="news" className="frame flex flex-col gap-3 p-6">
-                <h2 id="news" className="text-lg font-semibold">
-                  New on your accounts
-                </h2>
-                <ul className="flex flex-col gap-2 text-sm text-muted">
-                  {data.news.map((line) => (
-                    <li key={line} className="break-words">
-                      {line}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-          </div>
-          <div className="flex flex-col gap-5 empty:hidden xl:row-span-2">
-            <TodayTasks
-              tasks={data.tasks}
-              today={data.date}
-              onChange={(change) =>
-                setData((prev) => prev && { ...prev, tasks: change(prev.tasks) })
-              }
-            />
-            <ReminderList
-              reminders={data.reminders}
-              onChange={(change) =>
-                setData((prev) => prev && { ...prev, reminders: change(prev.reminders) })
-              }
-            />
-            <ProjectTiles className="frame p-6" />
-          </div>
-          <section
-            aria-labelledby="habits"
-            className="frame flex flex-col gap-3 p-6 xl:col-start-1"
-          >
-            <h2 id="habits" className="text-lg font-semibold">
-              Habits
-            </h2>
-            {notice && (
-              <p role="alert" className="text-sm text-alert">
-                {notice}
-              </p>
-            )}
-            {data.habits.length === 0 ? (
-              <p className="text-muted">
-                Nothing due today.{' '}
-                <Link href="/habits" className={LINK}>
-                  See your habits
-                </Link>
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-1">
-                {data.habits.map((h) => (
-                  <li key={h.id} className="flex items-center gap-3">
-                    <HabitRing
-                      label={h.name}
-                      status={h.today}
-                      due={h.due}
-                      celebrate={celebrating === h.id}
-                      onToggle={() => void log(h, h.today === 'done' ? null : 'done')}
-                    />
-                    <div className="min-w-0">
-                      <p className={h.today === 'done' ? 'text-muted' : ''}>{h.name}</p>
-                      <p className="text-xs text-muted">{streakText(h)}</p>
+        <Columns
+          items={[
+            {
+              key: 'dial',
+              tall: 9,
+              card: (
+                <div className="frame p-6">
+                  <DayDial items={data.agenda.items} reminders={data.reminders} />
+                </div>
+              ),
+            },
+            {
+              key: 'todo',
+              tall: 5 + data.tasks.length + data.habits.length,
+              card: (
+                <div className="frame divide-y divide-line px-6">
+                  <TodayTasks
+                    tasks={data.tasks}
+                    today={data.date}
+                    onChange={(change) =>
+                      setData((prev) => prev && { ...prev, tasks: change(prev.tasks) })
+                    }
+                  />
+                  <section aria-labelledby="habits" className="flex flex-col gap-3 py-6">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <h2 id="habits" className="text-lg font-semibold">
+                        Habits
+                      </h2>
+                      <Link href="/habits" className={`text-sm ${LINK}`}>
+                        All habits
+                      </Link>
                     </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
+                    {notice && (
+                      <p role="alert" className="text-sm text-alert">
+                        {notice}
+                      </p>
+                    )}
+                    {data.habits.length === 0 ? (
+                      <p className="text-muted">Nothing due today.</p>
+                    ) : (
+                      <ul className="flex flex-col gap-1">
+                        {data.habits.map((h) => (
+                          <li key={h.id} className="flex items-center gap-3">
+                            <HabitRing
+                              label={h.name}
+                              status={h.today}
+                              due={h.due}
+                              celebrate={celebrating === h.id}
+                              onToggle={() => void log(h, h.today === 'done' ? null : 'done')}
+                            />
+                            <div className="min-w-0">
+                              <p className={h.today === 'done' ? 'text-muted' : ''}>{h.name}</p>
+                              <p className="text-xs text-muted">{streakText(h)}</p>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                </div>
+              ),
+            },
+            {
+              key: 'agenda',
+              tall: 3 + data.agenda.items.length,
+              card: (
+                <section aria-labelledby="agenda" className="frame flex flex-col gap-4 p-6">
+                  <h2 id="agenda" className="text-lg font-semibold">
+                    Agenda
+                  </h2>
+                  <Agenda agenda={data.agenda} />
+                </section>
+              ),
+            },
+            {
+              key: 'reminders',
+              tall: data.reminders.length && 2 + data.reminders.length,
+              card: (
+                <ReminderList
+                  reminders={data.reminders}
+                  onChange={(change) =>
+                    setData((prev) => prev && { ...prev, reminders: change(prev.reminders) })
+                  }
+                />
+              ),
+            },
+            ...(data.news.length
+              ? [
+                  {
+                    key: 'news',
+                    tall: 2 + data.news.length,
+                    card: (
+                      <section aria-labelledby="news" className="frame flex flex-col gap-3 p-6">
+                        <h2 id="news" className="text-lg font-semibold">
+                          New on your accounts
+                        </h2>
+                        <ul className="flex flex-col gap-2 text-sm text-muted">
+                          {data.news.map((line) => (
+                            <li key={line} className="break-words">
+                              {line}
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    ),
+                  },
+                ]
+              : []),
+            { key: 'projects', tall: 4, card: <ProjectTiles className="frame p-6" /> },
+          ]}
+        />
       )}
     </section>
   )

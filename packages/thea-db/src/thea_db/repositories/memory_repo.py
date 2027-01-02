@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import Table, Text, and_, func, insert, literal, literal_column, or_, select, text, true, tuple_, update
+from sqlalchemy import Table, Text, and_, func, insert, literal, literal_column, select, text, true, tuple_, update
 from sqlalchemy import delete as sql_delete
 from sqlalchemy.orm import Session
 
@@ -31,7 +31,7 @@ ACCOUNT_SOURCE = "integration:"
 CALENDAR_SOURCE = f"{ACCOUNT_SOURCE}calendar"  # a day of his own events in one memory
 # Things sent from the phone's share sheet: page titles and text other people wrote.
 SHARE_SOURCE = "phone:share"
-LIFE_SALIENCE = 3  # the life log leaves out passing details
+USUAL_SALIENCE = 3  # of one that doesn't say
 
 
 @dataclass(frozen=True)
@@ -337,41 +337,31 @@ def mark_recalled(session: Session, ids: Sequence[int], *, at: datetime) -> None
 
 
 def list_memories(
-    session: Session, *, status: str | None, offset: int, limit: int, search: str | None = None
+    session: Session,
+    *,
+    status: str | None,
+    offset: int,
+    limit: int,
+    search: str | None = None,
+    by_weight: bool = False,
 ) -> tuple[list[MemoryRow], int]:
-    """Newest first; `status=None` lists every status. `search` is a case-insensitive literal substring."""
+    """Newest first, or what matters most first; `status=None` lists every status.
+
+    `search` is a case-insensitive literal substring.
+    """
     condition = _memories.c.status == status if status else true()
     if search:
         escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         condition = and_(condition, _memories.c.content.ilike(f"%{escaped}%", escape="\\"))
     total = session.execute(select(func.count()).select_from(_memories).where(condition)).scalar_one()
+    weight = [func.coalesce(_memories.c.salience, USUAL_SALIENCE).desc()] if by_weight else []
     rows = session.execute(
         _select()
         .where(condition)
-        .order_by(_memories.c.created_at.desc().nulls_last(), _memories.c.id.desc())
+        .order_by(*weight, _memories.c.created_at.desc().nulls_last(), _memories.c.id.desc())
         .offset(offset)
         .limit(limit)
     ).mappings()
-    return [_row(r) for r in rows], int(total)
-
-
-def life_log(session: Session, *, offset: int, limit: int, search: str | None = None) -> tuple[list[MemoryRow], int]:
-    """What mattered or happened, by when it happened: useful memories and up, account days, things he shared."""
-    source = _memories.c.source
-    condition = and_(
-        _active(),
-        _memories.c.occurred_at.is_not(None),
-        or_(
-            _memories.c.salience >= LIFE_SALIENCE,
-            source.startswith(ACCOUNT_SOURCE, autoescape=True),
-            source.startswith("phone:", autoescape=True),
-        ),
-    )
-    if search:
-        condition = and_(condition, _memories.c.content.icontains(search, autoescape=True))
-    total = session.execute(select(func.count()).select_from(_memories).where(condition)).scalar_one()
-    newest = (_memories.c.occurred_at.desc(), _memories.c.id.desc())
-    rows = session.execute(_select().where(condition).order_by(*newest).offset(offset).limit(limit)).mappings()
     return [_row(r) for r in rows], int(total)
 
 

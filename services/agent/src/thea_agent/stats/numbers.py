@@ -62,7 +62,7 @@ MEASURES = (
     Measure(Area.THEA, "memories", "Memories kept", None, "total", counted=True),
     Measure(Area.THEA, "reply_seconds", "THEA's reply time", "s", "average"),
 )
-_BY_KEY = {(m.area.value, m.name): m for m in MEASURES}
+BY_KEY = {(m.area.value, m.name): m for m in MEASURES}
 
 
 @dataclass(frozen=True)
@@ -128,7 +128,7 @@ class StatsBook:
                 tz = zone(session)
                 today = now.astimezone(tz).date()
                 for s in samples:
-                    m = _BY_KEY.get((s.area, s.name))
+                    m = BY_KEY.get((s.area, s.name))
                     if m is None or m.accepts is None:
                         known = ", ".join(f"{k.area.value}/{k.name}" for k in MEASURES if k.accepts)
                         raise ToolFailure(f"{s.area}/{s.name} isn't something to send. These are: {known}.")

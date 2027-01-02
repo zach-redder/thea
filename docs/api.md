@@ -99,7 +99,7 @@ connected is the one that's used.
 | POST | `/api/v1/sessions/list` | `{search?, offset, limit}` | Recent conversations |
 | GET | `/api/v1/session` | `?id=` (optional) | One conversation with its messages. Without `id`: the current conversation, or 404 if there isn't one (what a reloaded client resumes) |
 | POST | `/api/v1/sessions/end` | `{session_id?}` | Close a conversation now and distill its memories → `{session_id, ended, summary, remembered}`. 404 if none is open; 503 if the model is unreachable (it stays open and the idle sweep retries) |
-| POST | `/api/v1/memories/list` | `{search?, status?, offset, limit}` | Browse `thea.memories`, newest first. `search` is a literal, case-insensitive substring; `status` is `active`, `superseded` or `forgotten` (default all). Each item carries `conversation_id` (provenance: "why do you remember this?") and `related_name` |
+| POST | `/api/v1/memories/list` | `{search?, status?, order?, offset, limit}` | Browse `thea.memories`, newest first, or with `order: "weight"` what matters most first. `search` is a literal, case-insensitive substring; `status` is `active`, `superseded` or `forgotten` (default all). Each item carries `conversation_id` (provenance: "why do you remember this?") and `related_name` |
 | POST | `/api/v1/memories` | `{content, salience?}` | Add one by hand → the item. Something she already knows comes back as it was |
 | POST | `/api/v1/memories/update` | `?id=`, `{content, salience?}` | Correct one → the new item; the old wording stays as `superseded` |
 | POST | `/api/v1/memories/forget` | `?id=` | Stop using a memory: status `forgotten`, vector cleared, row kept so the log still explains itself → the item |
@@ -195,7 +195,7 @@ notification on the phone once that's built.
 | POST | `/api/v1/habits/create` | `{name, frequency, category?}` | Start a habit. `frequency`: daily, weekdays, weekends, weekly, 3 times a week, days like `mon, wed, fri`, or anytime |
 | POST | `/api/v1/habits/log` | `{habit_id, status, day?, notes?}` | `done`, `skipped` (excused), `missed` or `clear` (undo); today or the last week |
 | POST | `/api/v1/habits/archive` | `?id=` | Stop tracking it; its history stays |
-| POST | `/api/v1/life/list` | `{search?, offset, limit}` | The life-log timeline |
+| POST | `/api/v1/life/list` | `{search?, offset, limit}` | Days, newest first: what he finished, focused on, kept up and talked about, and the day's numbers. `offset` and `limit` count days |
 | POST | `/api/v1/stop` | — | Emergency stop: cancel in-flight turns and queued actions |
 
 Design: [stats-and-dashboard.md](stats-and-dashboard.md), [integrations.md](integrations.md#phone).

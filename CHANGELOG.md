@@ -6,6 +6,13 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.23.0 (2027-01-01)
+
+- **Life log is a diary now.** It used to show the same sentences as Memory. Now every day has a card that writes itself: tasks finished, focus
+  sessions, habits kept, what you talked about, sleep, steps and runs, on a line from midnight to midnight. Search finds the day you did something.
+- **Memory is what she knows,** with what matters most on top instead of by month.
+- Today: habits sit with your tasks, and the gaps between cards are gone. So are the ones on Home.
+
 ## 0.22.0 (2027-01-01)
 
 - **Stats is one dashboard.** A single chart with up to five readings in their own colours, together or apart, as lines or bars, for a week up to a

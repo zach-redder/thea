@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 
+import { Columns } from '@/components/columns'
 import { DeviceTile } from '@/components/device-tile'
 import { LoadGate } from '@/components/load-gate'
 import { type Home, type HomeAct, type HomeDevice, theaApi } from '@/lib/api-client'
@@ -107,35 +108,39 @@ export function HouseBoard() {
           ))}
         </section>
       )}
-      <div className="grid items-start gap-5 md:grid-cols-2 2xl:grid-cols-3">
-        {data.rooms.map((room) => {
+      <Columns
+        width={360}
+        items={data.rooms.map((room) => {
           const lights = room.devices.filter((d) => d.kind === 'light')
           const glow = lights.length ? lights.filter((d) => d.on).length / lights.length : 0
-          return (
-            <section
-              key={room.name}
-              aria-label={room.name}
-              className="frame flex flex-col gap-4 p-5 transition-shadow duration-700"
-              style={{
-                boxShadow: `inset 0 6rem 6rem -5rem color-mix(in oklab, var(--color-glint) ${Math.round(glow * 45)}%, transparent)`,
-              }}
-            >
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-                <h2 className="text-lg font-semibold">{room.name}</h2>
-                <p className="text-sm text-muted">
-                  {room.name === data.youAreIn ? 'You’re here. ' : ''}
-                  {summary(room.devices)}
-                </p>
-              </div>
-              <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {room.devices.map((d) => (
-                  <DeviceTile key={d.id} device={d} onAct={(body) => void act(body)} />
-                ))}
-              </ul>
-            </section>
-          )
+          return {
+            key: room.name,
+            tall: 1 + room.devices.length / 2,
+            card: (
+              <section
+                aria-label={room.name}
+                className="frame flex flex-col gap-4 p-5 transition-shadow duration-700"
+                style={{
+                  boxShadow: `inset 0 6rem 6rem -5rem color-mix(in oklab, var(--color-glint) ${Math.round(glow * 45)}%, transparent)`,
+                }}
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+                  <h2 className="text-lg font-semibold">{room.name}</h2>
+                  <p className="text-sm text-muted">
+                    {room.name === data.youAreIn ? 'You’re here. ' : ''}
+                    {summary(room.devices)}
+                  </p>
+                </div>
+                <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {room.devices.map((d) => (
+                    <DeviceTile key={d.id} device={d} onAct={(body) => void act(body)} />
+                  ))}
+                </ul>
+              </section>
+            ),
+          }
         })}
-      </div>
+      />
     </div>
   )
 }

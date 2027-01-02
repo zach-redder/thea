@@ -4,12 +4,15 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
 import { MemoryForm } from '@/components/memory-form'
+import { Segments } from '@/components/segments'
+import { Select } from '@/components/select'
 import {
   ApiError,
   theaApi,
   type MemoryDraft,
   type MemoryItem,
   type MemoryList,
+  type MemoryOrder,
   type MemoryStatus,
 } from '@/lib/api-client'
 import { play } from '@/lib/sound'
@@ -77,20 +80,36 @@ function recalledAgo(iso: string): string {
   return `Last used ${formatDay(iso)}`
 }
 
-function groupByMonth(items: MemoryItem[]): { month: string; items: MemoryItem[] }[] {
-  const groups: { month: string; items: MemoryItem[] }[] = []
-  for (const item of items) {
-    const month = formatMonth(when(item))
-    const last = groups.at(-1)
-    if (last?.month === month) last.items.push(item)
-    else groups.push({ month, items: [item] })
-  }
-  return groups
+const GROUPS: Record<number, string> = {
+  5: 'Life events',
+  4: 'Important',
+  3: 'Useful',
+  2: 'Minor',
+  1: 'Passing details',
 }
 
-/** Everything THEA remembers, on a timeline: search it, see where each memory came from, forget or delete. */
+/** In the order they come, or by what matters most. */
+function grouped(
+  items: MemoryItem[],
+  order: MemoryOrder,
+): { title: string; items: MemoryItem[] }[] {
+  if (order === 'weight')
+    return [5, 4, 3, 2, 1].flatMap((weight) => {
+      const of = items.filter((m) => (m.salience ?? 3) === weight)
+      return of.length ? [{ title: GROUPS[weight], items: of }] : []
+    })
+  const groups = new Map<string, MemoryItem[]>()
+  for (const item of items) {
+    const month = formatMonth(item.createdAt ?? item.occurredAt)
+    groups.set(month, [...(groups.get(month) ?? []), item])
+  }
+  return [...groups].map(([title, of]) => ({ title, items: of }))
+}
+
+/** Everything THEA knows by heart, what matters most first: search it, see where it came from, correct or forget it. */
 export function MemoryBrowser() {
   const [filter, setFilter] = useState<Filter>('active')
+  const [order, setOrder] = useState<MemoryOrder>('weight')
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState('')
   const [items, setItems] = useState<MemoryItem[]>([])
@@ -133,6 +152,7 @@ export function MemoryBrowser() {
     return theaApi.listMemories({
       search: search || undefined,
       status: filter === 'all' ? undefined : filter,
+      order,
       offset,
       limit: PAGE_SIZE,
     })
@@ -153,7 +173,7 @@ export function MemoryBrowser() {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- request() reads exactly these
-  }, [filter, search])
+  }, [filter, order, search])
 
   function loadMore() {
     request(items.length).then(
@@ -255,28 +275,16 @@ export function MemoryBrowser() {
             className="w-full rounded-full border border-line bg-panel/80 px-5 py-2.5 text-[15px] placeholder:text-muted/80 focus:border-arc focus:shadow-[0_0_0_4px_color-mix(in_oklab,var(--color-arc)_15%,transparent)] focus:outline-none"
           />
         </label>
-        <div
-          role="radiogroup"
-          aria-label="Show"
-          className="flex gap-1 rounded-full border border-line bg-panel/80 p-1"
-        >
-          {FILTERS.map((f) => (
-            <button
-              key={f.value}
-              type="button"
-              role="radio"
-              aria-checked={filter === f.value}
-              onClick={() => setFilter(f.value)}
-              className={`rounded-full px-3.5 py-1.5 text-sm transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-arc ${
-                filter === f.value
-                  ? 'bg-arc/20 font-semibold text-glint'
-                  : 'text-muted hover:text-text'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <Segments label="Show" value={filter} options={FILTERS} onChange={setFilter} />
+        <Select
+          label="Order"
+          value={order}
+          options={[
+            { value: 'weight', label: 'What matters most' },
+            { value: 'newest', label: 'Newest' },
+          ]}
+          onChange={(to) => setOrder(to as MemoryOrder)}
+        />
       </div>
 
       {state === 'ready' &&
@@ -310,7 +318,7 @@ export function MemoryBrowser() {
         <p className="text-muted">
           This device isn&rsquo;t paired.{' '}
           <Link
-            href="/settings"
+            href="/settings#device"
             className="font-semibold text-arc underline-offset-4 hover:underline"
           >
             Pair it in Settings
@@ -364,55 +372,46 @@ export function MemoryBrowser() {
           <p className="text-sm text-muted" aria-live="polite">
             {total} {total === 1 ? 'memory' : 'memories'}
           </p>
-          <div className="relative">
-            {/* The signal line: the timeline every memory hangs from. */}
-            <span
-              aria-hidden
-              className="absolute top-2 bottom-2 left-[11px] w-px bg-gradient-to-b from-arc/60 via-line to-transparent"
-            />
-            <div className="flex flex-col gap-8">
-              {groupByMonth(items).map((group) => (
-                <section key={group.month} aria-label={group.month} className="flex flex-col gap-1">
-                  <h2 className="sticky top-0 z-10 -ml-1 w-fit rounded-full bg-ink/85 py-1 pr-3 pl-9 text-sm font-semibold text-muted backdrop-blur">
-                    {group.month}
-                  </h2>
-                  <ol className="flex flex-col">
-                    {group.items.map((m, index) => (
-                      <li
-                        key={m.id}
-                        className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${
-                          leaving.has(m.id)
-                            ? 'grid-rows-[0fr] opacity-0'
-                            : 'grid-rows-[1fr] opacity-100'
-                        }`}
-                      >
-                        <div className="overflow-hidden">
-                          {editing === m.id ? (
-                            <MemoryForm
-                              draft={{ content: m.content, salience: m.salience ?? undefined }}
-                              action="Save correction"
-                              onSave={(draft) => correct(m, draft)}
-                              onCancel={() => setEditing(null)}
-                            />
-                          ) : (
-                            <MemoryRow
-                              memory={m}
-                              kindleDelay={arriving ? Math.min(index, 10) * 60 : null}
-                              confirming={confirming === m.id}
-                              onEdit={() => setEditing(m.id)}
-                              onForget={() => void forget(m)}
-                              onAskDelete={() => setConfirming(m.id)}
-                              onCancelDelete={() => setConfirming(null)}
-                              onDelete={() => void remove(m)}
-                            />
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
-                </section>
-              ))}
-            </div>
+          <div className="flex flex-col gap-5">
+            {grouped(items, order).map((group) => (
+              <section key={group.title} className="frame flex flex-col gap-2 p-6">
+                <h2 className="text-lg font-semibold">{group.title}</h2>
+                <ol className="grid items-start gap-x-10 xl:grid-cols-2">
+                  {group.items.map((m, index) => (
+                    <li
+                      key={m.id}
+                      className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${
+                        leaving.has(m.id)
+                          ? 'grid-rows-[0fr] opacity-0'
+                          : 'grid-rows-[1fr] opacity-100'
+                      }`}
+                    >
+                      <div className="overflow-hidden">
+                        {editing === m.id ? (
+                          <MemoryForm
+                            draft={{ content: m.content, salience: m.salience ?? undefined }}
+                            action="Save correction"
+                            onSave={(draft) => correct(m, draft)}
+                            onCancel={() => setEditing(null)}
+                          />
+                        ) : (
+                          <MemoryRow
+                            memory={m}
+                            kindleDelay={arriving ? Math.min(index, 10) * 60 : null}
+                            confirming={confirming === m.id}
+                            onEdit={() => setEditing(m.id)}
+                            onForget={() => void forget(m)}
+                            onAskDelete={() => setConfirming(m.id)}
+                            onCancelDelete={() => setConfirming(null)}
+                            onDelete={() => void remove(m)}
+                          />
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            ))}
           </div>
           {hasMore && (
             <button

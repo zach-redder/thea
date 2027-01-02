@@ -124,9 +124,12 @@ export type MemoryItem = {
   relatedName: string | null
 }
 
+export type MemoryOrder = 'weight' | 'newest'
+
 export type MemoryListRequest = {
   search?: string
   status?: MemoryStatus
+  order?: MemoryOrder
   offset?: number
   limit?: number
 }
@@ -286,17 +289,24 @@ export type StatSeries = {
   points: { day: string; value: number | null }[]
 }
 
-export type LifeItem = {
-  id: number
-  content: string
-  occurredAt: string
-  /** conversation, phone, or the account it came from. */
+export type LifeMoment = {
+  /** task, focus, habit, talk, memory (a life event), phone, or the account it came from. */
   kind: string
+  text: string
+  /** Null: only the day is known. */
+  at: string | null
+  /** Of a focus session. */
+  minutes: number | null
   conversationId: number | null
 }
 
+export type LifeNumber = { name: string; label: string; unit: string | null; value: number }
+
+export type LifeDay = { day: string; moments: LifeMoment[]; numbers: LifeNumber[] }
+
+/** Newest first; total and offset count days. */
 export type LifeList = {
-  items: LifeItem[]
+  items: LifeDay[]
   total: number
   offset: number
   limit: number

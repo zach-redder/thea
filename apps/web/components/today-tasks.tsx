@@ -33,7 +33,7 @@ export function TodayTasks({
   }
 
   return (
-    <section aria-labelledby="tasks" className="frame flex flex-col gap-3 p-6">
+    <section aria-labelledby="tasks" className="flex flex-col gap-3 py-6">
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="tasks" className="text-lg font-semibold">
           Tasks

@@ -389,16 +389,29 @@ class StatsSeriesResponse(BaseModel):
     series: list[StatSeries]
 
 
-class LifeItem(BaseModel):
-    id: int
-    content: str
-    occurred_at: datetime
-    kind: str  # conversation, phone, or the account it came from
+class LifeMoment(BaseModel):
+    kind: str  # task, focus, habit, talk, memory (a life event), phone, or the account it came from
+    text: str
+    at: datetime | None  # null = only the day is known
+    minutes: int | None  # of a focus session
     conversation_id: int | None
 
 
+class LifeNumber(BaseModel):
+    name: str
+    label: str
+    unit: str | None
+    value: float
+
+
+class LifeDay(BaseModel):
+    day: date
+    moments: list[LifeMoment]  # in the order they happened; those without a time last
+    numbers: list[LifeNumber]
+
+
 class LifeListResponse(BaseModel):
-    items: list[LifeItem]
+    items: list[LifeDay]  # newest first; offset, limit and total count days
     total: int
     offset: int
     limit: int
@@ -592,6 +605,7 @@ MemoryStatus = Literal["active", "superseded", "forgotten"]
 class MemoryListRequest(BaseModel):
     search: str | None = Field(default=None, max_length=200)
     status: MemoryStatus | None = None
+    order: Literal["newest", "weight"] = "newest"  # weight: what matters most first
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=50, ge=1, le=200)
 

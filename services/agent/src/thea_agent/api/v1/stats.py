@@ -16,8 +16,10 @@ from thea_agent.api.v1.schemas import (
     HabitItem,
     HabitListResponse,
     HabitLogRequest,
-    LifeItem,
+    LifeDay,
     LifeListResponse,
+    LifeMoment,
+    LifeNumber,
     ListRequest,
     MachineResponse,
     MetricLogRequest,
@@ -35,11 +37,11 @@ from thea_agent.api.v1.schemas import (
 )
 from thea_agent.core.machine import read_machine
 from thea_agent.core.services import Services
-from thea_agent.stats.habits import Habit, HabitError, UnknownHabit, utc_now
-from thea_agent.stats.numbers import Area, Sample, Series
+from thea_agent.stats.habits import Habit, HabitError, UnknownHabit, utc_now, zone
+from thea_agent.stats.numbers import BY_KEY, Area, Sample, Series
 from thea_agent.tools.registry import ToolFailure
 from thea_db.db import transaction
-from thea_db.repositories import memory_repo
+from thea_db.repositories import life_repo
 
 router = APIRouter(tags=["stats"])
 
@@ -193,42 +195,40 @@ async def archive_habit(id: int, services: Services) -> HabitArchiveResponse:
     return HabitArchiveResponse(archived=True)
 
 
-def _life_kind(source: str | None) -> tuple[str, int | None]:
-    """'conversation:12' -> conversation 12; 'integration:github' -> github; 'phone:share' -> phone."""
-    kind, _, rest = (source or "").partition(":")
-    if kind == "integration":
-        return rest, None
-    return kind or "conversation", int(rest) if kind == "conversation" and rest.isdigit() else None
+def _moment(m: life_repo.Moment) -> LifeMoment:
+    """A memory goes by where it came from: 'integration:github' -> github, 'phone:share' -> phone."""
+    kind, (origin, _, rest) = m.kind, (m.source or "").partition(":")
+    if kind == "memory" and origin in ("integration", "phone"):
+        kind = rest if origin == "integration" else origin
+    conversation = int(rest) if origin == "conversation" and rest.isdigit() else None
+    return LifeMoment(kind=kind, text=m.text, at=m.at, minutes=m.minutes, conversation_id=conversation)
 
 
 @router.post("/life/list")
 async def list_life_log(request: ListRequest, services: Services) -> LifeListResponse:
-    """The documentation of life: a searchable timeline of events and memories."""
+    """The documentation of life: what he did, day by day."""
 
     def query() -> LifeListResponse:
         with transaction(services.session_factory) as session:
-            rows, total = memory_repo.life_log(
-                session, offset=request.offset, limit=request.limit, search=request.search
-            )
-        items = []
-        for row in rows:
-            assert row.occurred_at is not None  # the query leaves undated ones out
-            kind, conversation = _life_kind(row.source)
-            items.append(
-                LifeItem(
-                    id=row.id,
-                    content=row.content,
-                    occurred_at=row.occurred_at,
-                    kind=kind,
-                    conversation_id=conversation,
-                )
+            days, total = life_repo.days(
+                session, tz=zone(session), offset=request.offset, limit=request.limit, search=request.search
             )
         return LifeListResponse(
-            items=items,
+            items=[
+                LifeDay(
+                    day=d.day,
+                    moments=[_moment(m) for m in d.moments],
+                    numbers=[
+                        LifeNumber(name=m.name, label=m.label, unit=m.unit, value=value)
+                        for m, value in ((BY_KEY[key], value) for key, value in d.numbers.items())
+                    ],
+                )
+                for d in days
+            ],
             total=total,
             offset=request.offset,
             limit=request.limit,
-            has_more=request.offset + len(rows) < total,
+            has_more=request.offset + len(days) < total,
         )
 
     return await asyncio.to_thread(query)

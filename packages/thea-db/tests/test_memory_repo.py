@@ -133,6 +133,15 @@ def test_mark_recalled_and_list_newest_first(db_session: Session) -> None:
     assert ([m.id for m in everything], total_all) == ([c.id, b.id], 3)
 
 
+def test_list_with_what_matters_most_first(db_session: Session) -> None:
+    small = add(db_session, "small", salience=1, created_at=T0 + timedelta(hours=2))
+    usual = add(db_session, "usual", salience=3, created_at=T0)
+    newer = add(db_session, "newer", salience=3, created_at=T0 + timedelta(hours=1))
+    big = add(db_session, "big", salience=5, created_at=T0)
+    rows, _ = memory_repo.list_memories(db_session, status="active", offset=0, limit=10, by_weight=True)
+    assert [m.id for m in rows] == [big.id, newer.id, usual.id, small.id]
+
+
 def test_near_duplicate_pairs_and_embedding_backfill(db_session: Session) -> None:
     a = add(db_session, "launch moved to Friday", vec(1, 0.05))
     b = add(db_session, "the launch is now Friday", vec(1, 0))

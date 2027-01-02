@@ -28,7 +28,16 @@ from thea_agent.stats.collectors import CalendarLoad, GarminNumbers, GitHubActiv
 from thea_agent.stats.numbers import StatsBook, stats_tool
 from thea_agent.tools.registry import ToolContext
 from thea_db.models.stats import Metrics
-from thea_db.models.thea import Config, Conversations, Integrations, Memories, Messages, Tools
+from thea_db.models.thea import (
+    Config,
+    Conversations,
+    FocusSessions,
+    Integrations,
+    Memories,
+    Messages,
+    Tasks,
+    Tools,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -300,26 +309,90 @@ async def test_meeting_hours_count_each_minute_once(
     assert [p["value"] for p in points][-3:] == [0, 2, 0.5]
 
 
-def test_the_life_log_is_what_mattered_newest_first(client: TestClient, db_session: Session) -> None:
-    def memory(content: str, days: int, salience: int, source: str, status: str = "active") -> None:
-        at = NOW - timedelta(days=days)
-        db_session.execute(
-            insert(Memories).values(
-                content=content, occurred_at=at, created_at=NOW, salience=salience, source=source, status=status
-            )
-        )
+def life(client: TestClient, **body: Any) -> dict[str, Any]:
+    response = client.post("/api/v1/life/list", json=body)
+    assert response.status_code == 200, response.text
+    found: dict[str, Any] = response.json()
+    return found
 
-    memory("Moved house", 30, 5, "conversation:1")
-    memory("Likes tea", 2, 1, "conversation:1")
-    memory("Merged a fix", 1, 2, "integration:github")
-    memory("Old news", 1, 5, "conversation:1", "forgotten")
-    page = client.post("/api/v1/life/list", json={}).json()
-    assert [(i["content"], i["kind"]) for i in page["items"]] == [
-        ("Merged a fix", "github"),
-        ("Moved house", "conversation"),
+
+def at(days: int, hour: int) -> datetime:
+    return datetime.combine(TODAY - timedelta(days=days), time(hour), ZONE)
+
+
+def remember(db_session: Session, content: str, days: int, salience: int, source: str, status: str = "active") -> None:
+    db_session.execute(
+        insert(Memories).values(
+            content=content, occurred_at=at(days, 15), created_at=NOW, salience=salience, source=source, status=status
+        )
+    )
+
+
+def test_a_day_in_the_life_log_is_what_he_did(client: TestClient, db_session: Session) -> None:
+    task = {"source": "zach", "created_at": at(9, 9), "important": False}
+    done = {"done_on": TODAY - timedelta(days=1), "closed_at": at(1, 10)}
+    ids = [
+        db_session.execute(insert(Tasks).values(title=title, **task, **more).returning(Tasks.id)).scalar_one()
+        for title, more in (("Write the intro", done), ("Later", {}), ("Dropped", {"closed_at": at(1, 11)}))
     ]
-    assert (page["total"], page["has_more"]) == (2, False)
-    assert client.post("/api/v1/life/list", json={"search": "HOUSE"}).json()["total"] == 1
+    db_session.execute(
+        insert(FocusSessions).values(task_ids=ids[:2], started_at=at(1, 8), ended_at=at(1, 9), hardcore=False)
+    )
+    db_session.execute(
+        insert(FocusSessions).values(
+            task_ids=ids[:1], started_at=at(1, 11), ended_at=at(1, 11) + timedelta(seconds=20), hardcore=False
+        )
+    )
+    habit = client.post("/api/v1/habits/create", json={"name": "Read", "frequency": "daily"}).json()["id"]
+    client.post("/api/v1/habits/log", json={"habit_id": habit, "day": ago(1)})
+    client.post("/api/v1/habits/log", json={"habit_id": habit, "day": ago(2), "status": "missed"})
+    for summary, private in (("Planned the trip.", False), ("Secret.", True), (None, False)):
+        db_session.execute(
+            insert(Conversations).values(channel="web", started_at=at(1, 20), summary=summary, private=private)
+        )
+    sample(client, 7.5, 1)
+    sample(client, 0, 1, "activity", "exercise_minutes")
+
+    page = life(client)
+    assert [d["day"] for d in page["items"]] == [ago(1)] and (page["total"], page["has_more"]) == (1, False)
+    [day] = page["items"]
+    assert [(m["kind"], m["text"], m["minutes"]) for m in day["moments"]] == [
+        ("focus", "Write the intro, Later", 60),
+        ("task", "Write the intro", None),
+        ("talk", "Planned the trip.", None),
+        ("habit", "Read", None),
+    ]
+    assert day["moments"][2]["conversation_id"] is not None
+    assert day["numbers"] == [{"name": "hours", "label": "Sleep", "unit": "h", "value": 7.5}]
+
+
+def test_the_life_log_keeps_what_happened_and_leaves_what_she_knows_to_memory(
+    client: TestClient, db_session: Session
+) -> None:
+    remember(db_session, "Moved house", 30, 5, "conversation:12")
+    remember(db_session, "Likes tea", 2, 4, "conversation:1")
+    remember(db_session, "Merged a fix", 1, 2, "integration:github")
+    remember(db_session, "Old news", 1, 5, "conversation:1", "forgotten")
+    moments = [m for d in life(client)["items"] for m in d["moments"]]
+    assert [(m["kind"], m["text"], m["conversation_id"]) for m in moments] == [
+        ("github", "Merged a fix", None),
+        ("memory", "Moved house", 12),
+    ]
+
+
+def test_the_life_log_pages_by_day_and_searches_what_happened(client: TestClient, db_session: Session) -> None:
+    for days, text in ((1, "Saw 100% of it"), (1, "Merged a fix"), (3, "Merged another"), (5, "Rested")):
+        remember(db_session, text, days, 5, "conversation:1")
+    sample(client, 8, 2)  # a day of numbers alone is a day too
+    first = life(client, limit=2)
+    assert [d["day"] for d in first["items"]] == [ago(1), ago(2)] and (first["total"], first["has_more"]) == (4, True)
+    assert [d["day"] for d in life(client, limit=2, offset=2)["items"]] == [ago(3), ago(5)]
+    found = life(client, search="MERGED")
+    assert [(d["day"], [m["text"] for m in d["moments"]]) for d in found["items"]] == [
+        (ago(1), ["Merged a fix"]),
+        (ago(3), ["Merged another"]),
+    ]
+    assert life(client, search="100%")["total"] == 1 and life(client, search="%")["total"] == 1
 
 
 def test_sharing_a_link_remembers_it_unless_privacy_mode_is_on(client: TestClient, db_session: Session) -> None:
@@ -328,7 +401,7 @@ def test_sharing_a_link_remembers_it_unless_privacy_mode_is_on(client: TestClien
     assert (saved.status_code, saved.json()) == (200, {"remembered": True})
     row = db_session.execute(select(Memories.content, Memories.source, Memories.salience)).one()
     assert tuple(row) == ("Saved a link: A good read https://example.com/a", "phone:share", 3)
-    assert client.post("/api/v1/life/list", json={}).json()["items"][0]["kind"] == "phone"
+    assert client.post("/api/v1/life/list", json={}).json()["items"][0]["moments"][0]["kind"] == "phone"
     assert client.post("/api/v1/phone/share", json={"kind": "link", "content": "javascript:x"}).status_code == 422
     assert client.post("/api/v1/phone/share", json={"kind": "note", "content": "a" * 401}).status_code == 422
     db_session.execute(update(Config).values(privacy_mode=True))

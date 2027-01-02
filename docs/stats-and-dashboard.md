@@ -36,7 +36,7 @@ with a simple and fun frontend he can pull up any time.
 | **Money** | Budget status, subscriptions, spend by category (live, not stored) | Plaid via `identity.finances` |
 | **Home** | Energy, temperature, time in rooms, device uptime | Home Assistant |
 | **THEA herself** | Conversations, memories added, tool calls, latency, cost/tokens | The agent's own logs |
-| **Life log** | A timeline of notable events and memories ("the documentation of life") | `thea.memories`, Notion |
+| **Life log** | A diary that writes itself ("the documentation of life"): tasks finished, focus sessions, habits kept, talks, life events, sleep and movement, a day at a time | Put together when asked from `thea.tasks`, `thea.focus_sessions`, `identity.habit_logs`, `thea.conversations`, `thea.memories`, `stats.metrics` |
 
 ## The screens
 
@@ -46,11 +46,14 @@ apps/web/app/
   today/              Today         the daily glance: agenda, habits due, what changed overnight, THEA's one-line read
   stats/              Stats         the numbers: tabs per area above, time-range picker
   habits/             Habits        check-offs, streaks, history; one tap to log
-  life/               Life log      a scrollable timeline of events and memories; search
+  life/               Life log      what he did, by day; search
   home/               Home          rooms and devices, scenes, presence; big tap targets
   memory/ logs/ health/             (exist) browser, audit log, integration + service status
   settings/           Settings      integrations (connect flows), autonomy levels, privacy toggles, persona knobs
 ```
+
+**Life log or Memory?** Life log is what Zach *did*, by day. Memory is what she *knows*, by what matters most. A preference is never in the
+diary, and only a life event (salience 5) is in both.
 
 Phone-first: bottom tab bar for the five most-used (Talk, Today, Habits,
 Home, More), and a desktop layout that uses the width for side-by-side cards.
@@ -101,7 +104,7 @@ All `GET` reads take query parameters; lists are `POST .../list` per
 | GET | `/api/v1/stats/series` | `?area=sleep&range=30d` → time series for a chart |
 | POST | `/api/v1/habits/list` | Habits with streaks and today's status |
 | POST | `/api/v1/habits/log` | Check a habit on or off |
-| POST | `/api/v1/life/list` | Life-log timeline (search, filters, offset/limit) |
+| POST | `/api/v1/life/list` | Life-log days (search, offset/limit) |
 
 ## Schema additions this needs
 

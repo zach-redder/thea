@@ -44,7 +44,12 @@ async def list_memories(request: MemoryListRequest, services: Services) -> Memor
     def query() -> MemoryListResponse:
         with transaction(services.session_factory) as session:
             rows, total = memory_repo.list_memories(
-                session, status=request.status, offset=request.offset, limit=request.limit, search=request.search
+                session,
+                status=request.status,
+                offset=request.offset,
+                limit=request.limit,
+                search=request.search,
+                by_weight=request.order == "weight",
             )
             names = {(e.table, e.id): e.name for e in entity_repo.directory(session)}
         return MemoryListResponse(
