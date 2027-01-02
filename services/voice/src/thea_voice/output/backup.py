@@ -33,8 +33,11 @@ QUIET = 0.02  # of its loudest
 BEFORE_S = 0.03
 AFTER_S = 0.18  # the pause before her next sentence
 
-# How long before ElevenLabs is asked again. Asking costs 0.2 s, and credits don't come back by the minute.
+# How long before ElevenLabs is asked to speak again. Out of credits, its balance says sooner that there are new ones:
+# looking is free, but takes 0.2 s.
 NO_CREDITS_S = 3600.0
+LOOK_EVERY_S = 60.0
+ENOUGH = 500  # fewer would be gone again within a reply or two
 HICCUP_S = 30.0
 
 Samples = npt.NDArray[np.float32]
@@ -47,6 +50,11 @@ class Mouth(Protocol):
     def stream(
         self, text: str, voice: str, previous_text: str | None = None, delivery: Delivery | None = None
     ) -> AsyncIterator[bytes]: ...
+
+
+class Hers(Mouth, Protocol):
+    async def credits_left(self) -> int | None:
+        """None when it won't say."""
 
 
 def at_rate(sound: Samples, rate: int, wanted: int) -> Samples:
@@ -127,12 +135,24 @@ class LocalVoice:
 class Backup:
     """Her own voice, or the local one while hers can't be had."""
 
-    def __init__(self, hers: Mouth, local: Mouth, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, hers: Hers, local: Mouth, clock: Callable[[], float] = time.monotonic) -> None:
         self._hers = hers
         self._local = local
         self._clock = clock
         self._until = 0.0
         self._why: SpeechUnavailable | None = None
+        self._look_at = 0.0
+
+    async def _new_credits(self) -> None:
+        """Zach bought some, or the month began: her own voice comes back with the next thing she says."""
+        now = self._clock()
+        if not isinstance(self._why, OutOfCredits) or not self._look_at <= now < self._until:
+            return
+        self._look_at = now + LOOK_EVERY_S
+        left = await self._hers.credits_left()
+        if left is not None and left >= ENOUGH:
+            logger.info("ElevenLabs has credits again.")
+            self._until = now
 
     @property
     def name(self) -> str:
@@ -141,6 +161,7 @@ class Backup:
     async def stream(
         self, text: str, voice: str, previous_text: str | None = None, delivery: Delivery | None = None
     ) -> AsyncIterator[bytes]:
+        await self._new_credits()
         if self._why is None or self._clock() >= self._until:
             began = False
             try:
@@ -152,6 +173,7 @@ class Backup:
             except SpeechUnavailable as err:
                 self._why = err
                 self._until = self._clock() + (NO_CREDITS_S if isinstance(err, OutOfCredits) else HICCUP_S)
+                self._look_at = self._clock() + LOOK_EVERY_S
                 logger.warning("%s Speaking with the voice on this computer.", err)
                 if began:
                     raise  # half a sentence in one voice and half in another would be worse

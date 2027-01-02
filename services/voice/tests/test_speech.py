@@ -64,6 +64,26 @@ def test_synthesize_streams_pcm_from_elevenlabs() -> None:
 
 
 @pytest.mark.parametrize(
+    ("answer", "left"),
+    [
+        (httpx.Response(200, json={"character_count": 400, "character_limit": 30_000}), 29_600),
+        (httpx.Response(401, json={"detail": {"status": "missing_permissions"}}), None),
+        (httpx.Response(200, text="not json"), None),
+    ],
+)
+def test_the_balance_is_read_without_saying_anything(answer: httpx.Response, left: int | None) -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return answer
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    assert asyncio.run(ElevenLabs("key", http).credits_left()) == left
+    assert seen == ["/v1/user/subscription"]
+
+
+@pytest.mark.parametrize(
     ("status", "says"),
     [(401, "key"), (402, "credits"), (429, "busy"), (404, "voice"), (500, "ElevenLabs")],
 )

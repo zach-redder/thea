@@ -1,6 +1,6 @@
 [project]
 name = "thea-vision"
-version = "0.23.0"
+version = "0.23.1"
 description = "THEA's eyes: watches the camera on this computer and says when something changes."
 requires-python = ">=3.12"
 dependencies = [

@@ -1,6 +1,6 @@
 'use client'
 
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, memo, useCallback, useEffect, useRef, useState } from 'react'
 
 import { ApprovalCard } from '@/components/approval-card'
 import { Composer } from '@/components/composer'
@@ -22,6 +22,7 @@ import {
   arrange,
   bench as benchAfter,
   expire,
+  FOLLOW_MS,
   LARGEST,
   MINI,
   fromLive,
@@ -123,6 +124,7 @@ export function Hologram() {
   const [byHand, setByHand] = useState(false)
   const [front, setFront] = useState<string | null>(null) // what was touched last lies on top
   const [carried, setCarried] = useState<string | null>(null)
+  const [dragged, setDragged] = useState<string | null>(null)
   const [wheel, setWheel] = useState<{ press: Point; at: Point } | null>(null)
   const [aim, setAim] = useState<number | null>(null)
   const [picked, setPicked] = useState<number | null>() // undefined: still open
@@ -383,6 +385,41 @@ export function Hologram() {
     onGone: (id) => world.current.close(id),
   })
 
+  // She goes with the mouse at once. The windows around her come after in bigger steps; they glide in between.
+  const dock = useRef<HTMLDivElement>(null)
+  const heading = useRef<Point>(null)
+  const follow = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const [travels, setTravels] = useState(false)
+  const moveOrb = useCallback((to: Point) => {
+    if (dock.current) dock.current.style.transform = `translate(${to.x}px, ${to.y}px)`
+    if (!heading.current) setTravels(true)
+    heading.current = to
+    follow.current ??= setTimeout(() => {
+      follow.current = undefined
+      if (heading.current) setOrb(heading.current)
+    }, FOLLOW_MS)
+  }, [])
+  const landOrb = useCallback((at: Point) => {
+    clearTimeout(follow.current)
+    follow.current = undefined
+    heading.current = null
+    // Also here: if she ends where the last step left her, React sees nothing to change.
+    if (dock.current) dock.current.style.transform = `translate(${at.x}px, ${at.y}px)`
+    setTravels(false)
+    setOrb(at)
+  }, [])
+  useEffect(() => () => clearTimeout(follow.current), [])
+
+  const closeChat = useCallback(() => {
+    setChat(false)
+    keys(false)
+  }, [])
+  const pull = useCallback(
+    (title: string, text: string) =>
+      put(fromNote({ title, body: text, tag: 'pulled' }, Date.now())),
+    [put],
+  )
+
   if (!screens) return <div data-layer className="fixed inset-0" />
 
   const screen = screenAt(orb, screens)
@@ -390,10 +427,6 @@ export function Hologram() {
   const her = herState(signals)
   const working = talk.orb === 'thinking' || talk.orb === 'speaking'
 
-  const closeChat = () => {
-    setChat(false)
-    keys(false)
-  }
   const mode = (to: Mode) => {
     switchTo(to)
       .then(() => play(to === 'active' ? 'listen' : 'dismiss'))
@@ -602,17 +635,10 @@ export function Hologram() {
     close,
   })
   const benched: Slot[] = (bench?.panels ?? []).map((panel) => ({
-    ...own(
-      `bench-${bench?.topic}-${panel.id}`,
-      <WorkshopPanel
-        panel={panel}
-        onPull={(title, text) => put(fromNote({ title, body: text, tag: 'pulled' }, Date.now()))}
-      />,
-      () => {
-        play('close')
-        setBench((now) => now && { ...now, panels: now.panels.filter((p) => p.id !== panel.id) })
-      },
-    ),
+    ...own(`bench-${bench?.topic}-${panel.id}`, <Panel panel={panel} onPull={pull} />, () => {
+      play('close')
+      setBench((now) => now && { ...now, panels: now.panels.filter((p) => p.id !== panel.id) })
+    }),
     bench: true,
   }))
   const slots: Slot[] = [
@@ -633,7 +659,7 @@ export function Hologram() {
     ...items.map((i) => ({
       id: i.id,
       at: i.at,
-      node: <Instrument shape={i.shape} scale={scales[i.id] ?? 1} onDone={() => fold([i.id])} />,
+      node: <Shown id={i.id} shape={i.shape} scale={scales[i.id] ?? 1} onFold={fold} />,
       close: () => {
         play('close')
         fold([i.id])
@@ -687,7 +713,7 @@ export function Hologram() {
   }
   const dropOrb = (to: Point) => {
     const at = home(to, screens)
-    setOrb(at)
+    landOrb(at)
     localStorage.setItem(PLACE_KEY, JSON.stringify(at))
   }
   const holding: Holding = {
@@ -702,7 +728,7 @@ export function Hologram() {
       setCarried(id)
       setFront(id)
       const middle = { x: to.left + to.width / 2, y: to.top + to.height / 2 }
-      if (id === 'orb') return setOrb(middle)
+      if (id === 'orb') return moveOrb(middle)
       const size = sizes[id]
       if (!size) return
       const before = scales[id] ?? 1
@@ -806,7 +832,7 @@ export function Hologram() {
           if (s.bench) return null
           const at = s.at ?? spots[loose.indexOf(s)]
           const size = sizes[s.id]
-          if (!size || leaving.has(s.id) || wheel) return null
+          if (!size || leaving.has(s.id) || wheel || travels || dragged === s.id) return null
           const right = at.x + size.width / 2 > orb.x
           const [x, y] = [right ? at.x : at.x + size.width, at.y + size.height / 2]
           const start = orb.x + (right ? 66 : -66)
@@ -839,6 +865,7 @@ export function Hologram() {
             layer={s.id.startsWith('ask-') ? 2 : front === s.id ? 1 : 0}
             onHold={(on) => {
               hold(on)
+              setDragged(on ? s.id : null)
               if (!on) return
               stop(s.id)
               setFront(s.id)
@@ -854,6 +881,7 @@ export function Hologram() {
       })}
       {wheel && <Wheel at={wheel.at} options={options} aim={aim} picked={picked} />}
       <Dock
+        box={dock}
         at={wheel && picked === undefined ? wheel.at : orb}
         away={wheel ? 'there' : flying ? 'moving' : null}
         camera={byHand}
@@ -875,7 +903,7 @@ export function Hologram() {
         waking={waking}
         onOpen={setOpen}
         onHold={hold}
-        onMove={setOrb}
+        onMove={moveOrb}
         onDrop={dropOrb}
         onTap={acts.talk}
         onMode={mode}
@@ -924,6 +952,23 @@ function Shock({ from, name, onDone }: { from: Point; name: string | null; onDon
     </div>
   )
 }
+
+// While something is dragged everything gets a new place with every step of the mouse. What's in the windows stays
+// the same, so it isn't worked out again.
+const Panel = memo(WorkshopPanel)
+const Shown = memo(function Shown({
+  id,
+  shape,
+  scale,
+  onFold,
+}: {
+  id: string
+  shape: Item['shape']
+  scale: number
+  onFold: (ids: string[]) => void
+}) {
+  return <Instrument shape={shape} scale={scale} onDone={() => onFold([id])} />
+})
 
 /** Tells what's in the air where everything is right now. */
 function Known<T>({ what, tell }: { what: T; tell: (what: T) => void }) {
@@ -1034,7 +1079,7 @@ function Question({ approval, talk }: { approval: PendingApproval; talk: Convers
   )
 }
 
-function Chat({ talk, onClose }: { talk: Conversation; onClose: () => void }) {
+const Chat = memo(function Chat({ talk, onClose }: { talk: Conversation; onClose: () => void }) {
   return (
     <section
       aria-label="Chat with THEA"
@@ -1048,4 +1093,4 @@ function Chat({ talk, onClose }: { talk: Conversation; onClose: () => void }) {
       <Composer talk={talk} disabled={false} autoFocus />
     </section>
   )
-}
+})

@@ -19,6 +19,12 @@ class Voice:
         self.fails: Exception | None = None
         self.breaks = False
         self.asked = 0
+        self.credits: int | None = None
+        self.looked = 0
+
+    async def credits_left(self) -> int | None:
+        self.looked += 1
+        return self.credits
 
     async def stream(
         self, text: str, voice: str, previous_text: str | None = None, delivery: Delivery | None = None
@@ -56,6 +62,28 @@ def test_out_of_credits_she_speaks_anyway_and_does_not_ask_every_time() -> None:
     hers.fails = None
     now[0] = 3601.0
     assert (said(mouth), mouth.name) == (b"hers", "eleven")
+
+
+def test_new_credits_are_noticed_within_a_minute() -> None:
+    hers, _, now, mouth = make()
+    hers.fails = OutOfCredits("out")
+    said(mouth)
+    hers.fails, hers.credits = None, 30_000
+    now[0] = 30.0
+    assert (said(mouth), hers.looked) == (b"local", 0)
+    now[0] = 61.0
+    assert (said(mouth), hers.looked, mouth.name) == (b"hers", 1, "eleven")
+
+
+@pytest.mark.parametrize("left", [0, 40, None])
+def test_without_enough_of_them_she_keeps_the_voice_she_has(left: int | None) -> None:
+    hers, _, now, mouth = make()
+    hers.fails = OutOfCredits("out")
+    said(mouth)
+    hers.credits = left
+    now[0] = 61.0
+    assert [said(mouth), said(mouth)] == [b"local", b"local"]
+    assert (hers.asked, hers.looked) == (1, 1)
 
 
 def test_a_hiccup_is_forgotten_sooner() -> None:

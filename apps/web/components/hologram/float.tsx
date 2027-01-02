@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 
+import { FOLLOW_MS } from '@/lib/hologram'
 import { Icon } from '@/components/icons'
 import { useDrag } from '@/components/hologram/use-drag'
 import { notch, type Point, type Size } from '@/lib/hologram'
@@ -9,7 +10,10 @@ import { notch, type Point, type Size } from '@/lib/hologram'
 const TILT = 5 // degrees, at the edge
 const LEAN = 9 // degrees for every pixel per ms
 const MOST_LEAN = 24
-const UPRIGHT_MS = 70
+const UPRIGHT_MS = 140 // longer than FOLLOW_MS, or it would wobble
+
+const placed = (at: Point | null, scale: number) =>
+  `translate(${at?.x ?? 0}px, ${at?.y ?? 0}px) scale(${scale})`
 
 /** Something held in the air: drag it, throw it off the screen to be rid of it, scroll on it to resize it. */
 export function Float({
@@ -72,16 +76,43 @@ export function Float({
     setWatched(on)
     onWatch(on)
   }
+  // Held, it goes with the mouse at once; the rest of the hologram hears where it is in bigger steps.
+  const heading = useRef<Point>(null)
+  const follow = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const told = useRef(onMove)
+  useEffect(() => {
+    told.current = onMove
+  })
+  const settle = () => {
+    clearTimeout(follow.current)
+    follow.current = undefined
+  }
+  useEffect(() => () => clearTimeout(follow.current), [])
   const drag = useDrag({
     at: at ?? { x: 0, y: 0 },
     onHold: (on) => {
       setHeld(on)
       onHold(on)
     },
-    onMove,
-    onDrop,
+    onMove: (to) => {
+      heading.current = to
+      if (box.current) box.current.style.transform = placed(to, scale)
+      follow.current ??= setTimeout(() => {
+        follow.current = undefined
+        if (heading.current) told.current(heading.current)
+      }, FOLLOW_MS)
+    },
+    onDrop: (to, speed) => {
+      settle()
+      onDrop(to, speed)
+    },
     onTap: () => scale < 0.5 && onScale(1),
   })
+
+  // Let go where the last step left it, React sees nothing to change, and it would stay where the mouse was.
+  useLayoutEffect(() => {
+    if (!held && box.current) box.current.style.transform = placed(at, scale)
+  }, [held, at, scale])
 
   // It has weight: while it moves it leans into the movement, and swings back when that ends.
   const moving = held || carried || flying
@@ -118,7 +149,7 @@ export function Float({
         {
           '--side': side,
           zIndex: layer || undefined,
-          transform: `translate(${at?.x ?? 0}px, ${at?.y ?? 0}px) scale(${scale})`,
+          transform: placed(at, scale),
           transformOrigin: '0 0',
           opacity: at ? 1 : 0, // still being measured. Not `visibility`: the chat takes the keyboard meanwhile
         } as CSSProperties

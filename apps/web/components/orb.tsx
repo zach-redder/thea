@@ -1,15 +1,17 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { memo, useEffect, useRef } from 'react'
 
 import { conversation, type OrbState } from '@/lib/conversation'
 import { moodOf, sendsWave } from '@/lib/orb-mood'
 import { OrbScene } from '@/lib/orb-scene'
 
 const CALM_MS = 60
+// Drifting slowly looks the same at half the steps of a fast screen. Anything livelier gets them all.
+const IDLE_MS = 12
 
 /** THEA's face. It moves with real sound: your voice while she listens, hers while she speaks. */
-export function Orb({
+export const Orb = memo(function Orb({
   state,
   className = '',
   calm = false,
@@ -62,6 +64,10 @@ export function Orb({
     if (bare) scene.shine()
     const draw = (time: number) => {
       const { state: mode, helpers, asking } = now.current
+      if (mode === 'idle' && !asking && time - last < IDLE_MS) {
+        frame = requestAnimationFrame(draw)
+        return
+      }
       if (!still.matches && sendsWave(before, now.current)) scene.pulse()
       before = now.current
       thinkingSince = mode === 'thinking' ? (thinkingSince ?? time) : null
@@ -105,16 +111,12 @@ export function Orb({
         <>
           <span
             ref={glowRef}
-            // A blur is worked out again for every step she makes; over the whole desktop a gradient has to do.
-            className={
-              calm
-                ? 'absolute -inset-[10%] rounded-full bg-radial from-arc/25 to-arc/0 to-70%'
-                : 'absolute inset-[20%] rounded-full bg-arc/30 blur-3xl transition-colors duration-700'
-            }
+            // Not a blur: that's worked out again for every step she makes.
+            className="absolute -inset-[10%] rounded-full bg-radial from-arc/25 to-arc/0 to-70%"
           />
           <span className="absolute inset-[34%] rounded-full bg-radial from-arc/60 to-arc/0 to-70%" />
         </>
       )}
     </span>
   )
-}
+})

@@ -112,6 +112,8 @@ const alike = (a: string, b: string) =>
   a === b || (Math.min(a.length, b.length) >= CUT && a.slice(0, CUT) === b.slice(0, CUT))
 
 /** Long enough to read it twice. */
+/** How often the rest hears where something is that goes with the mouse. */
+export const FOLLOW_MS = 80
 export const staysFor = (text: string): number =>
   Math.min(30_000, 5_000 + text.split(/\s+/).length * 420)
 

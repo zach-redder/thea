@@ -8,8 +8,10 @@ export function formatDay(day: string, options: Intl.DateTimeFormatOptions): str
   return new Intl.DateTimeFormat(undefined, options).format(localDay(day))
 }
 
+let clock: Intl.DateTimeFormat | undefined
+
 export function formatTime(iso: string): string {
-  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(
-    new Date(iso),
-  )
+  // Making one costs far more than using it.
+  clock ??= new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+  return clock.format(new Date(iso))
 }

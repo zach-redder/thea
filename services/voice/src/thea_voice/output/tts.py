@@ -12,6 +12,7 @@ from thea_contracts import SPEECH_SAMPLE_RATE, Delivery
 API = "https://api.elevenlabs.io"
 # Their real-time model: first audio in ~100 ms, at half the credits of the slower ones.
 MODEL = "eleven_v4_turbo"
+BALANCE_TIMEOUT_S = 2.0
 
 
 # What each delivery is for this model: a direction in the text, and a pace (1 is hers).
@@ -53,6 +54,20 @@ class ElevenLabs:
     def __init__(self, api_key: str | None, http: httpx.AsyncClient) -> None:
         self._key = api_key
         self._http = http
+
+    async def credits_left(self) -> int | None:
+        """Costs nothing. None when it can't be told."""
+        if not self._key:
+            return None
+        try:
+            response = await self._http.get(
+                f"{API}/v1/user/subscription", headers={"xi-api-key": self._key}, timeout=BALANCE_TIMEOUT_S
+            )
+            response.raise_for_status()
+            plan = response.json()
+            return int(plan["character_limit"]) - int(plan["character_count"])
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return None  # the key may not be allowed to see it
 
     async def stream(
         self, text: str, voice: str, previous_text: str | None = None, delivery: Delivery | None = None

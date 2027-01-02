@@ -35,8 +35,8 @@ so it also works for the calendar and anything else already on the screen.
 ### 4. A voice on this computer when hers can't be had
 
 Supertonic 3 (MIT, 129 MB) runs through sherpa-onnx, which is already there for telling voices apart. It makes speech
-about four times faster than it plays, on the processor. Out of credits, ElevenLabs is asked again after an hour, after
-any other failure after 30 s. A sentence is never begun in one voice and finished in the other.
+about four times faster than it plays, on the processor. Out of credits, ElevenLabs is asked again after an hour, or as
+soon as its balance shows new ones (looked at once a minute at most, which is free); after any other failure after 30 s. A sentence is never begun in one voice and finished in the other.
 
 *Considered:* Piper and Kokoro (the current sherpa-onnx has no English pronunciation for them), and only ever using
 the local voice (hers sounds far better).

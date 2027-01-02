@@ -25,6 +25,7 @@ export type Control = { icon: IconName; label: string; lit?: boolean; press: () 
 
 /** The orb on the PC's screen: tap it to talk, drag it anywhere, point at it for the controls. */
 export function Dock({
+  box,
   at,
   screen,
   talk,
@@ -50,6 +51,8 @@ export function Dock({
   onMode,
   onTune,
 }: {
+  /** Moves with the mouse without waiting for `at`. */
+  box: React.Ref<HTMLDivElement>
   at: Point
   screen: Screen
   talk: Conversation
@@ -145,6 +148,7 @@ export function Dock({
 
   return (
     <div
+      ref={box}
       className={`dock ${away ? 'fly' : ''}`}
       style={{ transform: `translate(${at.x}px, ${at.y}px)` }}
       onPointerEnter={() => onOpen(true)}

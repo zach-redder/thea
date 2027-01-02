@@ -6,6 +6,14 @@ same version. How a release is made: [docs/development.md](docs/development.md#r
 While she's 0.x, the middle number goes up when she can do something new and the last one when
 something is only fixed. 1.0.0 is the day she runs the apartment.
 
+## 0.23.1 (2027-01-01)
+
+- **Dragging her is smooth.** The orb and her windows now go with the mouse directly. Before, every step redrew everything she had on the
+  screen. The lines to her windows come back when you let go.
+- Her orb takes less of the graphics card in the dashboard.
+- **Her own voice comes back by itself.** After running out of ElevenLabs credits she used to wait up to an hour before trying again. Now she
+  notices new credits within a minute of talking.
+
 ## 0.23.0 (2027-01-01)
 
 - **Life log is a diary now.** It used to show the same sentences as Memory. Now every day has a card that writes itself: tasks finished, focus
